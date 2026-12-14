@@ -5,7 +5,7 @@ import re
 from collections import Counter
 
 from ..analysis import ConversationAnalyzer
-from ..analysis.lexicon import classify_phrase
+from ..analysis.lexicon import classify_phrase\nfrom ..training import choose_reply
 from ..ids import make_group_id
 
 
@@ -26,6 +26,10 @@ class ResponseEngine:
     def respond(self, chat_id: int, text: str, names: list[str]) -> str:
         group_id = make_group_id(chat_id)
         query = _clean_query(text, names)
+        learned = self.repository.get_learned_replies(group_id) if hasattr(self.repository, "get_learned_replies") else []
+        trained_reply = choose_reply(query, learned)
+        if trained_reply:
+            return trained_reply
         entry = classify_phrase(query)
         if entry is not None:
             replies = {
