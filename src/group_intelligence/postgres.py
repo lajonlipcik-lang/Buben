@@ -22,7 +22,7 @@ from .models import (
 from .serialization import message_from_dict, message_to_dict
 
 
-MIGRATIONS = Path(__file__).resolve().parent.parent.parent / "migrations"
+MIGRATIONS = Path(__file__).resolve().parent / "migrations"
 
 
 def _json(value: dict[str, Any]) -> str:
@@ -82,7 +82,7 @@ class PostgresMessageRepository:
                         )
                     continue
                 # Execute the SQL file and record its checksum in the same transaction.
-                conn.execute(sql)
+                conn.execute(sql, prepare=False)
                 conn.execute(
                     "INSERT INTO schema_migrations(version, checksum) VALUES (%s, %s)",
                     (path.name, checksum),
@@ -340,7 +340,7 @@ class PostgresMessageRepository:
         with self._connect() as conn:
             row = conn.execute(
                 "SELECT v.content_metadata, v.participant_id, m.is_deleted "
-                "FROM message_versions v JOIN messages m USING (message_id) "
+                "FROM message_versions v JOIN messages m ON m.id = v.message_id "
                 "WHERE v.message_id = %s AND v.is_current",
                 (message_id,),
             ).fetchone()
@@ -378,7 +378,7 @@ class PostgresMessageRepository:
                 params.extend([cursor.timestamp, cursor.telegram_message_id])
             query = (
                 "SELECT v.content_metadata, v.participant_id, v.timestamp, m.telegram_message_id "
-                "FROM message_versions v JOIN messages m USING (message_id) WHERE "
+                "FROM message_versions v JOIN messages m ON m.id = v.message_id WHERE "
                 + " AND ".join(clauses)
                 + " ORDER BY v.timestamp, m.telegram_message_id LIMIT %s"
             )
@@ -399,10 +399,7 @@ class PostgresMessageRepository:
         target = self.get_message(message_id)
         if target is None:
             return iter(())
-        return iter(self.iter_messages(
-            target.group_id,
-            start=datetime.min.replace(tzinfo=UTC),
-        ) if False else self._replies(message_id, target.group_id))
+        return iter(self._replies(message_id, target.group_id))
 
     def _replies(self, message_id: UUID, group_id: UUID):
         with self._connect() as conn:
