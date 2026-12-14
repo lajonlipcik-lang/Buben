@@ -128,6 +128,14 @@ class BotTests(unittest.TestCase):
         self.say("снова", number=5)
         self.assertEqual(len(self.stored()), 1)
 
+    def test_bot_recognizes_curated_russian_chat_phrases(self):
+        self.say("Бубен, че делаешь?")
+        self.assertIn("Сейчас разбираю сообщения группы", self.api.sent[-1])
+        self.say("Бубен, ну че как дела?")
+        self.assertIn("отвечаю только по тому, что могу подтвердить", self.api.sent[-1])
+        self.say("Бубен, что за дела?")
+        self.assertIn("что-то пошло не так", self.api.sent[-1])
+
     def test_bot_answers_deterministic_history_questions(self):
         self.say("мы обсуждали погоду сегодня", number=1)
         self.say("завтра будет дождь и погода холодная", number=2)
