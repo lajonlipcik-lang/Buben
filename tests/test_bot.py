@@ -18,6 +18,10 @@ HELLO = "Привет! Я на связи. Что разберём?"
 class FakeApi:
     def __init__(self):
         self.sent, self.admins, self.updates = [], {1}, []
+        self.file_content = b""
+
+    def download_file(self, file_id):
+        return self.file_content
 
     def call(self, method, params=None, timeout=20):
         if method == "sendMessage":
@@ -131,6 +135,25 @@ class BotTests(unittest.TestCase):
         self.assertIn("В сохранённой истории 2 сообщений", self.api.sent[-1])
         self.say("Бубен, найди погода", number=4)
         self.assertIn("Нашёл 2 совпадений", self.api.sent[-1])
+
+    def test_admin_can_import_matching_telegram_desktop_json(self):
+        self.api.file_content = json.dumps({
+            "name": "test group", "type": "private_group", "id": CHAT,
+            "messages": [{
+                "id": 77, "type": "message", "date": "2026-01-01T10:00:00Z",
+                "from": "Archive User", "from_id": "user88", "text": "архивное сообщение"
+            }]
+        }).encode()
+        incoming = update("/import", user=1, number=9)
+        incoming["message"]["caption"] = "/import"
+        incoming["message"].pop("text")
+        incoming["message"]["document"] = {
+            "file_id": "file-1", "file_name": "result.json",
+            "file_size": len(self.api.file_content)
+        }
+        self.bot.handle(incoming)
+        self.assertIn("Импорт завершён", self.api.sent[-1])
+        self.assertEqual(self.stored()[0].text, "архивное сообщение")
 
     def test_bad_update_does_not_stop_polling(self):
         self.api.updates = [{"update_id": 7, "message": {"bad": 1}},
