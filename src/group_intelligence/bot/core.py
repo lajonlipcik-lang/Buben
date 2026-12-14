@@ -28,6 +28,7 @@ COMMANDS = [
     ("stats", "активность группы"),
     ("analyze", "темы и активность переписки"),
     ("understoodwhat", "что я узнал и что хранится в этой группе"),
+    ("testbot", "загрузить TXT с примерами диалогов для обучения ответам"),
     ("search", "поиск: /search слово"),
     ("import", "админ: импортировать JSON-архив (прикрепите файл)"),
     ("privacy", "что бот хранит"),
@@ -37,7 +38,7 @@ COMMANDS = [
     ("resume", "админ: снова отзываться"),
     ("name", "админ: сменить имя: /name имя формы"),
 ]
-ADMIN_COMMANDS = {"pause", "resume", "name", "import"}
+ADMIN_COMMANDS = {"pause", "resume", "name", "import", "testbot"}
 
 
 def normalize(text: str) -> str:
@@ -62,8 +63,12 @@ class Bot:
         self.history = TelegramLiveHistory(self.repository)
         self.responses = ResponseEngine(self.repository)
         self.last_reply: dict[int, float] = {}
+        self.pending_txt: dict[tuple[int, int], float] = {}
 
     def handle(self, update: dict) -> None:
+        if "callback_query" in update:
+            self._handle_callback(update["callback_query"])
+            return
         edited = "edited_message" in update
         message = update.get("edited_message" if edited else "message")
         if not message:
@@ -93,6 +98,13 @@ class Bot:
             if not edited:
                 self._run(message, *command, anonymous_admin)
             return
+        if message.get("document") and not edited:
+            user_id = user.get("id")
+            pending_key = (chat, user_id)
+            expires = self.pending_txt.get(pending_key, 0)
+            if expires > self.clock():
+                self._receive_training_txt(message, pending_key)
+                return
         # Сохраняем и сообщения без текста: фото, видео, документы и другие
         # вложения являются частью истории, даже если у них нет подписи.
         self._store(message, user)
@@ -186,6 +198,20 @@ class Bot:
             names = self.state.names.get(chat, DEFAULT_NAMES)
             listing = "\n".join(f"/{c} — {d}" for c, d in COMMANDS)
             self._send(message, f"Напишите «{names[0]}», и я отвечу.\n\n{listing}")
+        elif name == "testbot":
+            self.pending_txt.pop((chat, (message.get("from") or {}).get("id")), None)
+            self._send(
+                message,
+                "🧩 <b>Обучение ответам Бубена</b>\\n\\n"
+                "Пришли TXT-файл с примерами диалогов. Я прочитаю только файлы с расширением .txt, "
+                "разделю текст на реплики, соберу пары «сообщение → ответ» и добавлю их в словарь этой группы.\\n\\n"
+                "Затем при подходящем сообщении буду выбирать наиболее похожий пример и лучший ответ "
+                "по совпадению фраз и смысловых слов. Обучение без нейросети: только сохранённые примеры "
+                "и алгоритмический рейтинг.",
+                reply_markup={"inline_keyboard": [[{
+                    "text": "📎 Прикрепить TXT", "callback_data": "buben_testbot_upload"
+                }]]},
+            )
         elif name == "status":
             here = list(self.repository.iter_messages(group_id))
             since = (f" с {min(m.timestamp for m in here):%d.%m.%Y %H:%M} UTC"
@@ -279,6 +305,64 @@ class Bot:
             self.state.names[chat] = forms
             self.state.save()
             self._send(message, f"Теперь отзываюсь на: {', '.join(forms)}")
+
+    def _handle_callback(self, query: dict) -> None:
+        data = query.get("data")
+        message = query.get("message") or {}
+        user = query.get("from") or {}
+        if data != "buben_testbot_upload" or not message.get("chat"):
+            self.api.call("answerCallbackQuery", {"callback_query_id": query.get("id", "")})
+            return
+        chat = message["chat"].get("id")
+        if message["chat"].get("type") not in ("group", "supergroup"):
+            self.api.call("answerCallbackQuery", {
+                "callback_query_id": query.get("id", ""), "text": "Открой команду в группе."
+            })
+            return
+        if not self._is_admin(message | {"from": user}, False):
+            self.api.call("answerCallbackQuery", {
+                "callback_query_id": query.get("id", ""), "text": "Только для администраторов.",
+                "show_alert": True
+            })
+            return
+        self.pending_txt[(chat, user.get("id"))] = self.clock() + 600
+        self.api.call("answerCallbackQuery", {"callback_query_id": query.get("id", "")})
+        self._send(message, "Теперь прикрепи сюда файл .txt обычным документом. Другие форматы я не открываю.")
+
+    def _receive_training_txt(self, message: dict, pending_key: tuple[int, int]) -> None:
+        document = message.get("document") or {}
+        filename = str(document.get("file_name") or "")
+        file_id = document.get("file_id")
+        size = document.get("file_size")
+        if not filename.casefold().endswith(".txt"):
+            self._send(message, "Мне нужен именно файл .txt. Другие форматы я не читаю. Прикрепи TXT.")
+            return
+        if not file_id or (isinstance(size, int) and size > 5 * 1024 * 1024):
+            self._send(message, "Файл пустой или больше 5 МБ. Прикрепи TXT поменьше.")
+            return
+        try:
+            raw = self.api.download_file(file_id, max_bytes=5 * 1024 * 1024)
+            try:
+                content = raw.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                content = raw.decode("cp1251")
+            from ..training import extract_pairs
+            examples = extract_pairs(content)
+            if not examples:
+                self._send(message, "В TXT не нашёл подходящих пар реплик. Размести диалог построчно: "
+                           "одна реплика на строку, следующая строка — ответ.")
+                return
+            add = getattr(self.repository, "add_learned_replies", None)
+            if not callable(add):
+                self._send(message, "Сейчас хранилище не поддерживает сохранение примеров ответов.")
+                return
+            count = add(make_group_id(message["chat"]["id"]), examples)
+            self.pending_txt.pop(pending_key, None)
+            self._send(message, f"Готово! Добавил {count} пар «сообщение → ответ» в словарь этой группы. "
+                       "Теперь буду учитывать их при подборе ответов.")
+        except Exception as error:
+            log.exception("не удалось обработать TXT для обучения")
+            self._send(message, f"Не получилось обработать TXT: {type(error).__name__}. Попробуй другой файл.")
 
     def _import_archive(self, message, chat_id: int) -> None:
         document = message.get("document") or {}
