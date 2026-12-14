@@ -82,6 +82,7 @@ class ParticipantStatistics:
     active_days: int
     replies_received: int
     reactions_received: int
+    top_received_reactions: tuple[tuple[str, int], ...]
     top_terms: tuple[str, ...]
     stable_phrases: tuple[str, ...]
 
@@ -249,6 +250,7 @@ class ConversationAnalyzer:
             total_words = 0
             active_days = set()
             reactions = 0
+            reaction_values: Counter[str] = Counter()
             for message in authored:
                 words = _content_tokens(message.text)
                 total_words += len(_tokens(message.text))
@@ -256,6 +258,8 @@ class ConversationAnalyzer:
                 phrase_counts.update(set(_ngrams(_tokens(message.text), 3)))
                 active_days.add(message.timestamp.date())
                 reactions += sum(reaction.count for reaction in message.reactions)
+                reaction_values.update({reaction.value: reaction.count
+                                        for reaction in message.reactions})
             count = len(authored)
             stable = tuple(phrase for phrase, frequency in sorted(
                 phrase_counts.items(), key=lambda item: (-item[1], item[0]))
@@ -270,6 +274,7 @@ class ConversationAnalyzer:
                 active_days=len(active_days),
                 replies_received=replies[participant_id],
                 reactions_received=reactions,
+                top_received_reactions=tuple(reaction_values.most_common(5)),
                 top_terms=tuple(word for word, _ in word_counts.most_common(10)),
                 stable_phrases=stable,
             ))
