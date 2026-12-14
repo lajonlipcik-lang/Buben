@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import UTC, datetime
+from contextlib import nullcontext
 from uuid import UUID
 
 from ..ids import make_group_id, make_import_id, make_message_id, make_participant_id
@@ -103,7 +104,8 @@ class TelegramLiveHistory:
         group = Group(group_id, chat_id, str(title))
         info = ImportInfo(import_id, group_id, SourceFormat.TELEGRAM_JSON, checksum,
                           edited_at or timestamp)
-        transaction = self.repository.transaction()
+        transaction_factory = getattr(self.repository, "transaction", None)
+        transaction = transaction_factory() if callable(transaction_factory) else nullcontext()
         with transaction:
             self.repository.save_group(group, observed_at=edited_at or timestamp)
             self.repository.register_import(info)
