@@ -12,6 +12,9 @@ dependencies = []
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[project.scripts]
+buben-bot = "group_intelligence.bot.__main__:main"
+
 [project.optional-dependencies]
 postgres = ["psycopg[binary]>=3.2,<4"]
 
