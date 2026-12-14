@@ -68,6 +68,25 @@ class AnalyzerEdgeCaseTests(unittest.TestCase):
         self.assertEqual(result.period_end, later.timestamp)
         self.assertEqual(result.conversation_windows[0].message_count, 2)
 
+
+    def test_single_generic_word_does_not_merge_unrelated_topics(self):
+        texts = (
+            "обсуждаем котов",
+            "обсуждаем котов",
+            "обсуждаем погоду",
+            "обсуждаем погоду",
+        )
+        messages = [
+            self.make_message(600 + i, ANNA if i % 2 else BORIS,
+                              i, value)
+            for i, value in enumerate(texts)
+        ]
+        result = ConversationAnalyzer(None).analyze_messages(GROUP, messages)
+        self.assertEqual(len(result.topics), 2)
+        topic_sets = {frozenset(topic.terms) for topic in result.topics}
+        self.assertIn(frozenset(("обсуждаем", "котов")), topic_sets)
+        self.assertIn(frozenset(("обсуждаем", "погоду")), topic_sets)
+
     def test_repeated_phrase_counts_once_per_message(self):
         messages = [
             self.make_message(501, ANNA, 1,
