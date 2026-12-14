@@ -87,11 +87,6 @@ class Bot:
         text = message.get("text") or message.get("caption") or ""
         command = self._command(text)
 
-        if chat not in self.allowed:
-            if command and command[0] in ("help", "start") and not edited:
-                self._send(message, f"Этот чат не разрешён. ID чата: {chat}\n"
-                                    "Добавьте его в ALLOWED_CHAT_IDS.")
-            return
         if command:
             if not edited:
                 self._run(message, *command, anonymous_admin)
@@ -107,7 +102,7 @@ class Bot:
         url = f"https://t.me/{username}?startgroup=true"
         self._send(
             message,
-            "Привет! Я Бубен. Меня можно добавить в любую группу Telegram.\\n\\n"
+            "Привет! Я Бубен. Меня можно добавить в любую группу Telegram.\n\n"
             "В группе я буду сохранять историю переписки, анализировать её и отвечать, "
             "когда ко мне обращаются по имени. В личных сообщениях я не веду диалог.",
             reply_markup={"inline_keyboard": [[{
