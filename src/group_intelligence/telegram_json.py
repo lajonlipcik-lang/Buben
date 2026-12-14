@@ -196,7 +196,7 @@ class TelegramJsonNormalizer:
 
     def normalize(self, group_id, stored: StoredRecord) -> Message:
         try:
-            item = json.loads(raw_record.payload)
+            item = json.loads(stored.record.payload)
         except json.JSONDecodeError as exc:
             raise ValueError("повреждённая исходная запись JSON") from exc
         if not isinstance(item, dict):
@@ -323,7 +323,7 @@ class TelegramJsonImporter:
             stored_record = StoredRecord(raw_record, import_id, source_order)
             message = self.normalizer.normalize(group_id, stored_record)
             if message.participant_id is not None and message.participant_id not in participants:
-                item = json.loads(stored.record.payload)
+                item = json.loads(raw_record.payload)
                 peer_id = _peer_id(item)
                 identity = IdentitySource.TELEGRAM_ID if peer_id else IdentitySource.DISPLAY_NAME
                 repository.save_participant(Participant(
