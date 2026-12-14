@@ -31,19 +31,14 @@ def main() -> None:
     token = os.environ.get("BOT_TOKEN", "").strip()
     if not token:
         sys.exit("Задайте переменную BOT_TOKEN")
-    try:
-        allowed = {int(x) for x in os.environ.get("ALLOWED_CHAT_IDS", "").split(",")
-                   if x.strip()}
-    except ValueError:
-        sys.exit("ALLOWED_CHAT_IDS: числа через запятую")
     api = BotApi(token)
     state = State(Path(os.environ.get("STATE_PATH", "state/bot.json")))
     me = api.call("getMe")
     api.call("deleteWebhook")
     api.call("setMyCommands", {"commands": [
         {"command": c, "description": d} for c, d in COMMANDS]})
-    bot = Bot(api, state, me["username"], allowed)
-    log.info("запущен, разрешённых чатов: %d", len(allowed))
+    bot = Bot(api, state, me["username"])
+    log.info("запущен; принимает любые группы и супергруппы")
     offset, delay = 0, 1
     while True:
         try:
