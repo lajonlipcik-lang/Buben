@@ -1,0 +1,71 @@
+import unittest
+from dataclasses import replace
+from datetime import timedelta
+
+from group_intelligence.analysis import AnalysisConfig, ConversationAnalyzer
+from group_intelligence.ids import make_message_id
+from scripts.make_examples import ANNA, BORIS, GROUP, at, build
+
+
+class ConversationAnalyzerTests(unittest.TestCase):
+    def setUp(self):
+        self.first, self.reply, self.service = build()
+        self.messages = [
+            replace(self.first, id=make_message_id(GROUP, number),
+                    telegram_message_id=number, timestamp=at(minute),
+                    text="мы сегодня обсуждаем проект бубен",
+                    source_order=number - 1, reactions=())
+            for number, minute in ((10, 0), (11, 2), (12, 4), (13, 6), (14, 8))
+        ]
+        self.messages.append(replace(
+            self.reply, timestamp=at(10), text="да, обсуждаем проект",
+            source_order=20))
+        self.messages.append(replace(
+            self.first, id=make_message_id(GROUP, 15), telegram_message_id=15,
+            timestamp=at(90), text="совсем другая тема", source_order=21))
+
+    def test_builds_chronology_topics_phrases_and_author_stats(self):
+        analyzer = ConversationAnalyzer(None, AnalysisConfig(
+            min_topic_messages=2, min_phrase_frequency=3,
+            min_author_messages=5, min_pattern_frequency=3))
+        result = analyzer.analyze_messages(GROUP, self.messages)
+
+        self.assertEqual(result.message_count, 7)
+        self.assertEqual(len(result.activity_by_day), 1)
+        self.assertEqual(len(result.conversation_windows), 2)
+        self.assertGreaterEqual(len(result.topics), 1)
+        self.assertTrue(any("обсуждаем проект" in p.phrase
+                            for p in result.recurring_phrases))
+        anna = next(p for p in result.participants if p.participant_id == ANNA)
+        self.assertEqual(anna.message_count, 6)
+        self.assertEqual(anna.replies_received, 1)
+        self.assertEqual(anna.reactions_received, 0)
+        self.assertTrue(anna.stable_phrases)
+
+    def test_reactions_are_counted_on_authors_messages(self):
+        messages = [self.first] * 5
+        analyzer = ConversationAnalyzer(None, AnalysisConfig(min_author_messages=1))
+        result = analyzer.analyze_messages(GROUP, messages)
+        anna = next(p for p in result.participants if p.participant_id == ANNA)
+        self.assertEqual(anna.reactions_received, 10)
+
+    def test_empty_input_is_explicit(self):
+        result = ConversationAnalyzer(None).analyze_messages(GROUP, [])
+        self.assertEqual(result.message_count, 0)
+        self.assertIsNone(result.period_start)
+        self.assertTrue(result.limitations)
+
+    def test_filters_messages_from_other_groups(self):
+        result = ConversationAnalyzer(None).analyze_messages(
+            GROUP, [self.first, replace(self.first, group_id=GROUP)])
+        self.assertEqual(result.message_count, 2)
+
+    def test_config_rejects_invalid_thresholds(self):
+        with self.assertRaises(ValueError):
+            AnalysisConfig(topic_similarity=0)
+        with self.assertRaises(ValueError):
+            AnalysisConfig(inactivity_gap=timedelta(0))
+
+
+if __name__ == "__main__":
+    unittest.main()
