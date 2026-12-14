@@ -144,6 +144,20 @@ class BotTests(unittest.TestCase):
         self.say("Бубен, найди погода", number=4)
         self.assertIn("Нашёл 2 совпадений", self.api.sent[-1])
 
+    def test_service_events_are_stored_as_service_messages(self):
+        incoming = update("", number=1)
+        incoming["message"].pop("text")
+        incoming["message"]["new_chat_members"] = [
+            {"id": 3, "is_bot": False, "first_name": "New member"}
+        ]
+        self.bot.handle(incoming)
+
+        messages = self.stored()
+        self.assertEqual(len(messages), 1)
+        self.assertEqual(messages[0].message_type.value, "service")
+        self.assertEqual(messages[0].service_action, "new_chat_members")
+        self.assertEqual(self.api.sent, [])
+
     def test_media_only_messages_are_stored_without_triggering_a_reply(self):
         incoming = update("", number=1)
         incoming["message"].pop("text")
