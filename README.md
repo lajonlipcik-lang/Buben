@@ -50,5 +50,6 @@ tests/
 
 Запуск бота: `python -m group_intelligence.bot`. Настройка Railway, подключение
 группы, импорт архива и команды описаны в [docs/bot-deployment.md](docs/bot-deployment.md).
-Перед запуском нужны `BOT_TOKEN`, `DATABASE_URL` и `ALLOWED_CHAT_IDS` (список
-можно сначала оставить пустым, чтобы получить ID группы через `/start`).
+Перед запуском нужны только `BOT_TOKEN` и `DATABASE_URL`. Бубен принимает
+любые группы; список разрешённых chat ID не требуется. В личке `/start`
+показывает кнопку добавления бота в группу.
