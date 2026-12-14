@@ -460,7 +460,7 @@ class PostgresMessageRepository:
                     "INSERT INTO bot_chat_settings(chat_id, paused, names) "
                     "VALUES (%s, %s, %s::jsonb)",
                     (chat_id, chat_id in paused,
-                     _json({"value": names.get(str(chat_id), names.get(chat_id, []))})[9:-1]),
+                     json.dumps(names.get(str(chat_id), names.get(chat_id, [])), ensure_ascii=False)),
                 )
             for user_id in sorted(set(state.get("opted_out", ()))):
                 conn.execute(
