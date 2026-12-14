@@ -98,6 +98,15 @@ class PostgresRepositoryIntegrationTests(unittest.TestCase):
         self.assertEqual(history.forget_user(self.chat_id, 987654), 1)
         self.assertEqual(list(PostgresMessageRepository().iter_messages(self.group_id)), [])
 
+    def test_bot_settings_and_privacy_survive_repository_restart(self):
+        state = {"paused": [self.chat_id], "opted_out": [987654],
+                 "names": {str(self.chat_id): ["бубен", "бубна"]}}
+        self.repo.save_bot_state(state)
+        loaded = PostgresMessageRepository().load_bot_state()
+        self.assertEqual(set(loaded["paused"]), {self.chat_id})
+        self.assertEqual(set(loaded["opted_out"]), {987654})
+        self.assertEqual(loaded["names"][str(self.chat_id)], ["бубен", "бубна"])
+
     def test_failed_import_rolls_back_group_and_import(self):
         self._write_export(bad_date=True)
         with self.assertRaises(ValueError):
