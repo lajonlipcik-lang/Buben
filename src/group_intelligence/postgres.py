@@ -433,6 +433,40 @@ class PostgresMessageRepository:
              fields.get("related_participant_id")),
         )
 
+    def load_bot_state(self) -> dict[str, Any]:
+        with self._connection() as conn:
+            chats = conn.execute(
+                "SELECT chat_id, paused, names FROM bot_chat_settings"
+            ).fetchall()
+            opted_out = conn.execute("SELECT user_id FROM bot_user_privacy").fetchall()
+        return {
+            "paused": [row[0] for row in chats if row[1]],
+            "names": {
+                str(row[0]): (row[2] if isinstance(row[2], list) else json.loads(row[2]))
+                for row in chats if row[2]
+            },
+            "opted_out": [row[0] for row in opted_out],
+        }
+
+    def save_bot_state(self, state: dict[str, Any]) -> None:
+        with self._connection() as conn:
+            conn.execute("DELETE FROM bot_chat_settings")
+            conn.execute("DELETE FROM bot_user_privacy")
+            paused = set(state.get("paused", ()))
+            names = state.get("names", {})
+            chat_ids = paused | {int(chat_id) for chat_id in names}
+            for chat_id in sorted(chat_ids):
+                conn.execute(
+                    "INSERT INTO bot_chat_settings(chat_id, paused, names) "
+                    "VALUES (%s, %s, %s::jsonb)",
+                    (chat_id, chat_id in paused,
+                     _json({"value": names.get(str(chat_id), names.get(chat_id, []))})[9:-1]),
+                )
+            for user_id in sorted(set(state.get("opted_out", ()))):
+                conn.execute(
+                    "INSERT INTO bot_user_privacy(user_id) VALUES (%s)", (user_id,)
+                )
+
     def get_group(self, group_id: UUID) -> Group | None:
         with self._connection() as conn:
             row = conn.execute(
