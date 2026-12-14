@@ -274,6 +274,18 @@ class InMemoryMessageRepository:
         ]
         return len(message_ids)
 
+    @_locked
+    def forget_telegram_user(self, user_id: int, *, evidence: str) -> int:
+        peer_id = f"user{int(user_id)}"
+        participants = [
+            (p.group_id, p.id) for p in self._participants.values()
+            if p.telegram_peer_id == peer_id
+        ]
+        return sum(
+            self.forget_participant_messages(group_id, participant_id, evidence=evidence)
+            for group_id, participant_id in participants
+        )
+
     # --- исправления ---
     @_locked
     def link_identity(self, participant_id: UUID, telegram_peer_id: str, *,
