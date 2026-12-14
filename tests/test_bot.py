@@ -205,7 +205,7 @@ class BotTests(unittest.TestCase):
         }
         self.bot.handle(incoming)
         self.assertEqual(self.api.file_content, b"")
-        self.assertIn("только файлы с расширением .txt", self.api.sent[-1])
+        self.assertIn("Другие форматы я не читаю", self.api.sent[-1])
 
     def test_understoodwhat_reports_group_knowledge(self):
         self.say("обычное сообщение", number=1)
