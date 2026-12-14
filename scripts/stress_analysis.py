@@ -4,7 +4,7 @@ Runs synthetic 10k-message workloads and reports wall-clock time. No network,
 ML models, external services, or real user data are involved.
 """
 from dataclasses import replace
-from time import perf_counter
+from time import perf_counter\nfrom datetime import timedelta
 
 from group_intelligence.analysis import AnalysisConfig, ConversationAnalyzer
 from group_intelligence.ids import make_message_id
@@ -32,7 +32,7 @@ def main():
         replace(template,
                 id=make_message_id(GROUP, 20_000 + i),
                 telegram_message_id=20_000 + i,
-                timestamp=at(i),
+                timestamp=template.timestamp + timedelta(seconds=i),
                 text=("обсуждаем общий проект бубен " +
                       ("срочно важно" if i % 3 else "план работа")),
                 source_order=20_000 + i,
