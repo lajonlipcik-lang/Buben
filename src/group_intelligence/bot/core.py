@@ -1,42 +1,36 @@
-"""Логика бота: одно обновление Telegram на входе, вызовы API на выходе."""
+"""Telegram group bot backed by the durable Buben message repository."""
 import logging
 import re
 import time
-from collections import Counter, OrderedDict
-from dataclasses import dataclass
+from collections import Counter
 from datetime import UTC, datetime
 
+from ..ids import make_group_id
+from ..memory import InMemoryMessageRepository
 from .api import ApiError
+from .history import TelegramLiveHistory
+from .responses import ResponseEngine
 from .state import State
 
 log = logging.getLogger(__name__)
 
 DEFAULT_NAMES = ["бубен", "бубна", "бубну", "бубном", "бубне", "бубны"]
-MAX_STORED = 20_000
 STALE_SECONDS = 300
-PLACEHOLDER = "Я тут, но ещё учусь 🥁"
 
 COMMANDS = [
     ("help", "список команд"),
     ("status", "состояние бота"),
     ("stats", "активность группы"),
+    ("analyze", "темы и активность переписки"),
     ("search", "поиск: /search слово"),
     ("privacy", "что бот хранит"),
-    ("forget_me", "не хранить мои сообщения"),
-    ("remember_me", "снова хранить мои сообщения"),
+    ("forget_me", "удалить мои сообщения"),
+    ("remember_me", "снова сохранять мои сообщения"),
     ("pause", "админ: не отзываться на имя"),
     ("resume", "админ: снова отзываться"),
     ("name", "админ: сменить имя: /name имя формы"),
 ]
 ADMIN_COMMANDS = {"pause", "resume", "name"}
-
-
-@dataclass
-class Entry:
-    user_id: int
-    author: str
-    text: str
-    date: int
 
 
 def normalize(text: str) -> str:
@@ -45,17 +39,20 @@ def normalize(text: str) -> str:
 
 def mentions_name(text: str, names: list[str]) -> bool:
     forms = "|".join(re.escape(normalize(n)) for n in names)
-    return re.search(rf"(?<!\w)(?:{forms})(?!\w)", normalize(text)) is not None
+    return re.search(rf"(?<!\\w)(?:{forms})(?!\\w)", normalize(text)) is not None
 
 
 class Bot:
     def __init__(self, api, state: State, username: str, allowed_chats: set[int],
-                 cooldown: float = 10, clock=time.monotonic, now=time.time) -> None:
+                 cooldown: float = 10, clock=time.monotonic, now=time.time,
+                 repository=None) -> None:
         self.api, self.state = api, state
         self.username = username.casefold()
         self.allowed = allowed_chats
         self.cooldown, self.clock, self.now = cooldown, clock, now
-        self.messages: OrderedDict[tuple[int, int], Entry] = OrderedDict()
+        self.repository = repository or InMemoryMessageRepository()
+        self.history = TelegramLiveHistory(self.repository)
+        self.responses = ResponseEngine(self.repository)
         self.last_reply: dict[int, float] = {}
 
     def handle(self, update: dict) -> None:
@@ -73,7 +70,7 @@ class Bot:
 
         if chat not in self.allowed:
             if command and command[0] in ("help", "start") and not edited:
-                self._send(message, f"Этот чат не разрешён. ID чата: {chat}\n"
+                self._send(message, f"Этот чат не разрешён. ID чата: {chat}\\n"
                                     "Добавьте его в ALLOWED_CHAT_IDS.")
             return
         if command:
@@ -82,40 +79,41 @@ class Bot:
             return
         if not text:
             return
-        self._store(message, user, text, edited)
+        self._store(message, user)
         if not edited:
             self._react(message, text)
 
     def _command(self, text: str) -> tuple[str, str] | None:
-        match = re.match(r"/(\w+)(?:@(\w+))?(?:\s+(.*))?$", text, re.DOTALL)
+        match = re.match(r"/(\\w+)(?:@(\\w+))?(?:\\s+(.*))?$", text, re.DOTALL)
         if not match:
             return None
         name, target, argument = match.groups()
         if target and target.casefold() != self.username:
-            return "", ""  # команда другому боту
+            return "", ""
         return name.casefold(), (argument or "").strip()
 
-    def _store(self, message, user, text, edited) -> None:
-        user_id = user.get("id", 0)
-        key = (message["chat"]["id"], message["message_id"])
-        if user_id in self.state.opted_out or (edited and key not in self.messages):
+    def _store(self, message, user) -> None:
+        if user.get("id") in self.state.opted_out:
             return
-        author = " ".join(filter(None, [user.get("first_name"), user.get("last_name")]))
-        self.messages[key] = Entry(user_id, author or "Без имени", text, message["date"])
-        while len(self.messages) > MAX_STORED:
-            self.messages.popitem(last=False)
+        try:
+            self.history.store(message)
+        except Exception as error:
+            log.error("не удалось сохранить сообщение %s: %s",
+                      message.get("message_id"), type(error).__name__)
 
     def _react(self, message, text) -> None:
         chat = message["chat"]["id"]
         if chat in self.state.paused or self.now() - message["date"] > STALE_SECONDS:
             return
-        if not mentions_name(text, self.state.names.get(chat, DEFAULT_NAMES)):
+        names = self.state.names.get(chat, DEFAULT_NAMES)
+        if not mentions_name(text, names):
             return
         moment = self.clock()
         if moment - self.last_reply.get(chat, float("-inf")) < self.cooldown:
             return
+        reply = self.responses.respond(chat, text, names)
         self.last_reply[chat] = moment
-        self._send(message, PLACEHOLDER)
+        self._send(message, reply)
 
     def _is_admin(self, message, anonymous_admin) -> bool:
         if anonymous_admin:
@@ -135,35 +133,58 @@ class Bot:
         if name in ADMIN_COMMANDS and not self._is_admin(message, anonymous_admin):
             self._send(message, "Эта команда только для админов.")
             return
-        here = [e for (c, _), e in self.messages.items() if c == chat]
+        group_id = make_group_id(chat)
 
         if name in ("help", "start"):
             names = self.state.names.get(chat, DEFAULT_NAMES)
-            listing = "\n".join(f"/{c} — {d}" for c, d in COMMANDS)
-            self._send(message, f"Напишите «{names[0]}», и я отвечу.\n\n{listing}")
+            listing = "\\n".join(f"/{c} — {d}" for c, d in COMMANDS)
+            self._send(message, f"Напишите «{names[0]}», и я отвечу.\\n\\n{listing}")
         elif name == "status":
-            since = (f" с {datetime.fromtimestamp(min(e.date for e in here), UTC):%d.%m.%Y %H:%M} UTC"
+            here = list(self.repository.iter_messages(group_id))
+            since = (f" с {min(m.timestamp for m in here):%d.%m.%Y %H:%M} UTC"
                      if here else "")
             mode = "на паузе" if chat in self.state.paused else "отвечаю"
-            self._send(message, f"Режим: {mode}. Сообщений в памяти: {len(here)}{since}.")
+            self._send(message, f"Режим: {mode}. В истории: {len(here)} сообщений{since}.")
         elif name == "stats":
-            counts = Counter(e.user_id for e in here)
-            authors = {e.user_id: e.author for e in here}
-            top = "\n".join(f"{authors[u]}: {n}" for u, n in counts.most_common(5))
-            self._send(message, f"С последнего запуска:\n{top}" if top
-                       else "Пока нет сообщений.")
+            here = list(self.repository.iter_messages(group_id))
+            counts = Counter(m.participant_id for m in here if m.participant_id is not None)
+            authors = {p.id: p.display_name for p in self.repository.iter_participants(group_id)}
+            top = "\\n".join(
+                f"{authors.get(user_id) or 'Без имени'}: {count}"
+                for user_id, count in counts.most_common(5)
+            )
+            self._send(message, f"Всего сообщений: {len(here)}\\n{top}" if here
+                       else "Пока нет сохранённых сообщений.")
+        elif name == "analyze":
+            result = self.responses.analyzer.analyze_group(group_id)
+            if not result.message_count:
+                self._send(message, "История пока пустая. Сначала импортируйте архив Telegram.")
+                return
+            themes = ("\\n".join(
+                f"• {topic.label} — {len(topic.message_ids)} сообщений"
+                for topic in result.topics[:7]
+            ) or "Повторяющихся тем пока недостаточно.")
+            self._send(message, f"Проанализировано сообщений: {result.message_count}.\\n"
+                       f"Период: {result.period_start:%d.%m.%Y} — {result.period_end:%d.%m.%Y}.\\n"
+                       f"Темы по совпадениям слов:\\n{themes}\\n"
+                       "Важно: это статистическая группировка, не понимание смысла.")
         elif name == "search":
             if len(argument) < 2:
                 self._send(message, "Напишите так: /search слово")
                 return
             needle = normalize(argument)
-            found = [e for e in here if needle in normalize(e.text)][-5:]
-            self._send(message, "\n\n".join(f"{e.author}: {e.text[:200]}" for e in found)
-                       or "Ничего не нашёл (ищу только с последнего запуска).")
+            found = [m for m in self.repository.iter_messages(group_id)
+                     if needle in normalize(m.text)][-5:]
+            people = {p.id: p.display_name for p in self.repository.iter_participants(group_id)}
+            self._send(message, "\\n\\n".join(
+                f"{people.get(m.participant_id) or m.author_name or 'Без имени'}: {m.text[:200]}"
+                for m in found
+            ) or "Ничего не нашёл в сохранённой истории.")
         elif name == "privacy":
-            self._send(message, "Тексты сообщений и имена авторов держу в памяти до "
-                       f"перезапуска (не больше {MAX_STORED}). На диске только настройки "
-                       "и ID тех, кто отказался. /forget_me удаляет ваши сообщения.")
+            self._send(message, "История переписки хранится в PostgreSQL и используется "
+                       "для поиска и статистики группы. /forget_me безвозвратно удаляет "
+                       "ваши сообщения и исходные записи; /remember_me снова разрешает "
+                       "сохранять новые сообщения.")
         elif name in ("forget_me", "remember_me"):
             self._consent(message, name == "forget_me")
         elif name in ("pause", "resume"):
@@ -187,13 +208,18 @@ class Bot:
             return
         if forget:
             self.state.opted_out.add(user["id"])
-            for key in [k for k, e in self.messages.items() if e.user_id == user["id"]]:
-                del self.messages[key]
+            try:
+                self.history.forget_user(message["chat"]["id"], user["id"])
+            except Exception as error:
+                self.state.opted_out.discard(user["id"])
+                log.error("ошибка удаления данных пользователя: %s", type(error).__name__)
+                self._send(message, "Не удалось подтвердить удаление. Повторите позже.")
+                return
         else:
             self.state.opted_out.discard(user["id"])
         self.state.save()
-        self._send(message, "Удалил ваши сообщения и больше не храню новые."
-                   if forget else "Снова храню ваши сообщения.")
+        self._send(message, "Удалил ваши сообщения и больше не сохраняю новые."
+                   if forget else "Снова сохраняю ваши новые сообщения.")
 
     def _send(self, message, text: str) -> None:
         try:
