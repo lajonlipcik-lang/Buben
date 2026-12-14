@@ -12,7 +12,7 @@ from ..ids import make_group_id
 def _clean_query(text: str, names: list[str]) -> str:
     value = text.casefold().replace("ё", "е").strip()
     for name in sorted(names, key=len, reverse=True):
-        value = re.sub(rf"^\\s*{re.escape(name.casefold().replace('ё', 'е'))}\\b[,:;.!?—–-]*\\s*", "", value)
+        value = re.sub(rf"^\s*{re.escape(name.casefold().replace('ё', 'е'))}\b[,:;.!?—–-]*\s*", "", value)
     return " ".join(value.split()).strip(" ,.!?;:")
 
 
@@ -43,11 +43,11 @@ class ResponseEngine:
             }
             return replies.get(entry.intent, "Понял.")
 
-        if re.search(r"\\b(сколько|количество)\\b.*\\b(сообщени|сообщений|сообщения)\\b", query):
+        if re.search(r"\b(сколько|количество)\b.*\b(сообщени|сообщений|сообщения)\b", query):
             count = sum(1 for _ in self.repository.iter_messages(group_id))
             return f"В сохранённой истории {count} сообщений."
 
-        if re.search(r"\\b(кто|какой участник)\\b.*\\b(самый активн|больше всего пишет|чаще пишет)\\b", query):
+        if re.search(r"\b(кто|какой участник)\b.*\b(самый активн|больше всего пишет|чаще пишет)\b", query):
             result = self.analyzer.analyze_group(group_id)
             if not result.participants:
                 return "В сохранённой истории пока нет сообщений с определёнными авторами."
@@ -55,7 +55,7 @@ class ResponseEngine:
             top = result.participants[0]
             return f"Больше всего сообщений у {people.get(top.participant_id) or 'участника без имени'} — {top.message_count}."
 
-        if re.search(r"\\b(что обсуждали|о чем говорили|про что говорили|какие темы)\\b", query):
+        if re.search(r"\b(что обсуждали|о чем говорили|про что говорили|какие темы)\b", query):
             result = self.analyzer.analyze_group(group_id)
             if not result.topics:
                 return "Пока не могу выделить повторяющиеся темы: в истории мало совпадающих слов."
@@ -63,7 +63,7 @@ class ResponseEngine:
                 f"{topic.label} ({len(topic.message_ids)} сообщений)" for topic in result.topics[:5]
             ) + ". Это группировка по словам, не понимание смысла."
 
-        match = re.search(r"\\b(?:найди|поищи|что писали про|кто писал про)\\s+(.+)$", query)
+        match = re.search(r"\b(?:найди|поищи|что писали про|кто писал про)\s+(.+)$", query)
         if match:
             needle = match.group(1).strip(" ?!.,")
             if len(needle) < 2:
@@ -77,13 +77,13 @@ class ResponseEngine:
             for message in found[-5:]:
                 author = people.get(message.participant_id) or message.author_name or "Без имени"
                 lines.append(f"{author}: {message.text[:180]}")
-            return f"Нашёл {len(found)} совпадений. Последние:\\n" + "\\n".join(lines)
+            return f"Нашёл {len(found)} совпадений. Последние:\n" + "\n".join(lines)
 
-        if re.search(r"\\b(последние сообщения|что писали последним|о чем последнее)\\b", query):
+        if re.search(r"\b(последние сообщения|что писали последним|о чем последнее)\b", query):
             found = list(self.repository.iter_messages(group_id))[-5:]
             if not found:
                 return "История пока пустая."
-            return "Последние сообщения:\\n" + "\\n".join(
+            return "Последние сообщения:\n" + "\n".join(
                 f"{m.author_name or 'Без имени'}: {m.text[:180]}" for m in found
             )
 
