@@ -49,11 +49,12 @@ def mentions_name(text: str, names: list[str]) -> bool:
 
 
 class Bot:
-    def __init__(self, api, state: State, username: str, allowed_chats: set[int],
+    def __init__(self, api, state: State, username: str, allowed_chats: set[int] | None = None,
                  cooldown: float = 10, clock=time.monotonic, now=time.time) -> None:
         self.api, self.state = api, state
         self.username = username.casefold()
-        self.allowed = allowed_chats
+        # Бот принимает любые группы; аргумент оставлен для совместимости.
+        self.allowed = None
         self.cooldown, self.clock, self.now = cooldown, clock, now
         self.messages: OrderedDict[tuple[int, int], Entry] = OrderedDict()
         self.last_reply: dict[int, float] = {}
@@ -71,11 +72,6 @@ class Bot:
         text = message.get("text") or message.get("caption") or ""
         command = self._command(text)
 
-        if chat not in self.allowed:
-            if command and command[0] in ("help", "start") and not edited:
-                self._send(message, f"Этот чат не разрешён. ID чата: {chat}\n"
-                                    "Добавьте его в ALLOWED_CHAT_IDS.")
-            return
         if command:
             if not edited:
                 self._run(message, *command, anonymous_admin)
