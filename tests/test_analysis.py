@@ -23,7 +23,7 @@ class ConversationAnalyzerTests(unittest.TestCase):
             reply_to_message_id=self.messages[0].id, source_order=20))
         self.messages.append(replace(
             self.first, id=make_message_id(GROUP, 15), telegram_message_id=15,
-            timestamp=at(90), text="совсем другая тема", source_order=21))
+            timestamp=at(50), text="совсем другая тема", source_order=21))
 
     def test_builds_chronology_topics_phrases_and_author_stats(self):
         analyzer = ConversationAnalyzer(None, AnalysisConfig(
