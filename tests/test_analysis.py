@@ -19,7 +19,8 @@ class ConversationAnalyzerTests(unittest.TestCase):
         ]
         self.messages.append(replace(
             self.reply, timestamp=at(10), text="да, обсуждаем проект",
-            source_order=20))
+            reply_to_telegram_message_id=10,
+            reply_to_message_id=self.messages[0].id, source_order=20))
         self.messages.append(replace(
             self.first, id=make_message_id(GROUP, 15), telegram_message_id=15,
             timestamp=at(90), text="совсем другая тема", source_order=21))
