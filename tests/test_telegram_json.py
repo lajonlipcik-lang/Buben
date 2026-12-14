@@ -5,7 +5,7 @@ from pathlib import Path
 
 from group_intelligence.ids import make_group_id, make_message_id
 from group_intelligence.memory import InMemoryMessageRepository
-from group_intelligence.telegram_json import TelegramJsonImporter
+from group_intelligence.telegram_json import TelegramJsonImporter, TelegramJsonParser
 
 
 class TelegramJsonImporterTests(unittest.TestCase):
@@ -74,6 +74,21 @@ class TelegramJsonImporterTests(unittest.TestCase):
         messages = list(self.repo.iter_messages(group_id))
         self.assertEqual(len(messages), 4)
         self.assertEqual(len(self.repo.get_message_versions(make_message_id(group_id, 10))), 1)
+
+    def test_parser_streams_across_multiple_buffer_chunks(self):
+        messages = [
+            {"id": i + 1, "type": "message", "date": "2026-01-01T10:00:00Z",
+             "from": "Alice", "from_id": "user42", "text": "x" * 120}
+            for i in range(3000)
+        ]
+        self.path.write_text(json.dumps({
+            "name": "Large test", "type": "private_group", "id": -100123,
+            "messages": messages,
+        }), encoding="utf-8")
+        records = list(TelegramJsonParser().iter_records(self.path))
+        self.assertEqual(len(records), 3000)
+        self.assertIn('"id":1', records[0].payload)
+        self.assertIn('"id":3000', records[-1].payload)
 
     def test_rejects_invalid_export(self):
         self.path.write_text('{"name":"broken","messages":{}}', encoding="utf-8")
