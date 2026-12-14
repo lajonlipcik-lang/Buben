@@ -331,6 +331,38 @@ class PostgresMessageRepository:
                 return meta.get("_fingerprint")
         return None
 
+    def mark_deleted(self, message_id: UUID, *, known_at: datetime, evidence: str) -> bool:
+        if known_at.utcoffset() is None:
+            raise ValueError("нужно время с часовым поясом")
+        if not evidence.strip():
+            raise ValueError("нужно указать основание удаления")
+        with self._connection() as conn:
+            row = conn.execute(
+                "SELECT group_id FROM messages WHERE id = %s FOR UPDATE",
+                (message_id,),
+            ).fetchone()
+            if row is None:
+                raise KeyError(message_id)
+            updated = conn.execute(
+                "UPDATE messages SET is_deleted = TRUE, deleted_at = %s, "
+                "deleted_evidence = %s WHERE id = %s AND is_deleted = FALSE "
+                "RETURNING group_id",
+                (known_at, evidence, message_id),
+            ).fetchone()
+            if updated is None:
+                return False
+            current = conn.execute(
+                "SELECT version_number FROM message_versions "
+                "WHERE message_id = %s AND is_current",
+                (message_id,),
+            ).fetchone()
+            self._append_change(
+                conn, row[0], ChangeType.MESSAGE_DELETED,
+                message_id=message_id,
+                version_number=None if current is None else current[0],
+            )
+            return True
+
     @staticmethod
     def _append_change(conn, group_id: UUID, kind: ChangeType, **fields) -> None:
         # Lock the parent group so concurrent writers allocate gap-free positions.
