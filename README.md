@@ -1,6 +1,6 @@
 # Buben — импорт и анализ истории Telegram-групп
 
-Статус: JSON-импортёр и базовый PostgreSQL-адаптер реализованы в ветке разработки; Telegram runtime ещё не переключён на постоянное хранилище.
+Статус: Telegram runtime подключён к PostgreSQL в ветке разработки; перед реальным запуском требуется пройти CI и задать переменные Railway.
 
 ```
 src/group_intelligence/
@@ -8,8 +8,9 @@ src/group_intelligence/
   models/            Message, Participant, Group, RawRecord и вложенные типы
   interfaces/        MessageRepository (для движка), запись и контракты импорта
   memory.py          эталонный репозиторий в памяти
-  postgres.py        PostgreSQL writer + основные операции чтения
+  postgres.py        PostgreSQL writer + аналитические операции чтения
   telegram_json.py   потоковый импорт Telegram Desktop JSON
+  bot/               Telegram long-polling, ответы, команды и live-ingestion
   serialization.py   Message <-> JSON
 migrations/           SQL-схема (копия включена в пакет)
 docs/                контракт и примеры объектов
@@ -47,5 +48,7 @@ tests/
     export DATABASE_URL="postgresql://USER:PASSWORD@HOST:5432/DB"
     python -m group_intelligence.postgres --migrate
 
-Полный Telegram-бот пока не подключён к PostgreSQL; текущая работа добавляет
-надёжное хранилище и импортёр, но не объявляет production runtime готовым.
+Запуск бота: `python -m group_intelligence.bot`. Настройка Railway, подключение
+группы, импорт архива и команды описаны в [docs/bot-deployment.md](docs/bot-deployment.md).
+Перед запуском нужны `BOT_TOKEN`, `DATABASE_URL` и `ALLOWED_CHAT_IDS` (список
+можно сначала оставить пустым, чтобы получить ID группы через `/start`).
