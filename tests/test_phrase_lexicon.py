@@ -1,6 +1,7 @@
 """Tests for the curated phrase lexicon."""
 import unittest
 
+from group_intelligence.analysis import ConversationAnalyzer
 from group_intelligence.analysis.lexicon import (
     PHRASE_LEXICON, classify_phrase, normalize_phrase, phrase_variants,
 )
@@ -39,6 +40,15 @@ class PhraseLexiconTests(unittest.TestCase):
             len({e.intent for e in PHRASE_LEXICON}),
             len(PHRASE_LEXICON),
         )
+
+    def test_analysis_engine_uses_the_curated_lexicon(self):
+        check_in = ConversationAnalyzer.classify_phrase("Ну чё, как делишки?!")
+        complaint = ConversationAnalyzer.classify_phrase("Ну что за дела, а?")
+
+        self.assertIsNotNone(check_in)
+        self.assertEqual(check_in.intent, "greeting.check_in")
+        self.assertIsNotNone(complaint)
+        self.assertEqual(complaint.intent, "complaint.what_is_this")
 
     def test_unknown_phrase_is_not_guessed(self):
         self.assertIsNone(classify_phrase("сегодня обсуждали ремонт подъезда"))
