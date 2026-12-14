@@ -21,7 +21,7 @@ DEFAULT_NAMES = ["бубен", "бубна", "бубну", "бубном", "бу
 STALE_SECONDS = 300
 
 COMMANDS = [
-    ("start", "начать работу и узнать ID чата"),
+    ("start", "инструкция по добавлению в группу"),
     ("help", "список команд"),
     ("status", "состояние бота"),
     ("stats", "активность группы"),
@@ -48,12 +48,13 @@ def mentions_name(text: str, names: list[str]) -> bool:
 
 
 class Bot:
-    def __init__(self, api, state: State, username: str, allowed_chats: set[int],
+    def __init__(self, api, state: State, username: str, allowed_chats: set[int] | None = None,
                  cooldown: float = 10, clock=time.monotonic, now=time.time,
                  repository=None) -> None:
         self.api, self.state = api, state
         self.username = username.casefold()
-        self.allowed = allowed_chats
+        # Бот открыт для любых групп; allowed_chats оставлен только для совместимости.
+        self.allowed = None
         self.cooldown, self.clock, self.now = cooldown, clock, now
         self.repository = repository or InMemoryMessageRepository()
         self.history = TelegramLiveHistory(self.repository)
@@ -68,8 +69,15 @@ class Bot:
         chat_info = message.get("chat")
         if not isinstance(chat_info, dict) or "id" not in chat_info:
             raise ValueError("Telegram message is missing chat metadata")
-        # Бубен работает только в группах и супергруппах, не в личных диалогах.
-        if chat_info.get("type") not in ("group", "supergroup"):
+        chat_type = chat_info.get("type")
+        text = message.get("text") or message.get("caption") or ""
+        command = self._command(text)
+        # В личке доступна только стартовая инструкция с кнопкой добавления.
+        if chat_type == "private":
+            if command and command[0] == "start" and not edited:
+                self._send_private_start(message)
+            return
+        if chat_type not in ("group", "supergroup"):
             return
         chat = chat_info["id"]
         user = message.get("from") or {}
@@ -93,6 +101,19 @@ class Bot:
         self._store(message, user)
         if text and not edited:
             self._react(message, text)
+
+    def _send_private_start(self, message) -> None:
+        username = self.username.lstrip("@")
+        url = f"https://t.me/{username}?startgroup=true"
+        self._send(
+            message,
+            "Привет! Я Бубен. Меня можно добавить в любую группу Telegram.\\n\\n"
+            "В группе я буду сохранять историю переписки, анализировать её и отвечать, "
+            "когда ко мне обращаются по имени. В личных сообщениях я не веду диалог.",
+            reply_markup={"inline_keyboard": [[{
+                "text": "Добавить Бубена в группу", "url": url
+            }]]},
+        )
 
     def _command(self, text: str) -> tuple[str, str] | None:
         match = re.match(r"/(\w+)(?:@(\w+))?(?:\s+(.*))?$", text, re.DOTALL)
@@ -279,11 +300,14 @@ class Bot:
         self._send(message, "Удалил ваши сообщения и больше не сохраняю новые."
                    if forget else "Снова сохраняю ваши новые сообщения.")
 
-    def _send(self, message, text: str) -> None:
+    def _send(self, message, text: str, reply_markup: dict | None = None) -> None:
         try:
-            self.api.call("sendMessage", {
+            params = {
                 "chat_id": message["chat"]["id"], "text": text[:4000],
                 "reply_parameters": {"message_id": message["message_id"],
-                                     "allow_sending_without_reply": True}})
+                                     "allow_sending_without_reply": True}}
+            if reply_markup:
+                params["reply_markup"] = reply_markup
+            self.api.call("sendMessage", params)
         except ApiError as error:
             log.warning("%s", error)
