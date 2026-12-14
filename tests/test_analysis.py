@@ -54,6 +54,29 @@ class ConversationAnalyzerTests(unittest.TestCase):
         self.assertEqual(result.message_count, len(self.messages))
         self.assertEqual(len(result.conversation_windows), 2)
 
+    def test_topic_clusters_do_not_drift_through_bridge_messages(self):
+        texts = (
+            "яблоко груша",
+            "яблоко груша банан",
+            "банан апельсин",
+            "банан апельсин лимон",
+        )
+        messages = [
+            replace(self.first, id=make_message_id(GROUP, 100 + index),
+                    telegram_message_id=100 + index, timestamp=at(index),
+                    text=value, source_order=100 + index, reactions=())
+            for index, value in enumerate(texts)
+        ]
+        analyzer = ConversationAnalyzer(None, AnalysisConfig(
+            topic_similarity=0.25, min_topic_messages=2))
+        result = analyzer.analyze_messages(GROUP, messages)
+
+        self.assertEqual(len(result.topics), 2)
+        first_ids = set(result.topics[0].message_ids)
+        second_ids = set(result.topics[1].message_ids)
+        self.assertEqual(first_ids | second_ids, {message.id for message in messages})
+        self.assertFalse(first_ids & second_ids)
+
     def test_reactions_are_counted_on_authors_messages(self):
         messages = [self.first] * 5
         analyzer = ConversationAnalyzer(None, AnalysisConfig(min_author_messages=1))
