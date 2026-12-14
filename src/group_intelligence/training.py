@@ -23,7 +23,7 @@ def extract_pairs(text: str, *, max_pairs: int = 5000) -> list[tuple[str, str, s
     lines = [_utterance(line) for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
     lines = [line for line in lines if 2 <= len(line) <= 500]
     pairs = []
-    for prompt, reply in zip(lines, lines[1:]):
+    for prompt, reply in zip(lines[::2], lines[1::2]):
         if normalize_phrase(prompt) == normalize_phrase(reply):
             continue
         intent = ""
