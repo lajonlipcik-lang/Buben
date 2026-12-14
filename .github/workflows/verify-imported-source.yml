@@ -2,7 +2,7 @@ name: Verify imported source
 
 on:
   push:
-    branches: [main, feature/imported-source]
+    branches: [main, feature/imported-source, test/stress-analysis]
   workflow_dispatch:
 
 permissions:
