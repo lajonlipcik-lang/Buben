@@ -605,11 +605,19 @@ class PostgresMessageRepository:
                      after: MessageCursor | None = None, limit: int = 100) -> MessagePage:
         if not 1 <= limit <= 1000:
             raise ValueError("limit должен быть от 1 до 1000")
+        batch_size = min(limit + 1, 1000)
         items = list(self.iter_messages(
             group_id, author_id=author_id, start=start, end=end,
-            after=after, batch_size=limit + 1
+            after=after, batch_size=batch_size
         ))
-        from .interfaces import MessageCursor
+        if limit == 1000 and len(items) == 1000:
+            cursor = MessageCursor.of(items[-1])
+            extra = next(self.iter_messages(
+                group_id, author_id=author_id, start=start, end=end,
+                after=cursor, batch_size=1
+            ), None)
+            if extra is not None:
+                items.append(extra)
         page = tuple(items[:limit])
         return MessagePage(page, MessageCursor.of(page[-1]) if len(items) > limit else None)
 
@@ -680,7 +688,7 @@ class PostgresMessageRepository:
         return tuple(
             MessageVersion(
                 index + 1,
-                message_from_dict(row[0] if isinstance(row[0], dict) else json.loads(row[0])),
+                message_from_dict((row[0] if isinstance(row[0], dict) else json.loads(row[0]))["message"]),
                 row[1], row[2],
             ) for index, row in enumerate(rows)
         )
