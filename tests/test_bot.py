@@ -11,7 +11,7 @@ from group_intelligence.bot.core import DEFAULT_NAMES, Bot, mentions_name
 from group_intelligence.bot.state import State
 from group_intelligence.ids import make_group_id
 
-CHAT = -100123
+CHAT = -1000000000123
 HELLO = "Привет! Я на связи. Что разберём?"
 
 
@@ -180,7 +180,7 @@ class BotTests(unittest.TestCase):
 
     def test_admin_can_import_matching_telegram_desktop_json(self):
         self.api.file_content = json.dumps({
-            "name": "test group", "type": "private_group", "id": CHAT,
+            "name": "test group", "type": "private_supergroup", "id": 123,
             "messages": [{
                 "id": 77, "type": "message", "date": "2026-01-01T10:00:00Z",
                 "from": "Archive User", "from_id": "user88", "text": "архивное сообщение"
