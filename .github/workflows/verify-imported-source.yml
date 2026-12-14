@@ -29,7 +29,11 @@ jobs:
         env:
           PYTHONPATH: src
         run: python -m unittest discover -s tests -v
-      - name: Run 10k-message stress scenarios\n        env:\n          PYTHONPATH: src\n        run: python scripts/stress_analysis.py\n      - name: Run example generator
+      - name: Run 10k-message stress scenarios
+        env:
+          PYTHONPATH: src
+        run: python scripts/stress_analysis.py
+      - name: Run example generator
         env:
           PYTHONPATH: src
         run: python -m scripts.make_examples
