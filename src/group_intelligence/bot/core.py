@@ -65,7 +65,11 @@ class Bot:
         message = update.get("edited_message" if edited else "message")
         if not message:
             return
-        chat = message["chat"]["id"]
+        chat_info = message.get("chat") or {}
+        # Бубен работает только в группах и супергруппах, не в личных диалогах.
+        if chat_info.get("type") not in ("group", "supergroup"):
+            return
+        chat = chat_info["id"]
         user = message.get("from") or {}
         anonymous_admin = (message.get("sender_chat") or {}).get("id") == chat
         if user.get("is_bot") and not anonymous_admin:
