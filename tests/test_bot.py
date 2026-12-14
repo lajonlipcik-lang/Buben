@@ -172,6 +172,21 @@ class BotTests(unittest.TestCase):
 
 
 class ApiTests(unittest.TestCase):
+    def test_download_file_is_bounded(self):
+        calls = []
+        def opener(request, timeout):
+            calls.append(request.full_url)
+            if request.full_url.endswith("/getFile"):
+                return io.BytesIO(json.dumps({
+                    "ok": True, "result": {"file_path": "documents/export.json", "file_size": 3}
+                }).encode())
+            return io.BytesIO(b"abc")
+        api = BotApi("TOKEN", opener)
+        self.assertEqual(api.download_file("file-id", max_bytes=3), b"abc")
+        self.assertIn("/file/botTOKEN/documents/export.json", calls[-1])
+        with self.assertRaises(ValueError):
+            api.download_file("file-id", max_bytes=2)
+
     def test_error_has_retry_and_no_token(self):
         def opener(request, timeout):
             body = io.BytesIO(json.dumps({"parameters": {"retry_after": 3}}).encode())
