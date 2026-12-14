@@ -367,6 +367,55 @@ class PostgresMessageRepository:
             )
             return True
 
+    def forget_participant_messages(self, group_id: UUID, participant_id: UUID, *,
+                                    evidence: str) -> int:
+        """Permanently erase one participant's message content and raw source rows."""
+        if not evidence.strip():
+            raise ValueError("нужно указать основание удаления")
+        with self._connection() as conn:
+            participant = conn.execute(
+                "SELECT id FROM participants WHERE id = %s AND group_id = %s FOR UPDATE",
+                (participant_id, group_id),
+            ).fetchone()
+            if participant is None:
+                return 0
+            rows = conn.execute(
+                "SELECT DISTINCT m.id, v.raw_record_id FROM messages m "
+                "JOIN message_versions v ON v.message_id = m.id "
+                "WHERE m.group_id = %s AND v.participant_id = %s",
+                (group_id, participant_id),
+            ).fetchall()
+            message_ids = [row[0] for row in rows]
+            raw_ids = sorted({row[1] for row in rows})
+            if message_ids:
+                conn.execute(
+                    "DELETE FROM message_changes WHERE group_id = %s AND "
+                    "(message_id = ANY(%s) OR participant_id = %s OR related_participant_id = %s)",
+                    (group_id, message_ids, participant_id, participant_id),
+                )
+                conn.execute(
+                    "DELETE FROM identity_corrections WHERE group_id = %s AND "
+                    "(message_id = ANY(%s) OR participant_id = %s OR related_participant_id = %s)",
+                    (group_id, message_ids, participant_id, participant_id),
+                )
+                conn.execute("DELETE FROM messages WHERE id = ANY(%s)", (message_ids,))
+                if raw_ids:
+                    conn.execute("DELETE FROM raw_records WHERE id = ANY(%s)", (raw_ids,))
+            conn.execute(
+                "DELETE FROM message_changes WHERE group_id = %s AND "
+                "(participant_id = %s OR related_participant_id = %s)",
+                (group_id, participant_id, participant_id),
+            )
+            conn.execute(
+                "DELETE FROM identity_corrections WHERE group_id = %s AND "
+                "(participant_id = %s OR related_participant_id = %s)",
+                (group_id, participant_id, participant_id),
+            )
+            conn.execute("UPDATE participants SET merged_into = NULL WHERE merged_into = %s",
+                         (participant_id,))
+            conn.execute("DELETE FROM participants WHERE id = %s", (participant_id,))
+            return len(message_ids)
+
     @staticmethod
     def _append_change(conn, group_id: UUID, kind: ChangeType, **fields) -> None:
         # Lock the parent group so concurrent writers allocate gap-free positions.
