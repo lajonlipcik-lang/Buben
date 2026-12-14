@@ -160,6 +160,7 @@ class BotTests(unittest.TestCase):
 
     def test_bot_answers_when_user_replies_to_its_message(self):
         self.bot.handle(update("Привет", number=1))
+        self.time += 60
         sent_message = {"message_id": 900, "from": {
             "id": 999, "is_bot": True, "username": "BubenBot"
         }}
