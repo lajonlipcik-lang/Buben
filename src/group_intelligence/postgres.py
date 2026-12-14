@@ -61,7 +61,7 @@ class PostgresMessageRepository:
         if active is not None:
             yield active
         else:
-            with self._connection() as conn
+            with self._connect() as conn:
                 yield conn
 
     @contextmanager
@@ -69,7 +69,7 @@ class PostgresMessageRepository:
         """One atomic unit for an entire archive import."""
         if getattr(self._local, "connection", None) is not None:
             raise RuntimeError("вложенные транзакции импорта не поддерживаются")
-        with self._connection() as conn
+        with self._connect() as conn:
             self._local.connection = conn
             try:
                 yield self
