@@ -127,6 +127,7 @@ class InMemoryMessageRepository:
         self._deleted: dict[UUID, tuple[datetime, str]] = {}
         self._events: dict[UUID, list[ChangeEvent]] = {}
         self._corrections: dict[UUID, list[IdentityCorrection]] = {}
+        self._learned_replies: dict[UUID, dict[tuple[str, str], dict]] = {}
 
     # --- запись ---
     @_locked
@@ -557,6 +558,26 @@ class InMemoryMessageRepository:
         events = tuple(log[after_position:after_position + limit])
         position = after_position + len(events)
         return ChangeBatch(events, position, position < len(log))
+
+    @_locked
+    def add_learned_replies(self, group_id: UUID, examples: list[tuple[str, str, str]]) -> int:
+        bucket = self._learned_replies.setdefault(group_id, {})
+        for prompt, reply, intent in examples:
+            key = (prompt, reply)
+            item = bucket.setdefault(key, {
+                "prompt": prompt, "reply": reply, "intent": intent, "occurrences": 0
+            })
+            item["occurrences"] += 1
+            if intent:
+                item["intent"] = intent
+        return len(examples)
+
+    @_locked
+    def get_learned_replies(self, group_id: UUID, limit: int = 5000) -> list[dict]:
+        bucket = self._learned_replies.get(group_id, {})
+        return sorted(bucket.values(),
+                      key=lambda item: (item["occurrences"], len(item["reply"])),
+                      reverse=True)[:max(1, min(int(limit), 10000))]
 
     @_locked
     def get_latest_position(self, group_id: UUID) -> int:
