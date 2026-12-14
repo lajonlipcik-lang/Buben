@@ -24,7 +24,8 @@ class PostgresRepositoryIntegrationTests(unittest.TestCase):
         PostgresMessageRepository.apply_migrations()
 
     def setUp(self):
-        self.chat_id = -900000000000000 - secrets.randbelow(900000000000000)
+        self.export_chat_id = secrets.randbelow(999_999_999_999) + 1
+        self.chat_id = -self.export_chat_id
         self.group_id = make_group_id(self.chat_id)
         self.repo = PostgresMessageRepository()
         self.temp = tempfile.TemporaryDirectory()
@@ -43,7 +44,7 @@ class PostgresRepositoryIntegrationTests(unittest.TestCase):
         self.path.write_text(json.dumps({
             "name": "Postgres integration",
             "type": "private_group",
-            "id": self.chat_id,
+            "id": self.export_chat_id,
             "messages": [{
                 "id": 1, "type": "message",
                 "date": "not-a-date" if bad_date else "2026-01-01T10:00:00Z",
@@ -92,7 +93,7 @@ class PostgresRepositoryIntegrationTests(unittest.TestCase):
         history = TelegramLiveHistory(self.repo)
         incoming = {
             "message_id": 44, "date": 1767261600,
-            "chat": {"id": self.chat_id, "type": "supergroup", "title": "Live test"},
+            "chat": {"id": self.chat_id, "type": "group", "title": "Live test"},
             "from": {"id": 987654, "is_bot": False, "first_name": "Live", "last_name": "User"},
             "text": "first version",
         }
@@ -103,7 +104,7 @@ class PostgresRepositoryIntegrationTests(unittest.TestCase):
         self.other_group_id = make_group_id(other_chat)
         history.store({
             "message_id": 45, "date": 1767261601,
-            "chat": {"id": other_chat, "type": "supergroup", "title": "Other group"},
+            "chat": {"id": other_chat, "type": "group", "title": "Other group"},
             "from": {"id": 987654, "is_bot": False, "first_name": "Live", "last_name": "User"},
             "text": "same user in another group",
         })
