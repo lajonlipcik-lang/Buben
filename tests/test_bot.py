@@ -86,7 +86,7 @@ class BotTests(unittest.TestCase):
         markup = self.api.sent_params[0]["reply_markup"]
         self.assertEqual(markup["inline_keyboard"][0][0]["text"], "Добавить Бубена в группу")
         self.assertEqual(markup["inline_keyboard"][0][0]["url"],
-                         "https://t.me/BubenBot?startgroup=true")
+                         "https://t.me/bubenbot?startgroup=true")
         self.bot.handle(update("просто личное сообщение", chat=5))
         self.assertEqual(len(self.api.sent), 1)
         self.assertEqual(self.stored(), [])
