@@ -65,6 +65,19 @@ class PostgresRepositoryIntegrationTests(unittest.TestCase):
         self.assertEqual(first["import_id"], second["import_id"])
         self.assertEqual(len(list(self.repo.iter_messages(self.group_id))), 1)
 
+    def test_delete_requires_evidence_and_is_idempotent(self):
+        self._write_export()
+        TelegramJsonImporter().import_file(self.path, self.repo)
+        message_id = make_message_id(self.group_id, 1)
+        from datetime import UTC, datetime
+        self.assertTrue(self.repo.mark_deleted(
+            message_id, known_at=datetime.now(UTC), evidence="confirmed deletion event"
+        ))
+        self.assertFalse(self.repo.mark_deleted(
+            message_id, known_at=datetime.now(UTC), evidence="confirmed deletion event"
+        ))
+        self.assertIsNone(PostgresMessageRepository().get_message(message_id))
+
     def test_failed_import_rolls_back_group_and_import(self):
         self._write_export(bad_date=True)
         with self.assertRaises(ValueError):
