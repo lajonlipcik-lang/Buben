@@ -9,7 +9,6 @@ from typing import Any
 
 from .ids import make_group_id, make_import_id, make_message_id, make_participant_id, make_participant_id_from_name
 from .interfaces.ingestion import StoredRecord
-from .interfaces.writer import MessageWriter
 from .memory import InMemoryMessageRepository
 from .models import (
     ForwardInfo, Group, IdentitySource, ImportInfo, MediaAttachment, Message,
@@ -216,12 +215,11 @@ class TelegramJsonImporter:
             )
             normalized.append(message)
             if message.participant_id is not None:
-                if item.get("from_id"):
-                    peer_id = str(item["from_id"])
-                    identity = IdentitySource.TELEGRAM_ID
-                else:
-                    peer_id = None
-                    identity = IdentitySource.DISPLAY_NAME
+                peer_id = _peer_id(item)
+                identity = (
+                    IdentitySource.TELEGRAM_ID if peer_id
+                    else IdentitySource.DISPLAY_NAME
+                )
                 participants[message.participant_id] = Participant(
                     message.participant_id, group_id, message.author_name,
                     identity, peer_id,
