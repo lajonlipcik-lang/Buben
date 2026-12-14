@@ -33,7 +33,10 @@ class PostgresRepositoryIntegrationTests(unittest.TestCase):
     def tearDown(self):
         import psycopg
         with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
-            conn.execute("DELETE FROM groups WHERE id = %s", (self.group_id,))
+            ids = [self.group_id]
+            if hasattr(self, "other_group_id"):
+                ids.append(self.other_group_id)
+            conn.execute("DELETE FROM groups WHERE id = ANY(%s)", (ids,))
 
     def _write_export(self, *, bad_date=False):
         self.path.write_text(json.dumps({
@@ -90,13 +93,23 @@ class PostgresRepositoryIntegrationTests(unittest.TestCase):
         history.store(incoming)
         edited = {**incoming, "text": "edited version", "edit_date": 1767261660}
         history.store(edited)
+        other_chat = self.chat_id - 1
+        self.other_group_id = make_group_id(other_chat)
+        history.store({
+            "message_id": 45, "date": 1767261601,
+            "chat": {"id": other_chat, "type": "supergroup", "title": "Other group"},
+            "from": {"id": 987654, "is_bot": False, "first_name": "Live", "last_name": "User"},
+            "text": "same user in another group",
+        })
         reader = PostgresMessageRepository()
         messages = list(reader.iter_messages(self.group_id))
         self.assertEqual(len(messages), 1)
         self.assertEqual(messages[0].text, "edited version")
         self.assertEqual(len(reader.get_message_versions(messages[0].id)), 2)
-        self.assertEqual(history.forget_user(self.chat_id, 987654), 1)
-        self.assertEqual(list(PostgresMessageRepository().iter_messages(self.group_id)), [])
+        self.assertEqual(history.forget_user(self.chat_id, 987654), 2)
+        reader = PostgresMessageRepository()
+        self.assertEqual(list(reader.iter_messages(self.group_id)), [])
+        self.assertEqual(list(reader.iter_messages(self.other_group_id)), [])
 
     def test_bot_settings_and_privacy_survive_repository_restart(self):
         state = {"paused": [self.chat_id], "opted_out": [987654],
