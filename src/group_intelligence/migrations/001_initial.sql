@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS participants (
     display_name TEXT,
     identity_source TEXT NOT NULL CHECK (identity_source IN ('telegram_id', 'display_name')),
     telegram_peer_id TEXT,
+    observed_at TIMESTAMPTZ NOT NULL DEFAULT '-infinity',
     merged_into UUID REFERENCES participants(id),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     CHECK (
