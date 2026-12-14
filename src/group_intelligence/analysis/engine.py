@@ -25,7 +25,7 @@ the a an and are as at be been but by for from had has have he her hers him his 
 @dataclass(frozen=True, slots=True)
 class AnalysisConfig:
     inactivity_gap: timedelta = timedelta(minutes=30)
-    topic_similarity: float = 0.25
+    topic_similarity: float = 0.35
     min_topic_messages: int = 2
     max_topics: int = 20
     min_phrase_frequency: int = 3
