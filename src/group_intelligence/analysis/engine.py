@@ -190,17 +190,21 @@ class ConversationAnalyzer:
             for group in groups)
 
     def _topics(self, messages: list[Message]) -> tuple[TopicCluster, ...]:
-        # Complete-link assignment: a message must be similar to EVERY
-        # existing member, not merely to the union of a cluster's words.
-        # This prevents topic drift where A resembles B and B resembles C,
-        # but A and C are unrelated.
+        # Inverted index avoids scanning every existing cluster for a message
+        # with no shared terms. Distinct member-term sets avoid repeated work
+        # when thousands of messages use the same vocabulary.
         clusters: list[dict] = []
+        term_to_clusters: dict[str, set[int]] = defaultdict(set)
         for message in messages:
-            terms = set(_content_tokens(message.text))
+            terms = frozenset(_content_tokens(message.text))
             if not terms:
                 continue
+            candidates: set[int] = set()
+            for term in terms:
+                candidates.update(term_to_clusters.get(term, ()))
             best_index, best_score = None, -1.0
-            for index, cluster in enumerate(clusters):
+            for index in candidates:
+                cluster = clusters[index]
                 pair_scores = []
                 for known in cluster["member_terms"]:
                     union = terms | known
@@ -211,11 +215,16 @@ class ConversationAnalyzer:
             if best_index is not None:
                 cluster = clusters[best_index]
                 cluster["ids"].append(message.id)
-                cluster["member_terms"].append(terms)
+                cluster["member_terms"].add(terms)
                 cluster["counts"].update(terms)
+                for term in terms:
+                    term_to_clusters[term].add(best_index)
             else:
-                clusters.append({"ids": [message.id], "member_terms": [terms],
+                index = len(clusters)
+                clusters.append({"ids": [message.id], "member_terms": {terms},
                                  "terms": set(terms), "counts": Counter(terms)})
+                for term in terms:
+                    term_to_clusters[term].add(index)
         clusters = [c for c in clusters
                     if len(c["ids"]) >= self.config.min_topic_messages]
         clusters.sort(key=lambda c: (-len(c["ids"]), tuple(sorted(c["terms"]))))
