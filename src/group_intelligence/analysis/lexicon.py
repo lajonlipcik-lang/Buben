@@ -1,0 +1,109 @@
+"""Curated, deterministic Russian phrase lexicon.
+
+This is a seed dictionary, not a semantic model. Entries are intentionally
+separated by communicative intent so that similar-looking phrases with
+different meanings are not collapsed into one category.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+_WORD = re.compile(r"[^\\W_]+", re.UNICODE)
+
+
+def normalize_phrase(value: str) -> str:
+    """Normalize case, ё/е, punctuation and whitespace for exact lookup."""
+    return " ".join(
+        token.replace("ё", "е")
+        for token in _WORD.findall(value.casefold())
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class PhraseEntry:
+    intent: str
+    canonical: str
+    variants: tuple[str, ...]
+
+
+# Add variants only when they express the same conversational function.
+# Keep complaints separate from neutral questions about someone's wellbeing.
+_ENTRIES = (
+    PhraseEntry("greeting.check_in", "как дела", (
+        "как дела", "ну как дела", "ну что как дела", "ну че как дела",
+        "ну чё как дела", "как делишки", "ну как делишки",
+        "ну че как делишки", "ну чё как делишки", "как поживаешь",
+        "как поживаете", "как ты", "ну как ты", "ты как",
+        "как жизнь", "ну как жизнь", "как сам", "как сама",
+        "как оно", "ну как оно", "как твои дела", "как ваши дела",
+        "че нового", "чё нового", "что нового", "ну что нового",
+        "как настрой", "как настроение", "как самочувствие",
+    )),
+    PhraseEntry("greeting.hello", "привет", (
+        "привет", "приветик", "прив", "здравствуй", "здравствуйте",
+        "доброе утро", "добрый день", "добрый вечер", "доброго дня",
+        "доброго вечера", "хай", "салют", "здорово", "дарова",
+        "дратути", "ку", "йо",
+    )),
+    PhraseEntry("greeting.return", "давно не виделись", (
+        "давно не виделись", "давно не общались", "сто лет не виделись",
+        "куда пропал", "куда пропала", "давно тебя не было",
+        "давно тебя не слышно",
+    )),
+    PhraseEntry("complaint.what_is_this", "что за дела", (
+        "что за дела", "ну что за дела", "ну что за дела а",
+        "это что за дела", "что происходит", "что тут происходит",
+        "вы что творите", "ну и дела",
+    )),
+    PhraseEntry("farewell.goodbye", "пока", (
+        "пока", "давай", "до свидания", "до встречи", "увидимся",
+        "до скорого", "счастливо", "бывай", "спокойной ночи",
+        "доброй ночи", "я пошел", "я пошла", "мне пора",
+    )),
+    PhraseEntry("gratitude.thanks", "спасибо", (
+        "спасибо", "спс", "пасиб", "пасиба", "благодарю",
+        "огромное спасибо", "большое спасибо", "спасибо большое",
+        "респект", "мерси",
+    )),
+    PhraseEntry("agreement.yes", "согласие", (
+        "да", "ага", "угу", "конечно", "точно", "верно",
+        "согласен", "согласна", "без проблем", "ок", "окей",
+        "хорошо", "договорились", "так и есть",
+    )),
+    PhraseEntry("disagreement.no", "несогласие", (
+        "нет", "неа", "не", "нифига", "не согласен",
+        "не согласна", "не думаю", "вряд ли", "неправда",
+        "это не так", "совсем нет",
+    )),
+    PhraseEntry("confusion.clarification", "уточнение", (
+        "что", "чего", "в смысле", "что ты имеешь в виду",
+        "что имеешь в виду", "не понял", "не поняла",
+        "можешь пояснить", "можно подробнее", "поясни",
+        "объясни", "как это понимать",
+    )),
+    PhraseEntry("apology.sorry", "извинение", (
+        "извини", "извините", "сорри", "прости", "простите",
+        "прошу прощения", "виноват", "виновата", "мой косяк",
+    )),
+)
+
+PHRASE_LEXICON: tuple[PhraseEntry, ...] = _ENTRIES
+_LOOKUP = {
+    normalize_phrase(variant): entry
+    for entry in _ENTRIES
+    for variant in entry.variants
+}
+
+
+def classify_phrase(text: str) -> PhraseEntry | None:
+    """Return an exact normalized lexicon match; never guess by loose overlap."""
+    return _LOOKUP.get(normalize_phrase(text))
+
+
+def phrase_variants(intent: str) -> tuple[str, ...]:
+    """Return curated variants for an intent, or an empty tuple."""
+    for entry in _ENTRIES:
+        if entry.intent == intent:
+            return entry.variants
+    return ()
