@@ -13,7 +13,8 @@ from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, Iterator
 
-from .ids import make_group_id, make_import_id, make_message_id, make_participant_id, make_participant_id_from_name
+from .ids import (make_group_id, make_import_id, make_message_id, make_participant_id,
+                  make_participant_id_from_name, telegram_desktop_chat_id)
 from .interfaces.ingestion import StoredRecord
 from .interfaces.writer import MessageWriter
 from .models import (
@@ -304,10 +305,10 @@ class TelegramJsonImporter:
         if kind != "metadata":
             raise ValueError("некорректный порядок полей Telegram JSON")
         chat = metadata.get("chat") if isinstance(metadata.get("chat"), dict) else metadata
-        chat_id = chat.get("id")
+        export_chat_id = chat.get("id")
+        chat_type = chat.get("type") or metadata.get("type")
         title = chat.get("title") or chat.get("name") or "Telegram chat"
-        if not isinstance(chat_id, int) or isinstance(chat_id, bool):
-            raise ValueError("в экспорте отсутствует числовой id чата")
+        chat_id = telegram_desktop_chat_id(chat_type, export_chat_id)
 
         transaction = repository.transaction() if callable(getattr(repository, "transaction", None)) else nullcontext()
         with transaction:
