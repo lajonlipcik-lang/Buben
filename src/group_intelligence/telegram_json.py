@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import UTC, datetime
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -308,38 +309,40 @@ class TelegramJsonImporter:
         if not isinstance(chat_id, int) or isinstance(chat_id, bool):
             raise ValueError("в экспорте отсутствует числовой id чата")
 
-        group_id = make_group_id(chat_id)
-        import_id = make_import_id(group_id, source_checksum)
-        repository.save_group(Group(group_id, chat_id, str(title)), observed_at=snapshot_at)
-        repository.register_import(ImportInfo(
-            import_id, group_id, SourceFormat.TELEGRAM_JSON, source_checksum, snapshot_at
-        ))
-
-        message_count = 0
-        participants: set = set()
-        for kind, stored in events:
-            if kind != "message":
-                continue
-            raw_record, source_order = stored
-            stored_record = StoredRecord(raw_record, import_id, source_order)
-            message = self.normalizer.normalize(group_id, stored_record)
-            if message.participant_id is not None and message.participant_id not in participants:
-                item = json.loads(raw_record.payload)
-                peer_id = _peer_id(item)
-                identity = IdentitySource.TELEGRAM_ID if peer_id else IdentitySource.DISPLAY_NAME
-                repository.save_participant(Participant(
-                    message.participant_id, group_id, message.author_name, identity, peer_id
-                ), import_id=import_id)
-                participants.add(message.participant_id)
-            repository.save_message(message)
-            message_count += 1
-
-        return {
-            "group_id": str(group_id),
-            "import_id": str(import_id),
-            "messages_seen": message_count,
-            "messages_imported": message_count,
-            "participants_seen": len(participants),
-            "source_checksum": source_checksum,
-            "snapshot_at": snapshot_at.isoformat(),
-        }
+        transaction = repository.transaction() if callable(getattr(repository, "transaction", None)) else nullcontext()
+        with transaction:
+            group_id = make_group_id(chat_id)
+            import_id = make_import_id(group_id, source_checksum)
+            repository.save_group(Group(group_id, chat_id, str(title)), observed_at=snapshot_at)
+            repository.register_import(ImportInfo(
+                import_id, group_id, SourceFormat.TELEGRAM_JSON, source_checksum, snapshot_at
+            ))
+    
+            message_count = 0
+            participants: set = set()
+            for kind, stored in events:
+                if kind != "message":
+                    continue
+                raw_record, source_order = stored
+                stored_record = StoredRecord(raw_record, import_id, source_order)
+                message = self.normalizer.normalize(group_id, stored_record)
+                if message.participant_id is not None and message.participant_id not in participants:
+                    item = json.loads(raw_record.payload)
+                    peer_id = _peer_id(item)
+                    identity = IdentitySource.TELEGRAM_ID if peer_id else IdentitySource.DISPLAY_NAME
+                    repository.save_participant(Participant(
+                        message.participant_id, group_id, message.author_name, identity, peer_id
+                    ), import_id=import_id)
+                    participants.add(message.participant_id)
+                repository.save_message(message)
+                message_count += 1
+    
+            return {
+                "group_id": str(group_id),
+                "import_id": str(import_id),
+                "messages_seen": message_count,
+                "messages_imported": message_count,
+                "participants_seen": len(participants),
+                "source_checksum": source_checksum,
+                "snapshot_at": snapshot_at.isoformat(),
+            }
