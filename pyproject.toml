@@ -11,3 +11,9 @@ dependencies = []
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.2,<4"]
+
+[tool.setuptools.package-data]
+group_intelligence = ["migrations/*.sql"]
