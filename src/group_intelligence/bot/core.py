@@ -247,18 +247,26 @@ class Bot:
         if user.get("is_bot") or "id" not in user:
             self._send(message, "Отправьте команду от своего имени, не анонимно.")
             return
-        if forget:
-            self.state.opted_out.add(user["id"])
-            try:
-                self.history.forget_user(message["chat"]["id"], user["id"])
-            except Exception as error:
-                self.state.opted_out.discard(user["id"])
-                log.error("ошибка удаления данных пользователя: %s", type(error).__name__)
-                self._send(message, "Не удалось подтвердить удаление. Повторите позже.")
-                return
-        else:
-            self.state.opted_out.discard(user["id"])
-        self.state.save()
+        previous = set(self.state.opted_out)
+        transaction_factory = getattr(self.repository, "transaction", None)
+        transaction = transaction_factory() if callable(transaction_factory) else None
+        try:
+            if transaction is None:
+                from contextlib import nullcontext
+                transaction = nullcontext()
+            with transaction:
+                if forget:
+                    self.state.opted_out.add(user["id"])
+                    self.state.save()
+                    self.history.forget_user(message["chat"]["id"], user["id"])
+                else:
+                    self.state.opted_out.discard(user["id"])
+                    self.state.save()
+        except Exception as error:
+            self.state.opted_out = previous
+            log.error("ошибка изменения приватности пользователя: %s", type(error).__name__)
+            self._send(message, "Не удалось подтвердить изменение приватности. Повторите позже.")
+            return
         self._send(message, "Удалил ваши сообщения и больше не сохраняю новые."
                    if forget else "Снова сохраняю ваши новые сообщения.")
 
