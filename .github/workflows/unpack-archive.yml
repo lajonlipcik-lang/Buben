@@ -1,0 +1,67 @@
+name: Unpack project archive
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/unpack.trigger"
+
+permissions:
+  contents: write
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Extract source archive safely
+        run: |
+          python - <<'PY'
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+          import shutil
+
+          archive = Path("group-intelligence-bot.zip")
+          staging = Path("/tmp/buben-unpack")
+          if not archive.is_file():
+              raise SystemExit("group-intelligence-bot.zip not found")
+          with ZipFile(archive) as zf:
+              for info in zf.infolist():
+                  name = PurePosixPath(info.filename)
+                  parts = name.parts
+                  if not parts or parts[0] != "group-intelligence":
+                      continue
+                  if ".git" in parts or "__pycache__" in parts or name.suffix == ".pyc":
+                      continue
+                  relative = Path(*parts[1:])
+                  if not relative.parts:
+                      continue
+                  target = (staging / relative).resolve()
+                  if staging.resolve() not in target.parents and target != staging.resolve():
+                      raise SystemExit(f"Unsafe archive path: {info.filename}")
+                  if info.is_dir():
+                      target.mkdir(parents=True, exist_ok=True)
+                  else:
+                      target.parent.mkdir(parents=True, exist_ok=True)
+                      with zf.open(info) as src, target.open("wb") as dst:
+                          shutil.copyfileobj(src, dst)
+
+          if not (staging / "pyproject.toml").is_file():
+              raise SystemExit("Archive layout unexpected: pyproject.toml missing")
+          PY
+
+      - name: Create isolated source branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c feature/imported-source
+          cp -a /tmp/buben-unpack/. .
+          rm -f group-intelligence-bot.zip
+          git add -A
+          git commit -m "Import project source from uploaded archive"
+          git push origin feature/imported-source
