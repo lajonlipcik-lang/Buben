@@ -547,7 +547,10 @@ class PostgresMessageRepository:
         metadata = row[0] if isinstance(row[0], dict) else json.loads(row[0])
         message = message_from_dict(metadata["message"])
         from dataclasses import replace
-        return replace(message, participant_id=row[1])
+        reply_id = (make_message_id(message.group_id, message.reply_to_telegram_message_id)
+                    if message.reply_to_telegram_message_id is not None
+                    and message.reply_to_telegram_chat_id is None else None)
+        return replace(message, participant_id=row[1], reply_to_message_id=reply_id)
 
     def iter_messages(self, group_id: UUID, *, after: MessageCursor | None = None,
                       author_id: UUID | None = None, start: datetime | None = None,
@@ -588,10 +591,99 @@ class PostgresMessageRepository:
                 metadata = metadata if isinstance(metadata, dict) else json.loads(metadata)
                 from dataclasses import replace
                 message = message_from_dict(metadata["message"])
-                yield replace(message, participant_id=participant_id)
+                reply_id = (make_message_id(message.group_id, message.reply_to_telegram_message_id)
+                            if message.reply_to_telegram_message_id is not None
+                            and message.reply_to_telegram_chat_id is None else None)
+                yield replace(message, participant_id=participant_id,
+                              reply_to_message_id=reply_id)
                 cursor = MessageCursor(timestamp, telegram_id)
             if len(rows) < batch_size:
                 return
+
+    def get_messages(self, group_id: UUID, *, author_id: UUID | None = None,
+                     start: datetime | None = None, end: datetime | None = None,
+                     after: MessageCursor | None = None, limit: int = 100) -> MessagePage:
+        if not 1 <= limit <= 1000:
+            raise ValueError("limit должен быть от 1 до 1000")
+        items = list(self.iter_messages(
+            group_id, author_id=author_id, start=start, end=end,
+            after=after, batch_size=limit + 1
+        ))
+        from .interfaces import MessageCursor
+        page = tuple(items[:limit])
+        return MessagePage(page, MessageCursor.of(page[-1]) if len(items) > limit else None)
+
+    def get_messages_by_author(self, group_id: UUID, participant_id: UUID, *,
+                               start: datetime | None = None, end: datetime | None = None,
+                               after: MessageCursor | None = None, limit: int = 100):
+        if participant_id is None:
+            raise ValueError("participant_id обязателен")
+        return self.get_messages(group_id, author_id=participant_id, start=start,
+                                 end=end, after=after, limit=limit)
+
+    def get_messages_by_period(self, group_id: UUID, start: datetime, end: datetime, *,
+                               author_id: UUID | None = None,
+                               after: MessageCursor | None = None, limit: int = 100):
+        if start is None or end is None:
+            raise ValueError("start и end обязательны")
+        return self.get_messages(group_id, author_id=author_id, start=start,
+                                 end=end, after=after, limit=limit)
+
+    def get_message_context(self, message_id: UUID, before: int = 10,
+                            after: int = 10) -> MessageContext | None:
+        if not 0 <= before <= 1000 or not 0 <= after <= 1000:
+            raise ValueError("before и after должны быть от 0 до 1000")
+        target = self.get_message(message_id)
+        if target is None:
+            return None
+        timeline = list(self.iter_messages(target.group_id, batch_size=1000))
+        try:
+            index = next(i for i, item in enumerate(timeline) if item.id == message_id)
+        except StopIteration:
+            return None
+        return MessageContext(tuple(timeline[max(0, index-before):index]), target,
+                              tuple(timeline[index+1:index+1+after]))
+
+    def get_reply_chain(self, message_id: UUID, *, max_depth: int = 100):
+        if max_depth < 1:
+            raise ValueError("max_depth должен быть не меньше 1")
+        message = self.get_message(message_id)
+        if message is None:
+            return None
+        chain, seen = [message], {message.id}
+        while True:
+            oldest = chain[-1]
+            if oldest.reply_to_telegram_message_id is None:
+                end = ChainEnd.ROOT
+                break
+            parent_id = oldest.reply_to_message_id
+            if parent_id in seen:
+                end = ChainEnd.CYCLE
+                break
+            parent = None if parent_id is None else self.get_message(parent_id)
+            if parent is None:
+                end = ChainEnd.TARGET_UNAVAILABLE
+                break
+            if len(chain) == max_depth:
+                end = ChainEnd.DEPTH_LIMIT
+                break
+            chain.append(parent)
+            seen.add(parent.id)
+        return ReplyChain(tuple(reversed(chain)), end)
+
+    def get_message_versions(self, message_id: UUID) -> tuple[MessageVersion, ...]:
+        with self._connection() as conn:
+            rows = conn.execute(
+                "SELECT content_metadata, recorded_at, is_current FROM message_versions "
+                "WHERE message_id = %s ORDER BY version_number", (message_id,)
+            ).fetchall()
+        return tuple(
+            MessageVersion(
+                index + 1,
+                message_from_dict(row[0] if isinstance(row[0], dict) else json.loads(row[0])),
+                row[1], row[2],
+            ) for index, row in enumerate(rows)
+        )
 
     def iter_explicit_replies(self, message_id: UUID) -> Iterator[Message]:
         target = self.get_message(message_id)
