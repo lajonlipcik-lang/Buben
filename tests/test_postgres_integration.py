@@ -10,6 +10,7 @@ from uuid import UUID
 from group_intelligence.ids import make_group_id, make_message_id
 from group_intelligence.postgres import PostgresMessageRepository
 from group_intelligence.telegram_json import TelegramJsonImporter
+from group_intelligence.bot.history import TelegramLiveHistory
 
 
 _ENABLED = bool(os.environ.get("DATABASE_URL") and importlib.util.find_spec("psycopg"))
@@ -77,6 +78,25 @@ class PostgresRepositoryIntegrationTests(unittest.TestCase):
             message_id, known_at=datetime.now(UTC), evidence="confirmed deletion event"
         ))
         self.assertIsNone(PostgresMessageRepository().get_message(message_id))
+
+    def test_live_bot_messages_persist_edits_and_forget_me_erases_them(self):
+        history = TelegramLiveHistory(self.repo)
+        incoming = {
+            "message_id": 44, "date": 1767261600,
+            "chat": {"id": self.chat_id, "type": "supergroup", "title": "Live test"},
+            "from": {"id": 987654, "is_bot": False, "first_name": "Live", "last_name": "User"},
+            "text": "first version",
+        }
+        history.store(incoming)
+        edited = {**incoming, "text": "edited version", "edit_date": 1767261660}
+        history.store(edited)
+        reader = PostgresMessageRepository()
+        messages = list(reader.iter_messages(self.group_id))
+        self.assertEqual(len(messages), 1)
+        self.assertEqual(messages[0].text, "edited version")
+        self.assertEqual(len(reader.get_message_versions(messages[0].id)), 2)
+        self.assertEqual(history.forget_user(self.chat_id, 987654), 1)
+        self.assertEqual(list(PostgresMessageRepository().iter_messages(self.group_id)), [])
 
     def test_failed_import_rolls_back_group_and_import(self):
         self._write_export(bad_date=True)
