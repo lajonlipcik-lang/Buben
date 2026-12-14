@@ -15,8 +15,8 @@ class TelegramJsonImporterTests(unittest.TestCase):
         self.path = Path(self.temp.name) / "result.json"
         self.data = {
             "name": "Test group",
-            "type": "private_group",
-            "id": -100123,
+            "type": "private_supergroup",
+            "id": 123,
             "messages": [
                 {
                     "id": 10, "type": "message", "date": "2026-01-01T10:00:00",
@@ -46,7 +46,7 @@ class TelegramJsonImporterTests(unittest.TestCase):
 
     def test_imports_messages_participants_and_metadata(self):
         result = self.importer.import_file(self.path, self.repo)
-        group_id = make_group_id(-100123)
+        group_id = make_group_id(-1000000000123)
         self.assertEqual(result["messages_seen"], 4)
         self.assertEqual(result["messages_imported"], 4)
         self.assertEqual(len(list(self.repo.iter_participants(group_id))), 2)
@@ -70,7 +70,7 @@ class TelegramJsonImporterTests(unittest.TestCase):
         first = self.importer.import_file(self.path, self.repo)
         second = self.importer.import_file(self.path, self.repo)
         self.assertEqual(first["import_id"], second["import_id"])
-        group_id = make_group_id(-100123)
+        group_id = make_group_id(-1000000000123)
         messages = list(self.repo.iter_messages(group_id))
         self.assertEqual(len(messages), 4)
         self.assertEqual(len(self.repo.get_message_versions(make_message_id(group_id, 10))), 1)
@@ -82,7 +82,7 @@ class TelegramJsonImporterTests(unittest.TestCase):
             for i in range(3000)
         ]
         self.path.write_text(json.dumps({
-            "name": "Large test", "type": "private_group", "id": -100123,
+            "name": "Large test", "type": "private_supergroup", "id": 123,
             "messages": messages,
         }), encoding="utf-8")
         records = list(TelegramJsonParser().iter_records(self.path))
