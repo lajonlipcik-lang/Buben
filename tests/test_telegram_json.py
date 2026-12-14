@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from group_intelligence.ids import make_group_id, make_message_id
+from group_intelligence.ids import make_group_id, make_message_id, telegram_desktop_chat_id
 from group_intelligence.memory import InMemoryMessageRepository
 from group_intelligence.telegram_json import TelegramJsonImporter, TelegramJsonParser
 
@@ -89,6 +89,21 @@ class TelegramJsonImporterTests(unittest.TestCase):
         self.assertEqual(len(records), 3000)
         self.assertIn('"id":1', records[0].payload)
         self.assertIn('"id":3000', records[-1].payload)
+
+    def test_desktop_supergroup_id_maps_to_bot_api_id(self):
+        self.assertEqual(telegram_desktop_chat_id("private_supergroup", 123),
+                         -1000000000123)
+        self.assertEqual(telegram_desktop_chat_id("public_supergroup", 456),
+                         -1000000000456)
+
+    def test_desktop_basic_group_id_maps_to_negative_id(self):
+        self.assertEqual(telegram_desktop_chat_id("private_group", 123), -123)
+
+    def test_rejects_unknown_or_invalid_chat_ids(self):
+        with self.assertRaises(ValueError):
+            telegram_desktop_chat_id("unknown", 123)
+        with self.assertRaises(ValueError):
+            telegram_desktop_chat_id("private_supergroup", -123)
 
     def test_rejects_invalid_export(self):
         self.path.write_text('{"name":"broken","messages":{}}', encoding="utf-8")
