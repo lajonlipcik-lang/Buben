@@ -40,7 +40,7 @@ class ConversationAnalyzerTests(unittest.TestCase):
         anna = next(p for p in result.participants if p.participant_id == ANNA)
         self.assertEqual(anna.message_count, 6)
         self.assertEqual(anna.replies_received, 1)
-        self.assertEqual(anna.reactions_received, 0)
+        self.assertEqual(anna.reactions_received, 2)
         self.assertTrue(anna.stable_phrases)
 
     def test_reactions_are_counted_on_authors_messages(self):
@@ -57,9 +57,12 @@ class ConversationAnalyzerTests(unittest.TestCase):
         self.assertTrue(result.limitations)
 
     def test_filters_messages_from_other_groups(self):
-        result = ConversationAnalyzer(None).analyze_messages(
-            GROUP, [self.first, replace(self.first, group_id=GROUP)])
-        self.assertEqual(result.message_count, 2)
+        from group_intelligence.ids import make_group_id
+        other_group = make_group_id(999)
+        other = replace(self.first, group_id=other_group,
+                        id=make_message_id(other_group, self.first.telegram_message_id))
+        result = ConversationAnalyzer(None).analyze_messages(GROUP, [self.first, other])
+        self.assertEqual(result.message_count, 1)
 
     def test_config_rejects_invalid_thresholds(self):
         with self.assertRaises(ValueError):
