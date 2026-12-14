@@ -8,8 +8,8 @@ from time import perf_counter
 from datetime import timedelta
 
 from group_intelligence.analysis import AnalysisConfig, ConversationAnalyzer
-from group_intelligence.ids import make_message_id
-from scripts.make_examples import GROUP, at, build
+from group_intelligence.ids import make_message_id, make_participant_id
+from scripts.make_examples import GROUP, build
 
 
 def run_case(name, messages):
@@ -33,6 +33,7 @@ def main():
         replace(template,
                 id=make_message_id(GROUP, 20_000 + i),
                 telegram_message_id=20_000 + i,
+                participant_id=make_participant_id(GROUP, f"user{i % 500}"),
                 timestamp=template.timestamp + timedelta(seconds=i),
                 text=("обсуждаем общий проект бубен " +
                       ("срочно важно" if i % 3 else "план работа")),
@@ -48,6 +49,7 @@ def main():
         replace(template,
                 id=make_message_id(GROUP, 40_000 + i),
                 telegram_message_id=40_000 + i,
+                participant_id=make_participant_id(GROUP, f"user{i % 500}"),
                 timestamp=template.timestamp + timedelta(seconds=i),
                 text=f"уникальныйтермин{i} отдельныйкод{i} тема{i}",
                 source_order=40_000 + i,
