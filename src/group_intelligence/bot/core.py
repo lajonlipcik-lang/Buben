@@ -27,6 +27,7 @@ COMMANDS = [
     ("status", "состояние бота"),
     ("stats", "активность группы"),
     ("analyze", "темы и активность переписки"),
+    ("understoodwhat", "что я узнал и что хранится в этой группе"),
     ("search", "поиск: /search слово"),
     ("import", "админ: импортировать JSON-архив (прикрепите файл)"),
     ("privacy", "что бот хранит"),
@@ -142,7 +143,7 @@ class Bot:
             return True
         value = normalize(text).strip()
         return bool(re.search(
-            r"(?:\\?|\\b(?:кто|что|где|когда|почему|зачем|как|сколько|какой|какая|"
+            r"(?:\?|\b(?:кто|что|где|когда|почему|зачем|как|сколько|какой|какая|
             r"какие|чего|че|чё|чем|куда|откуда)\\b)", value
         ))
 
@@ -202,6 +203,36 @@ class Bot:
             )
             self._send(message, f"Всего сообщений: {len(here)}\n{top}" if here
                        else "Пока нет сохранённых сообщений.")
+        elif name == "understoodwhat":
+            messages = list(self.repository.iter_messages(group_id))
+            participants = list(self.repository.iter_participants(group_id))
+            if not messages:
+                self._send(message, "Пока мне нечего подвести в итог: в этой группе ещё нет сохранённых сообщений. "
+                           "Когда появится переписка, я смогу показать период, участников и повторяющиеся темы.")
+                return
+            result = self.responses.analyzer.analyze_group(group_id)
+            authors = {p.id: p.display_name for p in participants}
+            top_people = "\\n".join(
+                f"• {authors.get(item.participant_id) or 'Без имени'} — {item.message_count}"
+                for item in result.participants[:5]
+            ) or "Пока не удалось выделить авторов."
+            topics = "\\n".join(
+                f"• {topic.label} — {len(topic.message_ids)} сообщений"
+                for topic in result.topics[:10]
+            ) or "Пока мало повторений, чтобы выделить темы."
+            first = min(m.timestamp for m in messages)
+            last = max(m.timestamp for m in messages)
+            report = (
+                f"Вот что я узнал из переписки этой группы.\\n\\n"
+                f"Сейчас в моей базе: {len(messages)} сообщений и {len(participants)} участников.\\n"
+                f"Период: {first:%d.%m.%Y} — {last:%d.%m.%Y}.\\n\\n"
+                f"Самые активные участники:\\n{top_people}\\n\\n"
+                f"Часто повторяющиеся темы и слова:\\n{topics}\\n\\n"
+                "Я сохраняю доступные сообщения этой группы и использую их для поиска, "
+                "подсчёта активности и выделения повторяющихся тем. Это реальные данные из базы. "
+                "Я не буду утверждать, что знаю то, чего в переписке нет."
+            )
+            self._send(message, report)
         elif name == "analyze":
             result = self.responses.analyzer.analyze_group(group_id)
             if not result.message_count:
