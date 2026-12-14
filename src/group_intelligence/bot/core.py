@@ -2,6 +2,8 @@
 import logging
 import re
 import time
+import tempfile
+from pathlib import Path
 from collections import Counter
 from datetime import UTC, datetime
 
@@ -9,6 +11,7 @@ from ..ids import make_group_id
 from ..memory import InMemoryMessageRepository
 from .api import ApiError
 from .history import TelegramLiveHistory
+from ..telegram_json import TelegramJsonImporter, TelegramJsonParser
 from .responses import ResponseEngine
 from .state import State
 
@@ -23,6 +26,7 @@ COMMANDS = [
     ("stats", "активность группы"),
     ("analyze", "темы и активность переписки"),
     ("search", "поиск: /search слово"),
+    ("import", "админ: импортировать JSON-архив (прикрепите файл)"),
     ("privacy", "что бот хранит"),
     ("forget_me", "удалить мои сообщения"),
     ("remember_me", "снова сохранять мои сообщения"),
@@ -30,7 +34,7 @@ COMMANDS = [
     ("resume", "админ: снова отзываться"),
     ("name", "админ: сменить имя: /name имя формы"),
 ]
-ADMIN_COMMANDS = {"pause", "resume", "name"}
+ADMIN_COMMANDS = {"pause", "resume", "name", "import"}
 
 
 def normalize(text: str) -> str:
@@ -180,6 +184,8 @@ class Bot:
                 f"{people.get(m.participant_id) or m.author_name or 'Без имени'}: {m.text[:200]}"
                 for m in found
             ) or "Ничего не нашёл в сохранённой истории.")
+        elif name == "import":
+            self._import_archive(message, chat)
         elif name == "privacy":
             self._send(message, "История переписки хранится в PostgreSQL и используется "
                        "для поиска и статистики группы. /forget_me безвозвратно удаляет "
@@ -200,6 +206,40 @@ class Bot:
             self.state.names[chat] = forms
             self.state.save()
             self._send(message, f"Теперь отзываюсь на: {', '.join(forms)}")
+
+    def _import_archive(self, message, chat_id: int) -> None:
+        document = message.get("document") or {}
+        filename = document.get("file_name", "")
+        file_id = document.get("file_id")
+        if not file_id or not filename.casefold().endswith(".json"):
+            self._send(message, "Прикрепите Telegram Desktop JSON-файл и добавьте подпись /import.")
+            return
+        if document.get("file_size", 0) > 20 * 1024 * 1024:
+            self._send(message, "Файл больше лимита Telegram Bot API (20 МБ).")
+            return
+        try:
+            content = self.api.download_file(file_id)
+            with tempfile.TemporaryDirectory(prefix="buben-import-") as folder:
+                path = Path(folder) / "telegram-export.json"
+                path.write_bytes(content)
+                events = TelegramJsonParser().iter_export(path)
+                try:
+                    kind, metadata = next(events)
+                finally:
+                    events.close()
+                if kind != "metadata":
+                    raise ValueError("не распознаны метаданные Telegram-экспорта")
+                archive = metadata.get("chat") if isinstance(metadata.get("chat"), dict) else metadata
+                archive_chat_id = archive.get("id")
+                if archive_chat_id != chat_id:
+                    self._send(message, "Этот архив относится к другому чату. Импорт отменён.")
+                    return
+                result = TelegramJsonImporter().import_file(path, self.repository)
+            self._send(message, f"Импорт завершён. Обработано сообщений: {result['messages_seen']}; "
+                       f"участников: {result['participants_seen']}. История сохранена.")
+        except Exception as error:
+            detail = str(error) if isinstance(error, ValueError) else type(error).__name__
+            self._send(message, f"Не удалось импортировать архив: {detail[:300]}")
 
     def _consent(self, message, forget: bool) -> None:
         user = message.get("from") or {}
