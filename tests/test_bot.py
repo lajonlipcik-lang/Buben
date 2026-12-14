@@ -20,7 +20,9 @@ class FakeApi:
         self.sent, self.sent_params, self.admins, self.updates = [], [], {1}, []
         self.file_content = b""
 
-    def download_file(self, file_id):
+    def download_file(self, file_id, max_bytes=20 * 1024 * 1024):
+        if len(self.file_content) > max_bytes:
+            raise ValueError("too large")
         return self.file_content
 
     def call(self, method, params=None, timeout=20):
@@ -166,6 +168,44 @@ class BotTests(unittest.TestCase):
         }}
         self.bot.handle(update("А у тебя?", number=2, reply_to_message=sent_message))
         self.assertEqual(len(self.api.sent), 2)
+
+    def test_testbot_button_accepts_only_txt_and_learns_group_replies(self):
+        self.say("/testbot", user=1)
+        self.assertIn("Прикрепить TXT", self.api.sent_params[-1]["reply_markup"]["inline_keyboard"][0][0]["text"])
+        self.bot.handle({"update_id": 20, "callback_query": {
+            "id": "cb-1", "data": "buben_testbot_upload",
+            "from": {"id": 1, "is_bot": False},
+            "message": {"message_id": 20, "chat": {"id": CHAT, "type": "supergroup"}}
+        }})
+        self.assertIn((CHAT, 1), self.bot.pending_txt)
+        self.api.file_content = "Привет\\nЗдравствуй, дружище\\nКак дела?\\nВсё отлично".encode()
+        incoming = update("", user=1, number=21)
+        incoming["message"].pop("text")
+        incoming["message"]["document"] = {
+            "file_id": "txt-1", "file_name": "training.txt",
+            "file_size": len(self.api.file_content)
+        }
+        self.bot.handle(incoming)
+        examples = self.bot.repository.get_learned_replies(make_group_id(CHAT))
+        self.assertEqual(len(examples), 3)
+        self.assertEqual(self.bot.responses.respond(CHAT, "Привет", DEFAULT_NAMES), "Здравствуй, дружище")
+        self.assertNotIn((CHAT, 1), self.bot.pending_txt)
+
+    def test_testbot_does_not_read_non_txt_documents(self):
+        self.say("/testbot", user=1)
+        self.bot.handle({"update_id": 30, "callback_query": {
+            "id": "cb-2", "data": "buben_testbot_upload",
+            "from": {"id": 1, "is_bot": False},
+            "message": {"message_id": 30, "chat": {"id": CHAT, "type": "supergroup"}}
+        }})
+        incoming = update("", user=1, number=31)
+        incoming["message"].pop("text")
+        incoming["message"]["document"] = {
+            "file_id": "json-1", "file_name": "training.json", "file_size": 20
+        }
+        self.bot.handle(incoming)
+        self.assertEqual(self.api.file_content, b"")
+        self.assertIn("только файлы с расширением .txt", self.api.sent[-1])
 
     def test_understoodwhat_reports_group_knowledge(self):
         self.say("обычное сообщение", number=1)
