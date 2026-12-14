@@ -166,7 +166,7 @@ class PostgresMessageRepository:
             if imported is None or imported[0] != participant.group_id:
                 raise ValueError("импорт не зарегистрирован для этой группы")
             row = conn.execute(
-                "SELECT display_name, identity_source, telegram_peer_id "
+                "SELECT display_name, identity_source, telegram_peer_id, observed_at "
                 "FROM participants WHERE id = %s FOR UPDATE",
                 (participant.id,),
             ).fetchone()
@@ -174,18 +174,24 @@ class PostgresMessageRepository:
                       participant.telegram_peer_id)
             if row is None:
                 conn.execute(
-                    "INSERT INTO participants(id, group_id, display_name, identity_source, telegram_peer_id) "
-                    "VALUES (%s, %s, %s, %s, %s)",
-                    (participant.id, participant.group_id, *values),
+                    "INSERT INTO participants(id, group_id, display_name, identity_source, telegram_peer_id, observed_at) "
+                    "VALUES (%s, %s, %s, %s, %s, %s)",
+                    (participant.id, participant.group_id, *values, imported[1]),
                 )
                 self._append_change(conn, participant.group_id, ChangeType.PARTICIPANT_CREATED,
                                     participant_id=participant.id)
                 return SaveOutcome.CREATED
-            if row == values:
+            if imported[1] <= row[3]:
+                return SaveOutcome.UNCHANGED if row[:3] == values else SaveOutcome.HISTORY
+            if row[:3] == values:
+                conn.execute(
+                    "UPDATE participants SET observed_at = %s WHERE id = %s",
+                    (imported[1], participant.id),
+                )
                 return SaveOutcome.UNCHANGED
             conn.execute(
-                "UPDATE participants SET display_name = %s WHERE id = %s",
-                (participant.display_name, participant.id),
+                "UPDATE participants SET display_name = %s, observed_at = %s WHERE id = %s",
+                (participant.display_name, imported[1], participant.id),
             )
             self._append_change(conn, participant.group_id, ChangeType.PARTICIPANT_UPDATED,
                                 participant_id=participant.id)
@@ -429,7 +435,7 @@ class PostgresMessageRepository:
         with self._connection() as conn:
             rows = conn.execute(
                 "SELECT v.content_metadata, v.participant_id FROM message_versions v "
-                "JOIN messages m USING (message_id) WHERE v.group_id = %s AND v.is_current "
+                "JOIN messages m ON m.id = v.message_id WHERE v.group_id = %s AND v.is_current "
                 "AND m.is_deleted = FALSE AND v.reply_to_telegram_message_id = "
                 "(SELECT telegram_message_id FROM messages WHERE id = %s) "
                 "AND v.reply_to_telegram_chat_id IS NULL ORDER BY v.timestamp, m.telegram_message_id",
