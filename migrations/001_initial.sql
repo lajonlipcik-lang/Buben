@@ -148,3 +148,4 @@ CREATE INDEX IF NOT EXISTS raw_records_group_import
     ON raw_records(group_id, import_id, source_order);
 CREATE INDEX IF NOT EXISTS message_versions_author_timeline
     ON message_versions(group_id, participant_id, timestamp) WHERE is_current;
+
