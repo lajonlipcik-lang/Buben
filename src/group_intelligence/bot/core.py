@@ -13,6 +13,7 @@ from .api import ApiError
 from .history import TelegramLiveHistory
 from ..telegram_json import TelegramJsonImporter, TelegramJsonParser
 from .responses import ResponseEngine
+from ..analysis.lexicon import classify_phrase
 from .state import State
 
 log = logging.getLogger(__name__)
@@ -128,12 +129,31 @@ class Bot:
             log.error("не удалось сохранить сообщение %s: %s",
                       message.get("message_id"), type(error).__name__)
 
+    def _is_reply_to_bot(self, message) -> bool:
+        replied = message.get("reply_to_message") or {}
+        author = replied.get("from") or {}
+        username = str(author.get("username") or "").casefold()
+        return bool(author.get("is_bot") and username == self.username)
+
+    def _is_natural_prompt(self, text: str) -> bool:
+        # Бубен может вступить в разговор без упоминания имени,
+        # но только на распознаваемую реплику/вопрос, а не на каждое сообщение.
+        if classify_phrase(text) is not None:
+            return True
+        value = normalize(text).strip()
+        return bool(re.search(
+            r"(?:\\?|\\b(?:кто|что|где|когда|почему|зачем|как|сколько|какой|какая|"
+            r"какие|чего|че|чё|чем|куда|откуда)\\b)", value
+        ))
+
     def _react(self, message, text) -> None:
         chat = message["chat"]["id"]
         if chat in self.state.paused or self.now() - message["date"] > STALE_SECONDS:
             return
         names = self.state.names.get(chat, DEFAULT_NAMES)
-        if not mentions_name(text, names):
+        addressed_by_name = mentions_name(text, names)
+        replied_to = self._is_reply_to_bot(message)
+        if not (addressed_by_name or replied_to or self._is_natural_prompt(text)):
             return
         moment = self.clock()
         if moment - self.last_reply.get(chat, float("-inf")) < self.cooldown:
