@@ -28,6 +28,17 @@ class PhraseLexiconTests(unittest.TestCase):
         self.assertIsNotNone(entry)
         self.assertEqual(entry.intent, "complaint.what_is_this")
 
+    def test_what_are_you_doing_is_separate_from_check_in(self):
+        for phrase in ("Че делаешь?", "Чё делаешь", "Ну чем занимаешься?!"):
+            with self.subTest(phrase=phrase):
+                entry = classify_phrase(phrase)
+                self.assertIsNotNone(entry)
+                self.assertEqual(entry.intent, "question.what_are_you_doing")
+
+        check_in = classify_phrase("Как дела?")
+        self.assertIsNotNone(check_in)
+        self.assertEqual(check_in.intent, "greeting.check_in")
+
     def test_normalization_handles_case_yo_punctuation_and_spaces(self):
         self.assertEqual(
             normalize_phrase("  ЧЁ?!   Как   дела... "),
