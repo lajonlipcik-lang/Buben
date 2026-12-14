@@ -37,8 +37,6 @@ def main() -> None:
                    if x.strip()}
     except ValueError:
         sys.exit("ALLOWED_CHAT_IDS: числа через запятую")
-    if not allowed:
-        sys.exit("Задайте ALLOWED_CHAT_IDS: ID групп через запятую")
     if not os.environ.get("DATABASE_URL", "").strip():
         sys.exit("Задайте DATABASE_URL: Бубен хранит историю в PostgreSQL")
     try:
@@ -47,7 +45,7 @@ def main() -> None:
     except Exception as error:
         sys.exit(f"Не удалось подготовить PostgreSQL ({type(error).__name__}). Проверьте DATABASE_URL и миграции.")
     api = BotApi(token)
-    state = State(Path(os.environ.get("STATE_PATH", "state/bot.json")))
+    state = State(Path(os.environ.get("STATE_PATH", "state/bot.json")), repository=repository)
     me = api.call("getMe")
     api.call("deleteWebhook")
     api.call("setMyCommands", {"commands": [
