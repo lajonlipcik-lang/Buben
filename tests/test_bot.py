@@ -1,0 +1,134 @@
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from urllib.error import HTTPError
+
+from group_intelligence.bot.__main__ import poll
+from group_intelligence.bot.api import ApiError, BotApi
+from group_intelligence.bot.core import DEFAULT_NAMES, PLACEHOLDER, Bot, mentions_name
+from group_intelligence.bot.state import State
+
+CHAT = -100123
+
+
+class FakeApi:
+    def __init__(self):
+        self.sent, self.admins, self.updates = [], {1}, []
+
+    def call(self, method, params=None, timeout=20):
+        if method == "sendMessage":
+            self.sent.append(params["text"])
+        if method == "getChatMember":
+            status = "administrator" if params["user_id"] in self.admins else "member"
+            return {"status": status}
+        return self.updates if method == "getUpdates" else {}
+
+
+def update(text, user=2, number=1, chat=CHAT, date=1000, kind="message", **extra):
+    return {"update_id": number, kind: {
+        "message_id": number, "date": date, "chat": {"id": chat}, "text": text,
+        "from": {"id": user, "is_bot": False, "first_name": f"U{user}"}, **extra}}
+
+
+class BotTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "state.json"
+        self.api, self.time = FakeApi(), 0.0
+        self.bot = Bot(self.api, State(self.path), "BubenBot", {CHAT},
+                       clock=lambda: self.time, now=lambda: 1000)
+
+    def say(self, text, **kwargs):
+        self.bot.handle(update(text, **kwargs))
+        self.time += 60
+
+    def test_name_forms_and_boundaries(self):
+        for text in ("Бубен, привет", "эй БУБНА!", "скажи бубну"):
+            self.assertTrue(mentions_name(text, DEFAULT_NAMES), text)
+        for text in ("бубенчик", "забубен", "привет"):
+            self.assertFalse(mentions_name(text, DEFAULT_NAMES), text)
+
+    def test_replies_to_name_with_cooldown(self):
+        self.bot.handle(update("бубен"))
+        self.bot.handle(update("бубен", number=2))
+        self.assertEqual(self.api.sent, [PLACEHOLDER])
+
+    def test_no_reply_to_old_or_edited_or_bot_messages(self):
+        self.say("бубен", date=1)
+        self.say("бубен", number=2, kind="edited_message")
+        self.bot.handle({"update_id": 3, "message": {
+            "message_id": 3, "date": 1000, "chat": {"id": CHAT}, "text": "бубен",
+            "from": {"id": 9, "is_bot": True}}})
+        self.assertEqual(self.api.sent, [])
+
+    def test_foreign_chat_is_not_stored(self):
+        self.say("секрет бубен", chat=5)
+        self.assertEqual((self.api.sent, len(self.bot.messages)), ([], 0))
+        self.say("/help", chat=5)
+        self.assertIn("5", self.api.sent[0])
+
+    def test_help_and_commands_for_other_bots(self):
+        self.say("/help@OtherBot")
+        self.assertEqual(self.api.sent, [])
+        self.say("/help@BubenBot")
+        self.assertIn("/forget_me", self.api.sent[0])
+
+    def test_admin_commands(self):
+        self.say("/pause")
+        self.assertNotIn(CHAT, self.bot.state.paused)
+        self.say("/pause", user=1)
+        self.say("бубен")
+        self.assertNotIn(PLACEHOLDER, self.api.sent)
+        self.assertIn(CHAT, State(self.path).paused)
+        self.say("/resume", user=1)
+        self.say("бубен")
+        self.assertEqual(self.api.sent[-1], PLACEHOLDER)
+
+    def test_rename_is_persisted_and_validated(self):
+        self.say("/name a|b", user=1)
+        self.assertEqual(self.bot.state.names, {})
+        self.say("/name Боб Боба", user=1)
+        self.say("боба, ты тут?")
+        self.assertEqual(self.api.sent[-1], PLACEHOLDER)
+        self.assertEqual(State(self.path).names[CHAT], ["Боб", "Боба"])
+
+    def test_search_stats_status_follow_edits(self):
+        self.say("старое слово", number=1)
+        self.say("новое слово", number=1, kind="edited_message")
+        self.say("/search слово", number=2)
+        self.assertEqual(self.api.sent[-1], "U2: новое слово")
+        self.say("/stats", number=3)
+        self.assertIn("U2: 1", self.api.sent[-1])
+        self.say("/status", number=4)
+        self.assertIn("памяти: 1", self.api.sent[-1])
+
+    def test_forget_me(self):
+        self.say("мои данные", number=1)
+        self.say("/forget_me", number=2)
+        self.say("ещё", number=3)
+        self.assertEqual(len(self.bot.messages), 0)
+        self.assertIn(2, State(self.path).opted_out)
+        self.say("/remember_me", number=4)
+        self.say("снова", number=5)
+        self.assertEqual(len(self.bot.messages), 1)
+
+    def test_bad_update_does_not_stop_polling(self):
+        self.api.updates = [{"update_id": 7, "message": {"bad": 1}},
+                            update("бубен", number=8)]
+        with self.assertLogs("group_intelligence.bot", "ERROR"):
+            self.assertEqual(poll(self.api, self.bot, 0), 9)
+        self.assertEqual(self.api.sent, [PLACEHOLDER])
+
+
+class ApiTests(unittest.TestCase):
+    def test_error_has_retry_and_no_token(self):
+        def opener(request, timeout):
+            body = io.BytesIO(json.dumps({"parameters": {"retry_after": 3}}).encode())
+            raise HTTPError(request.full_url, 429, "limit", {}, body)
+        with self.assertRaises(ApiError) as caught:
+            BotApi("SECRET", opener).call("getMe")
+        self.assertEqual((caught.exception.code, caught.exception.retry_after), (429, 3))
+        self.assertNotIn("SECRET", str(caught.exception))

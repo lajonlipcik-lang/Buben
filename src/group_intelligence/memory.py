@@ -1,0 +1,521 @@
+"""Эталонный репозиторий в памяти: для разработки движка и тестов.
+
+Задаёт семантику, которую должна повторить PostgreSQL-реализация.
+Не рассчитан на большие архивы.
+"""
+import json
+import threading
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
+from functools import wraps
+from hashlib import sha256
+from uuid import UUID
+
+from .ids import make_message_id, make_participant_id
+from .interfaces import (DEFAULT_LIMIT, MAX_LIMIT, ChainEnd, ChangeBatch,
+                         MessageContext, MessageCursor, MessagePage, ReplyChain,
+                         SaveOutcome)
+from .models import (ChangeEvent, ChangeType, CorrectionType, Group,
+                     IdentityCorrection, IdentitySource, ImportInfo,
+                     Message, MessageVersion, Participant, SourceFormat,
+                     VersionConflict)
+from .serialization import message_to_dict
+
+_SOURCE_RANK = {SourceFormat.TELEGRAM_HTML: 0, SourceFormat.TELEGRAM_JSON: 1}
+_NOT_CONTENT = ("import_id", "source_order", "raw_data", "normalizer_version",
+                "reply_to_message_id", "author_name")
+_EARLIEST = datetime.min.replace(tzinfo=UTC)
+
+
+def content_fingerprint(message: Message) -> str:
+    """Что считается изменением сообщения.
+
+    Имена людей и пути к файлам меняются от экспорта к экспорту, поэтому не входят.
+    """
+    data = message_to_dict(message)
+    for key in _NOT_CONTENT:
+        del data[key]
+    if data["forwarded_from"]:
+        del data["forwarded_from"]["sender_name"]
+    for attachment in data["media_metadata"]:
+        del attachment["file_path"]
+    return json.dumps(data, sort_keys=True, ensure_ascii=False)
+
+
+@dataclass
+class _Version:
+    message: Message
+    fingerprint: str
+    recorded_at: datetime
+    snapshots: set  # snapshot_at всех импортов, где встречалась версия
+
+
+def _representatives(versions: list[_Version]) -> list[tuple]:
+    """По одной трактовке на исходную запись: (индекс, приоритет, snapshot'ы).
+
+    Не зависит от порядка добавления.
+    """
+    by_raw: dict = {}
+    for index, version in enumerate(versions):
+        by_raw.setdefault(version.message.raw_data, []).append(index)
+    result = []
+    for raw, indexes in by_raw.items():
+        best = max(indexes, key=lambda i: (
+            versions[i].message.normalizer_version,
+            sha256(versions[i].fingerprint.encode()).hexdigest()))
+        snapshots = set().union(*(versions[i].snapshots for i in indexes))
+        priority = (versions[best].message.edited_at or _EARLIEST,
+                    _SOURCE_RANK[raw.source_format], max(snapshots))
+        result.append((best, priority, snapshots))
+    return result
+
+
+def _select_current(versions: list[_Version]) -> int:
+    return max(_representatives(versions), key=lambda item: (
+        item[1], versions[item[0]].message.raw_data.checksum))[0]
+
+
+def _find_conflicts(message_id: UUID, versions: list[_Version]) -> list[VersionConflict]:
+    reps = _representatives(versions)
+    top = max(priority for _, priority, _ in reps)
+    groups: dict = {}
+    for index, (edited, rank, _), snapshots in reps:
+        for snapshot in snapshots:
+            groups.setdefault((edited, rank, snapshot), []).append(index)
+    result = []
+    for (edited, rank, snapshot), indexes in sorted(groups.items()):
+        if len({versions[i].fingerprint for i in indexes}) < 2:
+            continue
+        source = versions[indexes[0]].message.raw_data.source_format
+        result.append(VersionConflict(
+            message_id, source, snapshot, None if edited == _EARLIEST else edited,
+            tuple(sorted(i + 1 for i in indexes)), (edited, rank, snapshot) == top))
+    return result
+
+
+def _check_range(value: int, low: int, high: int, name: str) -> None:
+    if not low <= value <= high:
+        raise ValueError(f"{name} должен быть от {low} до {high}")
+
+
+def _require(reason: str) -> None:
+    if not reason.strip():
+        raise ValueError("нужно указать основание")
+
+
+def _locked(method):
+    @wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+    return wrapper
+
+
+class InMemoryMessageRepository:
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self._groups: dict[UUID, Group] = {}
+        self._group_seen: dict[UUID, tuple] = {}
+        self._participants: dict[UUID, Participant] = {}
+        self._participant_seen: dict[UUID, tuple] = {}
+        self._merged: dict[UUID, UUID] = {}
+        self._imports: dict[UUID, ImportInfo] = {}
+        self._versions: dict[UUID, list[_Version]] = {}
+        self._current: dict[UUID, int] = {}
+        self._authors: dict[UUID, UUID | None] = {}  # ручные исправления
+        self._deleted: dict[UUID, tuple[datetime, str]] = {}
+        self._events: dict[UUID, list[ChangeEvent]] = {}
+        self._corrections: dict[UUID, list[IdentityCorrection]] = {}
+
+    # --- запись ---
+    @_locked
+    def save_group(self, group: Group, *, observed_at: datetime) -> SaveOutcome:
+        if observed_at.utcoffset() is None:
+            raise ValueError("observed_at должен содержать часовой пояс")
+        key, old = (observed_at, group.title), self._groups.get(group.id)
+        if old is not None and key <= self._group_seen[group.id]:
+            return SaveOutcome.UNCHANGED if group == old else SaveOutcome.HISTORY
+        self._groups[group.id], self._group_seen[group.id] = group, key
+        if old is None:
+            return SaveOutcome.CREATED
+        return SaveOutcome.UNCHANGED if group == old else SaveOutcome.UPDATED
+
+    @_locked
+    def register_import(self, info: ImportInfo) -> None:
+        if info.group_id not in self._groups:
+            raise ValueError("сначала сохраните группу")
+        if self._imports.setdefault(info.id, info) != info:
+            raise ValueError("этот импорт уже зарегистрирован с другими данными")
+
+    @_locked
+    def save_participant(self, participant: Participant, *,
+                         import_id: UUID) -> SaveOutcome:
+        info = self._imports.get(import_id)
+        if info is None or info.group_id != participant.group_id:
+            raise ValueError("импорт не зарегистрирован для этой группы")
+        key = (info.snapshot_at, participant.display_name or "")
+        old = self._participants.get(participant.id)
+        if old is not None and key <= self._participant_seen[participant.id]:
+            return SaveOutcome.UNCHANGED if participant == old else SaveOutcome.HISTORY
+        self._participants[participant.id] = participant
+        self._participant_seen[participant.id] = key
+        if old is None:
+            self._record(participant.group_id, ChangeType.PARTICIPANT_CREATED,
+                         participant_id=participant.id)
+            return SaveOutcome.CREATED
+        if participant == old:
+            return SaveOutcome.UNCHANGED
+        if participant.id not in self._merged:
+            self._record(participant.group_id, ChangeType.PARTICIPANT_UPDATED,
+                         participant_id=participant.id)
+        return SaveOutcome.UPDATED
+
+    @_locked
+    def save_message(self, message: Message) -> SaveOutcome:
+        info = self._imports.get(message.import_id)
+        if info is None or info.group_id != message.group_id:
+            raise ValueError("импорт не зарегистрирован для этой группы")
+        if info.source_format != message.raw_data.source_format:
+            raise ValueError("формат записи не совпадает с форматом импорта")
+        if message.participant_id is not None:
+            author = self._participants.get(message.participant_id)
+            if author is None or author.group_id != message.group_id:
+                raise ValueError("участник не сохранён в этой группе")
+        message = replace(message, reply_to_message_id=None)  # вычисляется при чтении
+        fingerprint = content_fingerprint(message)
+        versions = self._versions.setdefault(message.id, [])
+        old = self._current.get(message.id)
+        old_author = None if old is None else self._author_of(message.id)
+        known = set(_find_conflicts(message.id, versions)) if versions else set()
+        known_keys = {(c.source_format, c.snapshot_at, c.edited_at, c.version_numbers)
+                      for c in known}
+
+        for index, version in enumerate(versions):
+            if (version.fingerprint == fingerprint
+                    and version.message.raw_data == message.raw_data):
+                version.snapshots.add(info.snapshot_at)
+                break
+        else:
+            versions.append(_Version(message, fingerprint, datetime.now(UTC),
+                                     {info.snapshot_at}))
+            index = len(versions) - 1
+
+        current = _select_current(versions)
+        self._current[message.id] = current
+        visible = message.id not in self._deleted
+        new_conflict = any(
+            (c.source_format, c.snapshot_at, c.edited_at, c.version_numbers)
+            not in known_keys for c in _find_conflicts(message.id, versions))
+        changed = old is not None and versions[current].fingerprint != versions[old].fingerprint
+        ref = dict(message_id=message.id, version_number=current + 1)
+
+        if old is None:
+            self._record(message.group_id, ChangeType.MESSAGE_CREATED, **ref)
+            return SaveOutcome.CREATED
+        if changed and visible:
+            self._record(message.group_id, ChangeType.MESSAGE_UPDATED, **ref)
+        author = self._author_of(message.id)
+        if author != old_author and visible:
+            self._record(message.group_id, ChangeType.MESSAGE_REASSIGNED, **ref,
+                         participant_id=author, related_participant_id=old_author)
+        if new_conflict:
+            if visible:
+                self._record(message.group_id, ChangeType.MESSAGE_CONFLICT, **ref)
+            return SaveOutcome.CONFLICT
+        if changed:
+            return SaveOutcome.UPDATED
+        return SaveOutcome.UNCHANGED if current == index else SaveOutcome.HISTORY
+
+    @_locked
+    def mark_deleted(self, message_id: UUID, *, known_at: datetime,
+                     evidence: str) -> bool:
+        if message_id not in self._versions:
+            raise KeyError(message_id)
+        if known_at.utcoffset() is None:
+            raise ValueError("нужно время с часовым поясом")
+        _require(evidence)
+        if message_id in self._deleted:
+            return False
+        self._deleted[message_id] = (known_at, evidence)
+        current = self._current[message_id]
+        self._record(self._versions[message_id][current].message.group_id,
+                     ChangeType.MESSAGE_DELETED, message_id=message_id,
+                     version_number=current + 1)
+        return True
+
+    # --- исправления ---
+    @_locked
+    def link_identity(self, participant_id: UUID, telegram_peer_id: str, *,
+                      reason: str) -> UUID:
+        _require(reason)
+        source = self._participants[participant_id]
+        if (source.identity_source is not IdentitySource.DISPLAY_NAME
+                or participant_id in self._merged):
+            raise ValueError("нужен необъединённый участник без Telegram ID")
+        if not telegram_peer_id:
+            raise ValueError("пустой telegram_peer_id")
+        target_id = make_participant_id(source.group_id, telegram_peer_id)
+        if target_id not in self._participants:
+            self._participants[target_id] = Participant(
+                target_id, source.group_id, source.display_name,
+                IdentitySource.TELEGRAM_ID, telegram_peer_id)
+            self._participant_seen[target_id] = (_EARLIEST, "")
+            self._record(source.group_id, ChangeType.PARTICIPANT_CREATED,
+                         participant_id=target_id)
+        target_id = self._canonical(target_id)
+        self._redirect(participant_id, target_id, reason,
+                       ChangeType.PARTICIPANT_IDENTITY_CHANGED,
+                       CorrectionType.LINK_IDENTITY)
+        return target_id
+
+    @_locked
+    def merge_participants(self, source_id: UUID, target_id: UUID, *,
+                           reason: str) -> None:
+        _require(reason)
+        source, target = self._participants[source_id], self._participants[target_id]
+        if source.group_id != target.group_id:
+            raise ValueError("участники из разных групп")
+        source_id, target_id = self._canonical(source_id), self._canonical(target_id)
+        if source_id == target_id:
+            raise ValueError("участники уже объединены")
+        self._redirect(source_id, target_id, reason, ChangeType.PARTICIPANT_MERGED,
+                       CorrectionType.MERGE)
+
+    @_locked
+    def unmerge_participant(self, source_id: UUID, *, reason: str) -> None:
+        _require(reason)
+        if source_id not in self._merged:
+            raise ValueError("участник не объединён")
+        former = self._merged.pop(source_id)
+        group_id = self._participants[source_id].group_id
+        refs = dict(participant_id=source_id, related_participant_id=former)
+        self._log_correction(group_id, CorrectionType.UNMERGE, reason, **refs)
+        self._record(group_id, ChangeType.PARTICIPANT_UNMERGED, **refs)
+
+    def _redirect(self, source_id, target_id, reason, kind, correction) -> None:
+        group_id = self._participants[source_id].group_id
+        self._merged[source_id] = target_id
+        refs = dict(participant_id=source_id, related_participant_id=target_id)
+        self._log_correction(group_id, correction, reason, **refs)
+        self._record(group_id, kind, **refs)
+
+    def _log_correction(self, group_id, kind, reason, **refs) -> None:
+        log = self._corrections.setdefault(group_id, [])
+        log.append(IdentityCorrection(
+            number=len(log) + 1, type=kind, group_id=group_id, reason=reason,
+            recorded_at=datetime.now(UTC), **refs))
+
+    @_locked
+    def reassign_message(self, message_id: UUID, participant_id: UUID | None, *,
+                         reason: str) -> bool:
+        _require(reason)
+        versions = self._versions[message_id]
+        group_id = versions[0].message.group_id
+        if participant_id is not None:
+            if self._participants[participant_id].group_id != group_id:
+                raise ValueError("участник из другой группы")
+        old = self._author_of(message_id)
+        effective = self._canonical(participant_id)
+        if old == effective:
+            return False
+        self._authors[message_id] = participant_id
+        self._log_correction(group_id, CorrectionType.REASSIGN_MESSAGE, reason,
+                             message_id=message_id, participant_id=participant_id,
+                             related_participant_id=old)
+        if message_id not in self._deleted:
+            self._record(group_id, ChangeType.MESSAGE_REASSIGNED,
+                         message_id=message_id,
+                         version_number=self._current[message_id] + 1,
+                         participant_id=effective, related_participant_id=old)
+        return True
+
+    def _record(self, group_id: UUID, kind: ChangeType, **fields) -> None:
+        # под общей блокировкой: номера выдаются строго по порядку, без пропусков
+        log = self._events.setdefault(group_id, [])
+        log.append(ChangeEvent(position=len(log) + 1, type=kind, group_id=group_id,
+                               recorded_at=datetime.now(UTC), **fields))
+
+    # --- чтение ---
+    def _canonical(self, participant_id: UUID | None) -> UUID | None:
+        while participant_id in self._merged:
+            participant_id = self._merged[participant_id]
+        return participant_id
+
+    def _author_of(self, message_id: UUID) -> UUID | None:
+        stored = self._versions[message_id][self._current[message_id]].message
+        return self._canonical(self._authors.get(message_id, stored.participant_id))
+
+    def _resolve_reply(self, message: Message) -> Message:
+        target = message.reply_to_telegram_message_id
+        if target is None or message.reply_to_telegram_chat_id is not None:
+            return message
+        target_id = make_message_id(message.group_id, target)
+        if target_id not in self._versions:
+            return message
+        return replace(message, reply_to_message_id=target_id)
+
+    @_locked
+    def get_group(self, group_id: UUID) -> Group | None:
+        return self._groups.get(group_id)
+
+    @_locked
+    def iter_participants(self, group_id: UUID) -> Iterator[Participant]:
+        return iter([p for p in self._participants.values()
+                     if p.group_id == group_id and p.id not in self._merged])
+
+    @_locked
+    def get_participant(self, participant_id: UUID) -> Participant | None:
+        return self._participants.get(self._canonical(participant_id))
+
+    @_locked
+    def find_participant_by_telegram_id(self, group_id: UUID,
+                                        telegram_peer_id: str) -> Participant | None:
+        return self.get_participant(make_participant_id(group_id, telegram_peer_id))
+
+    @_locked
+    def get_message(self, message_id: UUID) -> Message | None:
+        if message_id in self._deleted or message_id not in self._current:
+            return None
+        version = self._versions[message_id][self._current[message_id]]
+        return replace(self._resolve_reply(version.message),
+                       participant_id=self._author_of(message_id))
+
+    @_locked
+    def get_corrections(self, group_id: UUID) -> tuple[IdentityCorrection, ...]:
+        return tuple(self._corrections.get(group_id, ()))
+
+    @_locked
+    def get_conflicts(self, group_id: UUID, *,
+                      active_only: bool = True) -> tuple[VersionConflict, ...]:
+        return tuple(
+            conflict
+            for message_id, versions in sorted(self._versions.items())
+            if message_id not in self._deleted
+            and versions[0].message.group_id == group_id
+            for conflict in _find_conflicts(message_id, versions)
+            if conflict.is_active or not active_only)
+
+    def _timeline(self, group_id: UUID) -> list[Message]:
+        found = (self.get_message(i) for i in self._current)
+        return sorted((m for m in found if m and m.group_id == group_id),
+                      key=lambda m: m.sort_key)
+
+    def _select(self, group_id, author_id=None, start=None, end=None,
+                after=None) -> list[Message]:
+        if any(t is not None and t.utcoffset() is None for t in (start, end)):
+            raise ValueError("границы периода должны содержать часовой пояс")
+        if start is not None and end is not None and start > end:
+            raise ValueError("start позже end")
+        if author_id is not None:
+            author_id = self._canonical(author_id)
+        position = None if after is None else (after.timestamp, after.telegram_message_id)
+        return [m for m in self._timeline(group_id)
+                if (author_id is None or m.participant_id == author_id)
+                and (start is None or m.timestamp >= start)
+                and (end is None or m.timestamp < end)
+                and (position is None or m.sort_key > position)]
+
+    @_locked
+    def get_messages(self, group_id, *, author_id=None, start=None, end=None,
+                     after=None, limit=DEFAULT_LIMIT) -> MessagePage:
+        _check_range(limit, 1, MAX_LIMIT, "limit")
+        found = self._select(group_id, author_id, start, end, after)
+        items = tuple(found[:limit])
+        more = len(found) > limit
+        return MessagePage(items, MessageCursor.of(items[-1]) if more else None)
+
+    def get_messages_by_author(self, group_id, participant_id, *, start=None,
+                               end=None, after=None, limit=DEFAULT_LIMIT) -> MessagePage:
+        if participant_id is None:
+            raise ValueError("participant_id обязателен")
+        return self.get_messages(group_id, author_id=participant_id, start=start,
+                                 end=end, after=after, limit=limit)
+
+    def get_messages_by_period(self, group_id, start, end, *, author_id=None,
+                               after=None, limit=DEFAULT_LIMIT) -> MessagePage:
+        if start is None or end is None:
+            raise ValueError("start и end обязательны")
+        return self.get_messages(group_id, author_id=author_id, start=start,
+                                 end=end, after=after, limit=limit)
+
+    def iter_messages(self, group_id, *, author_id=None, start=None, end=None,
+                      after=None, batch_size=MAX_LIMIT) -> Iterator[Message]:
+        while True:
+            page = self.get_messages(group_id, author_id=author_id, start=start,
+                                     end=end, after=after, limit=batch_size)
+            yield from page.items
+            after = page.next_cursor
+            if after is None:
+                return
+
+    @_locked
+    def iter_explicit_replies(self, message_id: UUID) -> Iterator[Message]:
+        target = self._versions.get(message_id)
+        if not target:
+            return iter(())
+        group_id = target[0].message.group_id
+        return iter([m for m in self._timeline(group_id)
+                     if m.reply_to_message_id == message_id])
+
+    @_locked
+    def get_message_context(self, message_id, before=10, after=10) -> MessageContext | None:
+        _check_range(before, 0, MAX_LIMIT, "before")
+        _check_range(after, 0, MAX_LIMIT, "after")
+        target = self.get_message(message_id)
+        if target is None:
+            return None
+        line = self._timeline(target.group_id)
+        i = line.index(target)
+        return MessageContext(tuple(line[max(0, i - before):i]), target,
+                              tuple(line[i + 1:i + 1 + after]))
+
+    @_locked
+    def get_reply_chain(self, message_id, *, max_depth=100) -> ReplyChain | None:
+        if max_depth < 1:
+            raise ValueError("max_depth должен быть не меньше 1")
+        message = self.get_message(message_id)
+        if message is None:
+            return None
+        chain, seen = [message], {message.id}
+        while True:
+            oldest = chain[-1]
+            if oldest.reply_to_telegram_message_id is None:
+                end = ChainEnd.ROOT
+                break
+            parent_id = oldest.reply_to_message_id
+            if parent_id in seen:
+                end = ChainEnd.CYCLE
+                break
+            parent = None if parent_id is None else self.get_message(parent_id)
+            if parent is None:
+                end = ChainEnd.TARGET_UNAVAILABLE
+                break
+            if len(chain) == max_depth:
+                end = ChainEnd.DEPTH_LIMIT
+                break
+            chain.append(parent)
+            seen.add(parent.id)
+        return ReplyChain(tuple(reversed(chain)), end)
+
+    @_locked
+    def get_message_versions(self, message_id: UUID) -> tuple[MessageVersion, ...]:
+        current = self._current.get(message_id)
+        return tuple(
+            MessageVersion(i + 1, self._resolve_reply(v.message), v.recorded_at, i == current)
+            for i, v in enumerate(self._versions.get(message_id, ())))
+
+    @_locked
+    def get_changes(self, group_id, *, after_position=0,
+                    limit=DEFAULT_LIMIT) -> ChangeBatch:
+        _check_range(limit, 1, MAX_LIMIT, "limit")
+        log = self._events.get(group_id, [])
+        # позиция «из будущего» молча пропустила бы события
+        _check_range(after_position, 0, len(log), "after_position")
+        events = tuple(log[after_position:after_position + limit])
+        position = after_position + len(events)
+        return ChangeBatch(events, position, position < len(log))
+
+    @_locked
+    def get_latest_position(self, group_id: UUID) -> int:
+        return len(self._events.get(group_id, ()))

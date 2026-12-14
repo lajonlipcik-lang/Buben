@@ -1,0 +1,43 @@
+name: Verify imported source
+
+on:
+  push:
+    branches: [feature/imported-source]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/imported-source
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Show Python and project files
+        run: |
+          python --version
+          find src tests scripts -type f -name '*.py' -print | sort
+      - name: Compile all Python sources
+        run: python -m compileall -q src tests scripts
+      - name: Run unit tests
+        env:
+          PYTHONPATH: src
+        run: python -m unittest discover -s tests -v
+      - name: Run example generator
+        env:
+          PYTHONPATH: src
+        run: python -m scripts.make_examples
+      - name: Validate generated contract docs
+        env:
+          PYTHONPATH: src
+        run: python -m scripts.make_docs
+      - name: Build package
+        run: |
+          python -m pip install --upgrade build
+          python -m build
