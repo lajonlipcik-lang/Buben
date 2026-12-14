@@ -203,7 +203,7 @@ class ConversationAnalyzer:
             for term in terms:
                 candidates.update(term_to_clusters.get(term, ()))
             best_index, best_score = None, -1.0
-            for index in candidates:
+            for index in sorted(candidates):
                 cluster = clusters[index]
                 pair_scores = []
                 for known in cluster["member_terms"]:
