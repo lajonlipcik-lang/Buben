@@ -367,6 +367,25 @@ class PostgresMessageRepository:
             )
             return True
 
+    def forget_telegram_user(self, user_id: int, *, evidence: str) -> int:
+        peer_id = f"user{int(user_id)}"
+
+        def erase():
+            with self._connection() as conn:
+                participants = conn.execute(
+                    "SELECT group_id, id FROM participants WHERE telegram_peer_id = %s",
+                    (peer_id,),
+                ).fetchall()
+            return sum(
+                self.forget_participant_messages(group_id, participant_id, evidence=evidence)
+                for group_id, participant_id in participants
+            )
+
+        if getattr(self._local, "connection", None) is not None:
+            return erase()
+        with self.transaction():
+            return erase()
+
     def forget_participant_messages(self, group_id: UUID, participant_id: UUID, *,
                                     evidence: str) -> int:
         """Permanently erase one participant's message content and raw source rows."""
