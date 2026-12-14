@@ -148,6 +148,7 @@ class TelegramJsonParser:
                 if key != "messages":
                     metadata[key] = reader.decode()
                 else:
+                    reader.skip_ws()
                     if reader.peek() != "[":
                         raise ValueError("поле messages должно быть массивом")
                     reader.expect("[")
