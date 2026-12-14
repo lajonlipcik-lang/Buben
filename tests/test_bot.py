@@ -17,7 +17,7 @@ HELLO = "Привет! Я на связи. Что разберём?"
 
 class FakeApi:
     def __init__(self):
-        self.sent, self.admins, self.updates = [], {1}, []
+        self.sent, self.sent_params, self.admins, self.updates = [], [], {1}, []
         self.file_content = b""
 
     def download_file(self, file_id):
@@ -26,6 +26,7 @@ class FakeApi:
     def call(self, method, params=None, timeout=20):
         if method == "sendMessage":
             self.sent.append(params["text"])
+            self.sent_params.append(params)
         if method == "getChatMember":
             status = "administrator" if params["user_id"] in self.admins else "member"
             return {"status": status}
@@ -77,19 +78,26 @@ class BotTests(unittest.TestCase):
             "from": {"id": 9, "is_bot": True}}})
         self.assertEqual(self.api.sent, [])
 
-    def test_private_chats_are_ignored_even_if_chat_id_is_allowed(self):
+    def test_private_start_shows_add_to_group_button_but_private_chat_is_not_analyzed(self):
         incoming = update("/start", number=1)
         incoming["message"]["chat"]["type"] = "private"
-        self.bot.allowed.add(CHAT)
         self.bot.handle(incoming)
-        self.assertEqual(self.api.sent, [])
+        self.assertIn("можно добавить в любую группу", self.api.sent[0])
+        markup = self.api.sent_params[0]["reply_markup"]
+        self.assertEqual(markup["inline_keyboard"][0][0]["text"], "Добавить Бубена в группу")
+        self.assertEqual(markup["inline_keyboard"][0][0]["url"],
+                         "https://t.me/BubenBot?startgroup=true")
+        self.bot.handle(update("просто личное сообщение", chat=5))
+        self.assertEqual(len(self.api.sent), 1)
         self.assertEqual(self.stored(), [])
 
-    def test_foreign_chat_is_not_stored(self):
-        self.say("секрет бубен", chat=5)
-        self.assertEqual((self.api.sent, self.stored()), ([], []))
-        self.say("/help", chat=5)
-        self.assertIn("5", self.api.sent[0])
+    def test_any_group_is_accepted_without_allowlist(self):
+        self.say("обычное сообщение", chat=5)
+        self.assertEqual(self.api.sent, [])
+        messages = list(self.bot.repository.iter_messages(make_group_id(5)))
+        self.assertEqual(len(messages), 1)
+        self.say("Бубен, привет", chat=5, number=2)
+        self.assertEqual(self.api.sent, [HELLO])
 
     def test_help_and_commands_for_other_bots(self):
         self.say("/help@OtherBot")
