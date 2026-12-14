@@ -9,6 +9,7 @@ from uuid import UUID
 
 from group_intelligence.ids import make_group_id, make_message_id
 from group_intelligence.postgres import PostgresMessageRepository
+from group_intelligence.interfaces import MessageReader, MessageRepository, MessageWriter
 from group_intelligence.telegram_json import TelegramJsonImporter
 from group_intelligence.bot.history import TelegramLiveHistory
 
@@ -50,6 +51,11 @@ class PostgresRepositoryIntegrationTests(unittest.TestCase):
                 "text": "persistent hello",
             }],
         }), encoding="utf-8")
+
+    def test_postgres_adapter_satisfies_reader_and_writer_protocols(self):
+        self.assertIsInstance(self.repo, MessageReader)
+        self.assertIsInstance(self.repo, MessageWriter)
+        self.assertIsInstance(self.repo, MessageRepository)
 
     def test_import_survives_repository_recreation(self):
         self._write_export()
