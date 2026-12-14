@@ -64,11 +64,13 @@ class BotTests(unittest.TestCase):
             "from": {"id": 9, "is_bot": True}}})
         self.assertEqual(self.api.sent, [])
 
-    def test_foreign_chat_is_not_stored(self):
-        self.say("секрет бубен", chat=5)
-        self.assertEqual((self.api.sent, len(self.bot.messages)), ([], 0))
-        self.say("/help", chat=5)
-        self.assertIn("5", self.api.sent[0])
+    def test_any_group_is_accepted_without_allowlist(self):
+        self.say("обычное сообщение", chat=5)
+        self.assertEqual(len(self.bot.messages), 1)
+        self.say("бубен, ты тут?", chat=5, number=2)
+        self.assertEqual(self.api.sent, [PLACEHOLDER])
+        self.say("/help", chat=5, number=3)
+        self.assertIn("/forget_me", self.api.sent[-1])
 
     def test_help_and_commands_for_other_bots(self):
         self.say("/help@OtherBot")
