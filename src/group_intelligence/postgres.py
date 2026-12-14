@@ -231,6 +231,10 @@ class PostgresMessageRepository:
                 (message.id, message.group_id, message.telegram_message_id),
             )
             conn.execute(
+                "SELECT id FROM messages WHERE id = %s FOR UPDATE",
+                (message.id,),
+            )
+            conn.execute(
                 "INSERT INTO raw_records(group_id, import_id, source_order, payload, checksum) "
                 "VALUES (%s, %s, %s, %s, %s) ON CONFLICT (import_id, source_order) DO NOTHING",
                 (message.group_id, message.import_id, message.source_order,
