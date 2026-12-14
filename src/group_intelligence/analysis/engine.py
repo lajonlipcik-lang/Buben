@@ -190,25 +190,32 @@ class ConversationAnalyzer:
             for group in groups)
 
     def _topics(self, messages: list[Message]) -> tuple[TopicCluster, ...]:
+        # Complete-link assignment: a message must be similar to EVERY
+        # existing member, not merely to the union of a cluster's words.
+        # This prevents topic drift where A resembles B and B resembles C,
+        # but A and C are unrelated.
         clusters: list[dict] = []
         for message in messages:
             terms = set(_content_tokens(message.text))
             if not terms:
                 continue
-            best_index, best_score = None, 0.0
+            best_index, best_score = None, -1.0
             for index, cluster in enumerate(clusters):
-                known = set(cluster["terms"])
-                score = len(terms & known) / len(terms | known)
-                if score > best_score:
+                pair_scores = []
+                for known in cluster["member_terms"]:
+                    union = terms | known
+                    pair_scores.append(len(terms & known) / len(union) if union else 0.0)
+                score = min(pair_scores, default=0.0)
+                if score >= self.config.topic_similarity and score > best_score:
                     best_index, best_score = index, score
-            if best_index is not None and best_score >= self.config.topic_similarity:
+            if best_index is not None:
                 cluster = clusters[best_index]
                 cluster["ids"].append(message.id)
-                cluster["terms"].update(terms)
+                cluster["member_terms"].append(terms)
                 cluster["counts"].update(terms)
             else:
-                clusters.append({"ids": [message.id], "terms": set(terms),
-                                 "counts": Counter(terms)})
+                clusters.append({"ids": [message.id], "member_terms": [terms],
+                                 "terms": set(terms), "counts": Counter(terms)})
         clusters = [c for c in clusters
                     if len(c["ids"]) >= self.config.min_topic_messages]
         clusters.sort(key=lambda c: (-len(c["ids"]), tuple(sorted(c["terms"]))))
