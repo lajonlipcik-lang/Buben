@@ -14,6 +14,7 @@ from uuid import UUID
 
 from ..interfaces import MessageRepository
 from ..models import Message
+from .lexicon import PhraseEntry, classify_phrase as classify_lexicon_phrase
 
 _TOKEN = re.compile(r"[^\W_]+", re.UNICODE)
 _STOPWORDS = frozenset("""
@@ -124,6 +125,15 @@ class ConversationAnalyzer:
                  config: AnalysisConfig | None = None) -> None:
         self.repository = repository
         self.config = config or AnalysisConfig()
+
+    @staticmethod
+    def classify_phrase(text: str) -> PhraseEntry | None:
+        """Classify an exact curated phrase without guessing by loose similarity.
+
+        Exposes the reviewed phrase lexicon through the analysis engine so
+        callers use the same normalization and intent labels.
+        """
+        return classify_lexicon_phrase(text)
 
     def analyze_group(self, group_id: UUID, *,
                       start: datetime | None = None,
