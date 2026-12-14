@@ -1,7 +1,5 @@
 -- Buben PostgreSQL schema, migration 001.
 -- Apply once with psql -v ON_ERROR_STOP=1 -f migrations/001_initial.sql.
-BEGIN;
-
 CREATE TABLE IF NOT EXISTS groups (
     id UUID PRIMARY KEY,
     telegram_chat_id BIGINT NOT NULL UNIQUE,
