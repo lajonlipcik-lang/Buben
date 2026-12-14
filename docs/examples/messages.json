@@ -1,0 +1,103 @@
+[
+  {
+    "id": "dd620aff-be0c-523a-acbe-f51d00b5e4a8",
+    "group_id": "c3eec543-69f5-50ef-be49-47f7ef4e6613",
+    "telegram_message_id": 1,
+    "participant_id": "200d5ec2-c86a-5dc9-be6d-4f5875957262",
+    "timestamp": "2026-01-15T12:00:00+00:00",
+    "message_type": "text",
+    "raw_data": {
+      "source_format": "telegram_json",
+      "payload": "{\"id\": 1, \"text\": \"Привет, @boris! 👋\"}"
+    },
+    "import_id": "11d759ed-c5fa-57c2-8b02-22d484244f1a",
+    "source_order": 0,
+    "text": "Привет, @boris! 👋",
+    "author_name": "Анна",
+    "reply_to_message_id": null,
+    "reply_to_telegram_message_id": null,
+    "reply_to_telegram_chat_id": null,
+    "mentions": [
+      {
+        "kind": "username",
+        "text": "@boris",
+        "telegram_user_id": null
+      }
+    ],
+    "forwarded_from": null,
+    "media_metadata": [],
+    "reactions": [
+      {
+        "value": "👍",
+        "count": 2,
+        "is_custom": false
+      }
+    ],
+    "edited_at": null,
+    "service_action": null,
+    "normalizer_version": 1
+  },
+  {
+    "id": "9c91f52b-f321-5851-a51c-7176f4f97cb3",
+    "group_id": "c3eec543-69f5-50ef-be49-47f7ef4e6613",
+    "telegram_message_id": 2,
+    "participant_id": "91fb5218-fb9b-5845-951b-5c1152edc352",
+    "timestamp": "2026-01-15T12:01:00+00:00",
+    "message_type": "media",
+    "raw_data": {
+      "source_format": "telegram_json",
+      "payload": "{\"id\": 2, \"reply_to_message_id\": 1, \"width\": 800, \"height\": 600}"
+    },
+    "import_id": "11d759ed-c5fa-57c2-8b02-22d484244f1a",
+    "source_order": 1,
+    "text": "",
+    "author_name": "Борис",
+    "reply_to_message_id": "dd620aff-be0c-523a-acbe-f51d00b5e4a8",
+    "reply_to_telegram_message_id": 1,
+    "reply_to_telegram_chat_id": null,
+    "mentions": [],
+    "forwarded_from": null,
+    "media_metadata": [
+      {
+        "kind": "photo",
+        "file_path": null,
+        "file_name": null,
+        "mime_type": null,
+        "size_bytes": null,
+        "width": 800,
+        "height": 600,
+        "duration_seconds": null
+      }
+    ],
+    "reactions": [],
+    "edited_at": null,
+    "service_action": null,
+    "normalizer_version": 1
+  },
+  {
+    "id": "af8194c5-2812-5061-9ed5-72303b6691c8",
+    "group_id": "c3eec543-69f5-50ef-be49-47f7ef4e6613",
+    "telegram_message_id": 3,
+    "participant_id": null,
+    "timestamp": "2026-01-15T12:02:00+00:00",
+    "message_type": "service",
+    "raw_data": {
+      "source_format": "telegram_json",
+      "payload": "{\"id\": 3, \"type\": \"service\"}"
+    },
+    "import_id": "11d759ed-c5fa-57c2-8b02-22d484244f1a",
+    "source_order": 2,
+    "text": "",
+    "author_name": null,
+    "reply_to_message_id": null,
+    "reply_to_telegram_message_id": null,
+    "reply_to_telegram_chat_id": null,
+    "mentions": [],
+    "forwarded_from": null,
+    "media_metadata": [],
+    "reactions": [],
+    "edited_at": null,
+    "service_action": "pin_message",
+    "normalizer_version": 1
+  }
+]

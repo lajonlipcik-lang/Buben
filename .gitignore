@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+# Переписка конфиденциальна: экспорты и локальные настройки не коммитятся
+data/
+exports/
+ChatExport*/
+result.json
+messages*.html
+.env
+state/
