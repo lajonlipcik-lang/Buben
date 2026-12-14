@@ -115,7 +115,7 @@ class PostgresMessageRepository:
     def save_group(self, group: Group, *, observed_at: datetime) -> SaveOutcome:
         if observed_at.utcoffset() is None:
             raise ValueError("observed_at должен содержать часовой пояс")
-        with self._connection() as conn
+        with self._connection() as conn:
             row = conn.execute(
                 "SELECT title, observed_at FROM groups WHERE id = %s FOR UPDATE",
                 (group.id,),
@@ -137,7 +137,7 @@ class PostgresMessageRepository:
             return SaveOutcome.UNCHANGED if group.title == old_title else SaveOutcome.UPDATED
 
     def register_import(self, info: ImportInfo) -> None:
-        with self._connection() as conn
+        with self._connection() as conn:
             row = conn.execute(
                 "SELECT group_id, source_format, source_checksum, snapshot_at "
                 "FROM imports WHERE id = %s",
@@ -158,7 +158,7 @@ class PostgresMessageRepository:
             )
 
     def save_participant(self, participant: Participant, *, import_id: UUID) -> SaveOutcome:
-        with self._connection() as conn
+        with self._connection() as conn:
             imported = conn.execute(
                 "SELECT group_id, snapshot_at FROM imports WHERE id = %s",
                 (import_id,),
@@ -202,7 +202,7 @@ class PostgresMessageRepository:
             attachment.pop("file_path", None)
         fingerprint = _json(fingerprint_data)
 
-        with self._connection() as conn
+        with self._connection() as conn:
             imported = conn.execute(
                 "SELECT group_id, source_format, snapshot_at FROM imports WHERE id = %s",
                 (message.import_id,),
@@ -343,7 +343,7 @@ class PostgresMessageRepository:
         )
 
     def get_group(self, group_id: UUID) -> Group | None:
-        with self._connection() as conn
+        with self._connection() as conn:
             row = conn.execute(
                 "SELECT id, telegram_chat_id, title FROM groups WHERE id = %s",
                 (group_id,),
@@ -351,7 +351,7 @@ class PostgresMessageRepository:
         return None if row is None else Group(*row)
 
     def iter_participants(self, group_id: UUID) -> Iterator[Participant]:
-        with self._connection() as conn
+        with self._connection() as conn:
             rows = conn.execute(
                 "SELECT id, group_id, display_name, identity_source, telegram_peer_id "
                 "FROM participants WHERE group_id = %s AND merged_into IS NULL ORDER BY id",
@@ -361,7 +361,7 @@ class PostgresMessageRepository:
         return iter([Participant(r[0], r[1], r[2], IdentitySource(r[3]), r[4]) for r in rows])
 
     def get_message(self, message_id: UUID) -> Message | None:
-        with self._connection() as conn
+        with self._connection() as conn:
             row = conn.execute(
                 "SELECT v.content_metadata, v.participant_id, m.is_deleted "
                 "FROM message_versions v JOIN messages m ON m.id = v.message_id "
@@ -406,7 +406,7 @@ class PostgresMessageRepository:
                 + " AND ".join(clauses)
                 + " ORDER BY v.timestamp, m.telegram_message_id LIMIT %s"
             )
-            with self._connection() as conn
+            with self._connection() as conn:
                 rows = conn.execute(query, (*params, batch_size)).fetchall()
             if not rows:
                 return
@@ -426,7 +426,7 @@ class PostgresMessageRepository:
         return iter(self._replies(message_id, target.group_id))
 
     def _replies(self, message_id: UUID, group_id: UUID):
-        with self._connection() as conn
+        with self._connection() as conn:
             rows = conn.execute(
                 "SELECT v.content_metadata, v.participant_id FROM message_versions v "
                 "JOIN messages m USING (message_id) WHERE v.group_id = %s AND v.is_current "
@@ -444,7 +444,7 @@ class PostgresMessageRepository:
         from .interfaces import ChangeBatch
         if not 1 <= limit <= 1000 or after_position < 0:
             raise ValueError("некорректный диапазон")
-        with self._connection() as conn
+        with self._connection() as conn:
             rows = conn.execute(
                 "SELECT position, change_type, recorded_at, message_id, version_number, "
                 "participant_id, related_participant_id FROM message_changes "
@@ -460,7 +460,7 @@ class PostgresMessageRepository:
         return ChangeBatch(events, position, len(rows) > limit)
 
     def get_latest_position(self, group_id: UUID) -> int:
-        with self._connection() as conn
+        with self._connection() as conn:
             return conn.execute(
                 "SELECT COALESCE(MAX(position), 0) FROM message_changes WHERE group_id = %s",
                 (group_id,),
