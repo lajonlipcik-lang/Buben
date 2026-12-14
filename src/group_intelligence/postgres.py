@@ -16,10 +16,10 @@ from typing import Any
 from uuid import UUID
 
 from .ids import make_message_id
-from .interfaces import MessageCursor, SaveOutcome
+from .interfaces import (ChainEnd, ChangeBatch, MessageContext, MessageCursor, MessagePage, ReplyChain, SaveOutcome)
 from .models import (
-    ChangeEvent, ChangeType, Group, ImportInfo, Message, Participant,
-    RawRecord, SourceFormat,
+    ChangeEvent, ChangeType, CorrectionType, Group, IdentityCorrection, IdentitySource,
+    ImportInfo, Message, MessageVersion, Participant, RawRecord, SourceFormat, VersionConflict,
 )
 from .serialization import message_from_dict, message_to_dict
 
@@ -450,6 +450,89 @@ class PostgresMessageRepository:
             ).fetchall()
         from .models import IdentitySource
         return iter([Participant(r[0], r[1], r[2], IdentitySource(r[3]), r[4]) for r in rows])
+
+    def _canonical_participant(self, conn, participant_id: UUID | None):
+        seen = set()
+        current = participant_id
+        while current is not None and current not in seen:
+            seen.add(current)
+            row = conn.execute(
+                "SELECT merged_into FROM participants WHERE id = %s", (current,)
+            ).fetchone()
+            if row is None or row[0] is None:
+                return current
+            current = row[0]
+        return current
+
+    def get_participant(self, participant_id: UUID) -> Participant | None:
+        with self._connection() as conn:
+            canonical = self._canonical_participant(conn, participant_id)
+            if canonical is None:
+                return None
+            row = conn.execute(
+                "SELECT id, group_id, display_name, identity_source, telegram_peer_id "
+                "FROM participants WHERE id = %s", (canonical,)
+            ).fetchone()
+        return None if row is None else Participant(
+            row[0], row[1], row[2], IdentitySource(row[3]), row[4]
+        )
+
+    def find_participant_by_telegram_id(self, group_id: UUID,
+                                        telegram_peer_id: str) -> Participant | None:
+        from .ids import make_participant_id
+        return self.get_participant(make_participant_id(group_id, telegram_peer_id))
+
+    def get_corrections(self, group_id: UUID) -> tuple[IdentityCorrection, ...]:
+        with self._connection() as conn:
+            rows = conn.execute(
+                "SELECT number, correction_type, participant_id, related_participant_id, "
+                "message_id, reason, recorded_at FROM identity_corrections "
+                "WHERE group_id = %s ORDER BY number", (group_id,)
+            ).fetchall()
+        return tuple(IdentityCorrection(
+            number=r[0], type=CorrectionType(r[1]), group_id=group_id,
+            participant_id=r[2], related_participant_id=r[3],
+            message_id=r[4], reason=r[5], recorded_at=r[6],
+        ) for r in rows)
+
+    def get_conflicts(self, group_id: UUID, *, active_only: bool = True):
+        with self._connection() as conn:
+            rows = conn.execute(
+                "SELECT v.message_id, v.version_number, v.edited_at, i.source_format, "
+                "i.snapshot_at, v.content_metadata FROM message_versions v "
+                "JOIN imports i ON i.id = v.import_id "
+                "WHERE v.group_id = %s ORDER BY v.message_id, v.version_number",
+                (group_id,),
+            ).fetchall()
+        by_message = {}
+        rank = {SourceFormat.TELEGRAM_HTML: 0, SourceFormat.TELEGRAM_JSON: 1}
+        for message_id, version, edited, source, snapshot, metadata in rows:
+            metadata = metadata if isinstance(metadata, dict) else json.loads(metadata)
+            key = (edited, SourceFormat(source), snapshot)
+            by_message.setdefault(message_id, []).append((version, key, metadata.get("_fingerprint", "")))
+        conflicts = []
+        for message_id, versions in by_message.items():
+            if not versions:
+                continue
+            priorities = [(edited or datetime.min.replace(tzinfo=UTC),
+                           rank[source], snapshot) for _, (edited, source, snapshot), _ in versions]
+            best = max(priorities)
+            buckets = {}
+            for version, key, fingerprint in versions:
+                edited, source, snapshot = key
+                buckets.setdefault((edited, source, snapshot), []).append((version, fingerprint))
+            for (edited, source, snapshot), values in buckets.items():
+                if len({fingerprint for _, fingerprint in values}) < 2:
+                    continue
+                is_active = (edited or datetime.min.replace(tzinfo=UTC),
+                             rank[source], snapshot) == best
+                if active_only and not is_active:
+                    continue
+                conflicts.append(VersionConflict(
+                    message_id, source, snapshot, edited,
+                    tuple(sorted(version for version, _ in values)), is_active
+                ))
+        return tuple(sorted(conflicts, key=lambda item: (str(item.message_id), item.snapshot_at)))
 
     def get_message(self, message_id: UUID) -> Message | None:
         with self._connection() as conn:
