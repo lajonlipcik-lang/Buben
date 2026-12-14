@@ -12,7 +12,7 @@ from group_intelligence.bot.state import State
 from group_intelligence.ids import make_group_id
 
 CHAT = -1000000000123
-HELLO = "Привет! Я на связи. Что разберём?"
+HELLO = "О, привет 🙂 Что у вас нового?"
 
 
 class FakeApi:
@@ -121,7 +121,7 @@ class BotTests(unittest.TestCase):
         self.assertEqual(self.bot.state.names, {})
         self.say("/name Боб Боба", user=1)
         self.say("боба, ты тут?")
-        self.assertIn("не смог точно распознать запрос", self.api.sent[-1])
+        self.assertIn("Не совсем понял", self.api.sent[-1])
         self.assertEqual(State(self.path).names[CHAT], ["Боб", "Боба"])
 
     def test_search_stats_status_follow_edits(self):
@@ -146,17 +146,36 @@ class BotTests(unittest.TestCase):
 
     def test_bot_recognizes_curated_russian_chat_phrases(self):
         self.say("Бубен, че делаешь?")
-        self.assertIn("Сейчас разбираю сообщения группы", self.api.sent[-1])
+        self.assertIn("общаюсь, наблюдаю за движухой", self.api.sent[-1])
         self.say("Бубен, ну че как дела?")
-        self.assertIn("отвечаю только по тому, что могу подтвердить", self.api.sent[-1])
+        self.assertIn("А у вас как дела", self.api.sent[-1])
         self.say("Бубен, что за дела?")
-        self.assertIn("что-то пошло не так", self.api.sent[-1])
+        self.assertIn("А что случилось", self.api.sent[-1])
 
+    def test_bot_can_join_conversation_without_name(self):
+        self.say("Привет")
+        self.assertEqual(self.api.sent, [HELLO])
+        self.say("Как дела?")
+        self.assertIn("А у вас как дела", self.api.sent[-1])
+
+    def test_bot_answers_when_user_replies_to_its_message(self):
+        self.bot.handle(update("Привет", number=1))
+        sent_message = {"message_id": 900, "from": {
+            "id": 999, "is_bot": True, "username": "BubenBot"
+        }}
+        self.bot.handle(update("А у тебя?", number=2, reply_to_message=sent_message))
+        self.assertEqual(len(self.api.sent), 2)
+
+    def test_understoodwhat_reports_group_knowledge(self):
+        self.say("обычное сообщение", number=1)
+        self.say("/Understoodwhat", number=2)
+        self.assertIn("Вот что я узнал", self.api.sent[-1])
+        self.assertIn("1 сообщений", self.api.sent[-1])
     def test_bot_answers_deterministic_history_questions(self):
         self.say("мы обсуждали погоду сегодня", number=1)
         self.say("завтра будет дождь и погода холодная", number=2)
         self.say("Бубен, сколько сообщений?", number=3)
-        self.assertIn("В сохранённой истории 3 сообщений", self.api.sent[-1])
+        self.assertIn("В чате уже 3 сообщений", self.api.sent[-1])
         self.say("Бубен, найди погода", number=4)
         self.assertIn("Нашёл 2 совпадений", self.api.sent[-1])
 
