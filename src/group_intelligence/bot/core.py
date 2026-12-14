@@ -210,12 +210,13 @@ class Bot:
 
     def _import_archive(self, message, chat_id: int) -> None:
         document = message.get("document") or {}
-        filename = document.get("file_name", "")
+        filename = str(document.get("file_name") or "")
         file_id = document.get("file_id")
         if not file_id or not filename.casefold().endswith(".json"):
             self._send(message, "Прикрепите Telegram Desktop JSON-файл и добавьте подпись /import.")
             return
-        if document.get("file_size", 0) > 20 * 1024 * 1024:
+        file_size = document.get("file_size")
+        if isinstance(file_size, int) and file_size > 20 * 1024 * 1024:
             self._send(message, "Файл больше лимита Telegram Bot API (20 МБ).")
             return
         try:
