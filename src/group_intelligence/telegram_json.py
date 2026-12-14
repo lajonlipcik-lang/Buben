@@ -165,7 +165,7 @@ class TelegramJsonParser:
                                 SourceFormat.TELEGRAM_JSON,
                                 json.dumps(item, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
                             )
-                            yield ("message", StoredRecord(raw, _ZERO_UUID, order))
+                            yield ("message", (raw, order))
                             order += 1
                             reader.skip_ws()
                             if reader.peek() == "]":
@@ -185,10 +185,8 @@ class TelegramJsonParser:
     def iter_records(self, path: Path) -> Iterator[RawRecord]:
         for kind, value in self.iter_export(path):
             if kind == "message":
-                yield value.record
+                yield value[0]
 
-
-_ZERO_UUID = __import__("uuid").UUID(int=0)
 
 
 class TelegramJsonNormalizer:
@@ -198,7 +196,7 @@ class TelegramJsonNormalizer:
 
     def normalize(self, group_id, stored: StoredRecord) -> Message:
         try:
-            item = json.loads(stored.record.payload)
+            item = json.loads(raw_record.payload)
         except json.JSONDecodeError as exc:
             raise ValueError("повреждённая исходная запись JSON") from exc
         if not isinstance(item, dict):
@@ -321,8 +319,9 @@ class TelegramJsonImporter:
         for kind, stored in events:
             if kind != "message":
                 continue
-            stored = StoredRecord(stored.record, import_id, stored.source_order)
-            message = self.normalizer.normalize(group_id, stored)
+            raw_record, source_order = stored
+            stored_record = StoredRecord(raw_record, import_id, source_order)
+            message = self.normalizer.normalize(group_id, stored_record)
             if message.participant_id is not None and message.participant_id not in participants:
                 item = json.loads(stored.record.payload)
                 peer_id = _peer_id(item)
