@@ -452,6 +452,34 @@ class PostgresMessageRepository:
              fields.get("related_participant_id")),
         )
 
+    def add_learned_replies(self, group_id: UUID, examples: list[tuple[str, str, str]]) -> int:
+        if not examples:
+            return 0
+        with self._connection() as conn:
+            for prompt, reply, intent in examples:
+                conn.execute(
+                    "INSERT INTO learned_replies(group_id, prompt, reply, intent) "
+                    "VALUES (%s, %s, %s, %s) "
+                    "ON CONFLICT (group_id, prompt, reply) DO UPDATE SET "
+                    "occurrences = learned_replies.occurrences + 1, "
+                    "intent = CASE WHEN EXCLUDED.intent <> '' THEN EXCLUDED.intent "
+                    "ELSE learned_replies.intent END, updated_at = now()",
+                    (group_id, prompt, reply, intent),
+                )
+        return len(examples)
+
+    def get_learned_replies(self, group_id: UUID, limit: int = 5000) -> list[dict[str, Any]]:
+        with self._connection() as conn:
+            rows = conn.execute(
+                "SELECT prompt, reply, intent, occurrences FROM learned_replies "
+                "WHERE group_id = %s ORDER BY occurrences DESC, updated_at DESC LIMIT %s",
+                (group_id, min(max(int(limit), 1), 10000)),
+            ).fetchall()
+        return [
+            {"prompt": row[0], "reply": row[1], "intent": row[2], "occurrences": row[3]}
+            for row in rows
+        ]
+
     def load_bot_state(self) -> dict[str, Any]:
         with self._connection() as conn:
             chats = conn.execute(
