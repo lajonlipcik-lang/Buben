@@ -385,7 +385,7 @@ class PostgresMessageRepository:
                 "WHERE m.group_id = %s AND v.participant_id = %s",
                 (group_id, participant_id),
             ).fetchall()
-            message_ids = [row[0] for row in rows]
+            message_ids = sorted({row[0] for row in rows})
             raw_ids = sorted({row[1] for row in rows})
             if message_ids:
                 conn.execute(
