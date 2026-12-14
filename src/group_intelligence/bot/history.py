@@ -15,6 +15,14 @@ from ..models import (
 
 
 _MEDIA = ("photo", "video", "video_note", "voice", "audio", "document", "sticker", "animation")
+_SERVICE_KEYS = (
+    "new_chat_members", "left_chat_member", "new_chat_title", "new_chat_photo",
+    "delete_chat_photo", "group_chat_created", "supergroup_chat_created",
+    "channel_chat_created", "migrate_to_chat_id", "migrate_from_chat_id",
+    "pinned_message", "forum_topic_created", "forum_topic_edited",
+    "forum_topic_closed", "forum_topic_reopened", "video_chat_scheduled",
+    "video_chat_started", "video_chat_ended", "video_chat_participants_invited",
+)
 
 
 class TelegramLiveHistory:
@@ -55,7 +63,9 @@ class TelegramLiveHistory:
             for kind in _MEDIA
             if message.get(kind) is not None
         )
+        service_action = next((key for key in _SERVICE_KEYS if key in message), None)
         message_type = (
+            MessageType.SERVICE if service_action else
             MessageType.MEDIA if attachments else
             MessageType.TEXT if text else
             MessageType.EMPTY
@@ -69,6 +79,8 @@ class TelegramLiveHistory:
             "text": text,
             "reply_to_message_id": reply_id,
         }
+        if service_action:
+            exported["action"] = service_action
         if edited_at:
             exported["edited"] = edited_at.isoformat().replace("+00:00", "Z")
         for kind in _MEDIA:
@@ -99,6 +111,7 @@ class TelegramLiveHistory:
             reply_to_telegram_chat_id=None,
             media_metadata=attachments,
             edited_at=edited_at,
+            service_action=service_action,
             normalizer_version=1,
         )
         group = Group(group_id, chat_id, str(title))
