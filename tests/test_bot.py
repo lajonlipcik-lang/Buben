@@ -34,7 +34,7 @@ class FakeApi:
 
 def update(text, user=2, number=1, chat=CHAT, date=1000, kind="message", **extra):
     payload = {
-        "message_id": number, "date": date, "chat": {"id": chat}, "text": text,
+        "message_id": number, "date": date, "chat": {"id": chat, "type": "supergroup"}, "text": text,
         "from": {"id": user, "is_bot": False, "first_name": f"U{user}"}, **extra
     }
     if kind == "edited_message":
@@ -73,9 +73,17 @@ class BotTests(unittest.TestCase):
         self.say("бубен", date=1)
         self.say("бубен", number=2, kind="edited_message")
         self.bot.handle({"update_id": 3, "message": {
-            "message_id": 3, "date": 1000, "chat": {"id": CHAT}, "text": "бубен",
+            "message_id": 3, "date": 1000, "chat": {"id": CHAT, "type": "supergroup"}, "text": "бубен",
             "from": {"id": 9, "is_bot": True}}})
         self.assertEqual(self.api.sent, [])
+
+    def test_private_chats_are_ignored_even_if_chat_id_is_allowed(self):
+        incoming = update("/start", number=1)
+        incoming["message"]["chat"]["type"] = "private"
+        self.bot.allowed.add(CHAT)
+        self.bot.handle(incoming)
+        self.assertEqual(self.api.sent, [])
+        self.assertEqual(self.stored(), [])
 
     def test_foreign_chat_is_not_stored(self):
         self.say("секрет бубен", chat=5)
