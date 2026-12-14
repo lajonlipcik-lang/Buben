@@ -119,6 +119,9 @@ class TelegramLiveHistory:
         return normalized
 
     def forget_user(self, chat_id: int, user_id: int) -> int:
+        erase_all = getattr(self.repository, "forget_telegram_user", None)
+        if callable(erase_all):
+            return erase_all(user_id, evidence="user_requested_forget_me")
         group_id = make_group_id(chat_id)
         participant_id = make_participant_id(group_id, f"user{user_id}")
         return self.repository.forget_participant_messages(
