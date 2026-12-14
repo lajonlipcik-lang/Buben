@@ -39,7 +39,7 @@ def normalize(text: str) -> str:
 
 def mentions_name(text: str, names: list[str]) -> bool:
     forms = "|".join(re.escape(normalize(n)) for n in names)
-    return re.search(rf"(?<!\\w)(?:{forms})(?!\\w)", normalize(text)) is not None
+    return re.search(rf"(?<!\w)(?:{forms})(?!\w)", normalize(text)) is not None
 
 
 class Bot:
@@ -70,7 +70,7 @@ class Bot:
 
         if chat not in self.allowed:
             if command and command[0] in ("help", "start") and not edited:
-                self._send(message, f"Этот чат не разрешён. ID чата: {chat}\\n"
+                self._send(message, f"Этот чат не разрешён. ID чата: {chat}\n"
                                     "Добавьте его в ALLOWED_CHAT_IDS.")
             return
         if command:
@@ -84,7 +84,7 @@ class Bot:
             self._react(message, text)
 
     def _command(self, text: str) -> tuple[str, str] | None:
-        match = re.match(r"/(\\w+)(?:@(\\w+))?(?:\\s+(.*))?$", text, re.DOTALL)
+        match = re.match(r"/(\w+)(?:@(\w+))?(?:\s+(.*))?$", text, re.DOTALL)
         if not match:
             return None
         name, target, argument = match.groups()
@@ -137,8 +137,8 @@ class Bot:
 
         if name in ("help", "start"):
             names = self.state.names.get(chat, DEFAULT_NAMES)
-            listing = "\\n".join(f"/{c} — {d}" for c, d in COMMANDS)
-            self._send(message, f"Напишите «{names[0]}», и я отвечу.\\n\\n{listing}")
+            listing = "\n".join(f"/{c} — {d}" for c, d in COMMANDS)
+            self._send(message, f"Напишите «{names[0]}», и я отвечу.\n\n{listing}")
         elif name == "status":
             here = list(self.repository.iter_messages(group_id))
             since = (f" с {min(m.timestamp for m in here):%d.%m.%Y %H:%M} UTC"
@@ -149,24 +149,24 @@ class Bot:
             here = list(self.repository.iter_messages(group_id))
             counts = Counter(m.participant_id for m in here if m.participant_id is not None)
             authors = {p.id: p.display_name for p in self.repository.iter_participants(group_id)}
-            top = "\\n".join(
+            top = "\n".join(
                 f"{authors.get(user_id) or 'Без имени'}: {count}"
                 for user_id, count in counts.most_common(5)
             )
-            self._send(message, f"Всего сообщений: {len(here)}\\n{top}" if here
+            self._send(message, f"Всего сообщений: {len(here)}\n{top}" if here
                        else "Пока нет сохранённых сообщений.")
         elif name == "analyze":
             result = self.responses.analyzer.analyze_group(group_id)
             if not result.message_count:
                 self._send(message, "История пока пустая. Сначала импортируйте архив Telegram.")
                 return
-            themes = ("\\n".join(
+            themes = ("\n".join(
                 f"• {topic.label} — {len(topic.message_ids)} сообщений"
                 for topic in result.topics[:7]
             ) or "Повторяющихся тем пока недостаточно.")
-            self._send(message, f"Проанализировано сообщений: {result.message_count}.\\n"
-                       f"Период: {result.period_start:%d.%m.%Y} — {result.period_end:%d.%m.%Y}.\\n"
-                       f"Темы по совпадениям слов:\\n{themes}\\n"
+            self._send(message, f"Проанализировано сообщений: {result.message_count}.\n"
+                       f"Период: {result.period_start:%d.%m.%Y} — {result.period_end:%d.%m.%Y}.\n"
+                       f"Темы по совпадениям слов:\n{themes}\n"
                        "Важно: это статистическая группировка, не понимание смысла.")
         elif name == "search":
             if len(argument) < 2:
@@ -176,7 +176,7 @@ class Bot:
             found = [m for m in self.repository.iter_messages(group_id)
                      if needle in normalize(m.text)][-5:]
             people = {p.id: p.display_name for p in self.repository.iter_participants(group_id)}
-            self._send(message, "\\n\\n".join(
+            self._send(message, "\n\n".join(
                 f"{people.get(m.participant_id) or m.author_name or 'Без имени'}: {m.text[:200]}"
                 for m in found
             ) or "Ничего не нашёл в сохранённой истории.")
