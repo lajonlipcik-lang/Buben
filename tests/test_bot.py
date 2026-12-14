@@ -8,10 +8,11 @@ from urllib.error import HTTPError
 from group_intelligence.bot.__main__ import poll
 from group_intelligence.bot.api import ApiError, BotApi
 from group_intelligence.bot.core import DEFAULT_NAMES, Bot, mentions_name
-from group_intelligence.ids import make_group_id
 from group_intelligence.bot.state import State
+from group_intelligence.ids import make_group_id
 
 CHAT = -100123
+HELLO = "Привет! Я на связи. Что разберём?"
 
 
 class FakeApi:
@@ -28,9 +29,13 @@ class FakeApi:
 
 
 def update(text, user=2, number=1, chat=CHAT, date=1000, kind="message", **extra):
-    return {"update_id": number, kind: {
+    payload = {
         "message_id": number, "date": date, "chat": {"id": chat}, "text": text,
-        "from": {"id": user, "is_bot": False, "first_name": f"U{user}"}, **extra}}
+        "from": {"id": user, "is_bot": False, "first_name": f"U{user}"}, **extra
+    }
+    if kind == "edited_message":
+        payload["edit_date"] = date + 1
+    return {"update_id": number, kind: payload}
 
 
 class BotTests(unittest.TestCase):
@@ -46,6 +51,9 @@ class BotTests(unittest.TestCase):
         self.bot.handle(update(text, **kwargs))
         self.time += 60
 
+    def stored(self):
+        return list(self.bot.repository.iter_messages(make_group_id(CHAT)))
+
     def test_name_forms_and_boundaries(self):
         for text in ("Бубен, привет", "эй БУБНА!", "скажи бубну"):
             self.assertTrue(mentions_name(text, DEFAULT_NAMES), text)
@@ -55,7 +63,7 @@ class BotTests(unittest.TestCase):
     def test_replies_to_name_with_cooldown(self):
         self.bot.handle(update("Бубен, привет"))
         self.bot.handle(update("Бубен, привет", number=2))
-        self.assertEqual(self.api.sent, ["Привет! Я на связи. Что разберём?"])
+        self.assertEqual(self.api.sent, [HELLO])
 
     def test_no_reply_to_old_or_edited_or_bot_messages(self):
         self.say("бубен", date=1)
@@ -67,7 +75,7 @@ class BotTests(unittest.TestCase):
 
     def test_foreign_chat_is_not_stored(self):
         self.say("секрет бубен", chat=5)
-        self.assertEqual((self.api.sent, len(list(self.bot.repository.iter_messages(make_group_id(CHAT))))), ([], 0))
+        self.assertEqual((self.api.sent, self.stored()), ([], []))
         self.say("/help", chat=5)
         self.assertIn("5", self.api.sent[0])
 
@@ -81,19 +89,19 @@ class BotTests(unittest.TestCase):
         self.say("/pause")
         self.assertNotIn(CHAT, self.bot.state.paused)
         self.say("/pause", user=1)
-        self.say("бубен")
-        self.assertNotIn(PLACEHOLDER, self.api.sent)
+        self.say("Бубен, привет")
+        self.assertNotIn(HELLO, self.api.sent)
         self.assertIn(CHAT, State(self.path).paused)
         self.say("/resume", user=1)
-        self.say("бубен")
-        self.assertEqual(self.api.sent[-1], PLACEHOLDER)
+        self.say("Бубен, привет")
+        self.assertEqual(self.api.sent[-1], HELLO)
 
     def test_rename_is_persisted_and_validated(self):
         self.say("/name a|b", user=1)
         self.assertEqual(self.bot.state.names, {})
         self.say("/name Боб Боба", user=1)
         self.say("боба, ты тут?")
-        self.assertEqual(self.api.sent[-1], PLACEHOLDER)
+        self.assertIn("не смог точно распознать запрос", self.api.sent[-1])
         self.assertEqual(State(self.path).names[CHAT], ["Боб", "Боба"])
 
     def test_search_stats_status_follow_edits(self):
@@ -104,24 +112,32 @@ class BotTests(unittest.TestCase):
         self.say("/stats", number=3)
         self.assertIn("U2: 1", self.api.sent[-1])
         self.say("/status", number=4)
-        self.assertIn("памяти: 1", self.api.sent[-1])
+        self.assertIn("В истории: 1", self.api.sent[-1])
 
     def test_forget_me(self):
         self.say("мои данные", number=1)
         self.say("/forget_me", number=2)
         self.say("ещё", number=3)
-        self.assertEqual(len(self.bot.messages), 0)
+        self.assertEqual(self.stored(), [])
         self.assertIn(2, State(self.path).opted_out)
         self.say("/remember_me", number=4)
         self.say("снова", number=5)
-        self.assertEqual(len(self.bot.messages), 1)
+        self.assertEqual(len(self.stored()), 1)
+
+    def test_bot_answers_deterministic_history_questions(self):
+        self.say("мы обсуждали погоду сегодня", number=1)
+        self.say("завтра будет дождь и погода холодная", number=2)
+        self.say("Бубен, сколько сообщений?", number=3)
+        self.assertIn("В сохранённой истории 2 сообщений", self.api.sent[-1])
+        self.say("Бубен, найди погода", number=4)
+        self.assertIn("Нашёл 2 совпадений", self.api.sent[-1])
 
     def test_bad_update_does_not_stop_polling(self):
         self.api.updates = [{"update_id": 7, "message": {"bad": 1}},
-                            update("бубен", number=8)]
+                            update("Бубен, привет", number=8)]
         with self.assertLogs("group_intelligence.bot", "ERROR"):
             self.assertEqual(poll(self.api, self.bot, 0), 9)
-        self.assertEqual(self.api.sent, [PLACEHOLDER])
+        self.assertEqual(self.api.sent, [HELLO])
 
 
 class ApiTests(unittest.TestCase):
