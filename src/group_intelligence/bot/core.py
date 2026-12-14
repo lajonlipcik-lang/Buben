@@ -65,7 +65,9 @@ class Bot:
         message = update.get("edited_message" if edited else "message")
         if not message:
             return
-        chat_info = message.get("chat") or {}
+        chat_info = message.get("chat")
+        if not isinstance(chat_info, dict) or "id" not in chat_info:
+            raise ValueError("Telegram message is missing chat metadata")
         # Бубен работает только в группах и супергруппах, не в личных диалогах.
         if chat_info.get("type") not in ("group", "supergroup"):
             return
