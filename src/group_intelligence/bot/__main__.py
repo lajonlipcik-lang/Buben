@@ -16,7 +16,7 @@ log = logging.getLogger("group_intelligence.bot")
 def poll(api, bot, offset: int) -> int:
     updates = api.call("getUpdates", {
         "offset": offset, "timeout": 50,
-        "allowed_updates": ["message", "edited_message"]}, timeout=60)
+        "allowed_updates": ["message", "edited_message", "callback_query"]}, timeout=60)
     for update in updates:
         offset = update["update_id"] + 1
         try:
