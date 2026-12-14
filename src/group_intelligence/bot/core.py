@@ -82,10 +82,10 @@ class Bot:
             if not edited:
                 self._run(message, *command, anonymous_admin)
             return
-        if not text:
-            return
+        # Сохраняем и сообщения без текста: фото, видео, документы и другие
+        # вложения являются частью истории, даже если у них нет подписи.
         self._store(message, user)
-        if not edited:
+        if text and not edited:
             self._react(message, text)
 
     def _command(self, text: str) -> tuple[str, str] | None:
