@@ -26,3 +26,16 @@ def make_participant_id_from_name(group_id: UUID, display_name: str) -> UUID:
 def make_import_id(group_id: UUID, source_checksum: str) -> UUID:
     """Тот же файл той же группы даёт тот же import_id."""
     return uuid5(_NAMESPACE, f"import:{group_id}:{source_checksum}")
+
+def telegram_desktop_chat_id(chat_type: str, export_chat_id: int) -> int:
+    """Convert Telegram Desktop's MTProto peer ID to the Bot API dialog ID."""
+    if not isinstance(export_chat_id, int) or isinstance(export_chat_id, bool) or export_chat_id <= 0:
+        raise ValueError("в Telegram Desktop экспорте должен быть положительный числовой id чата")
+    if chat_type in {"private_group", "public_group"}:
+        return -export_chat_id
+    if chat_type in {"private_supergroup", "public_supergroup", "private_channel", "public_channel"}:
+        return -(1_000_000_000_000 + export_chat_id)
+    if chat_type in {"personal_chat", "bot_chat"}:
+        return export_chat_id
+    raise ValueError(f"неподдерживаемый тип чата Telegram Desktop: {chat_type!r}")
+

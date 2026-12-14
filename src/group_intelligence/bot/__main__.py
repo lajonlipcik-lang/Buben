@@ -8,6 +8,7 @@ from pathlib import Path
 from .api import ApiError, BotApi
 from .core import COMMANDS, Bot
 from .state import State
+from ..postgres import PostgresMessageRepository
 
 log = logging.getLogger("group_intelligence.bot")
 
@@ -31,13 +32,20 @@ def main() -> None:
     token = os.environ.get("BOT_TOKEN", "").strip()
     if not token:
         sys.exit("Задайте переменную BOT_TOKEN")
+    if not os.environ.get("DATABASE_URL", "").strip():
+        sys.exit("Задайте DATABASE_URL: Бубен хранит историю в PostgreSQL")
+    try:
+        PostgresMessageRepository.apply_migrations()
+        repository = PostgresMessageRepository()
+    except Exception as error:
+        sys.exit(f"Не удалось подготовить PostgreSQL ({type(error).__name__}). Проверьте DATABASE_URL и миграции.")
     api = BotApi(token)
-    state = State(Path(os.environ.get("STATE_PATH", "state/bot.json")))
+    state = State(Path(os.environ.get("STATE_PATH", "state/bot.json")), repository=repository)
     me = api.call("getMe")
     api.call("deleteWebhook")
     api.call("setMyCommands", {"commands": [
         {"command": c, "description": d} for c, d in COMMANDS]})
-    bot = Bot(api, state, me["username"])
+    bot = Bot(api, state, me["username"], repository=repository)
     log.info("запущен; принимает любые группы и супергруппы")
     offset, delay = 0, 1
     while True:

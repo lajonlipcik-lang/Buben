@@ -14,6 +14,7 @@ from uuid import UUID
 
 from ..interfaces import MessageRepository
 from ..models import Message
+from .lexicon import PhraseEntry, classify_phrase as classify_lexicon_phrase
 
 _TOKEN = re.compile(r"[^\W_]+", re.UNICODE)
 _STOPWORDS = frozenset("""
@@ -25,7 +26,7 @@ the a an and are as at be been but by for from had has have he her hers him his 
 @dataclass(frozen=True, slots=True)
 class AnalysisConfig:
     inactivity_gap: timedelta = timedelta(minutes=30)
-    topic_similarity: float = 0.25
+    topic_similarity: float = 0.35
     min_topic_messages: int = 2
     max_topics: int = 20
     min_phrase_frequency: int = 3
@@ -125,6 +126,15 @@ class ConversationAnalyzer:
         self.repository = repository
         self.config = config or AnalysisConfig()
 
+    @staticmethod
+    def classify_phrase(text: str) -> PhraseEntry | None:
+        """Classify an exact curated phrase without guessing by loose similarity.
+
+        Exposes the reviewed phrase lexicon through the analysis engine so
+        callers use the same normalization and intent labels.
+        """
+        return classify_lexicon_phrase(text)
+
     def analyze_group(self, group_id: UUID, *,
                       start: datetime | None = None,
                       end: datetime | None = None) -> GroupAnalysis:
@@ -190,17 +200,21 @@ class ConversationAnalyzer:
             for group in groups)
 
     def _topics(self, messages: list[Message]) -> tuple[TopicCluster, ...]:
-        # Complete-link assignment: a message must be similar to EVERY
-        # existing member, not merely to the union of a cluster's words.
-        # This prevents topic drift where A resembles B and B resembles C,
-        # but A and C are unrelated.
+        # Inverted index avoids scanning every existing cluster for a message
+        # with no shared terms. Distinct member-term sets avoid repeated work
+        # when thousands of messages use the same vocabulary.
         clusters: list[dict] = []
+        term_to_clusters: dict[str, set[int]] = defaultdict(set)
         for message in messages:
-            terms = set(_content_tokens(message.text))
+            terms = frozenset(_content_tokens(message.text))
             if not terms:
                 continue
+            candidates: set[int] = set()
+            for term in terms:
+                candidates.update(term_to_clusters.get(term, ()))
             best_index, best_score = None, -1.0
-            for index, cluster in enumerate(clusters):
+            for index in sorted(candidates):
+                cluster = clusters[index]
                 pair_scores = []
                 for known in cluster["member_terms"]:
                     union = terms | known
@@ -211,11 +225,16 @@ class ConversationAnalyzer:
             if best_index is not None:
                 cluster = clusters[best_index]
                 cluster["ids"].append(message.id)
-                cluster["member_terms"].append(terms)
+                cluster["member_terms"].add(terms)
                 cluster["counts"].update(terms)
+                for term in terms:
+                    term_to_clusters[term].add(best_index)
             else:
-                clusters.append({"ids": [message.id], "member_terms": [terms],
+                index = len(clusters)
+                clusters.append({"ids": [message.id], "member_terms": {terms},
                                  "terms": set(terms), "counts": Counter(terms)})
+                for term in terms:
+                    term_to_clusters[term].add(index)
         clusters = [c for c in clusters
                     if len(c["ids"]) >= self.config.min_topic_messages]
         clusters.sort(key=lambda c: (-len(c["ids"]), tuple(sorted(c["terms"]))))

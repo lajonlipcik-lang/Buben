@@ -244,6 +244,48 @@ class InMemoryMessageRepository:
                      version_number=current + 1)
         return True
 
+    @_locked
+    def forget_participant_messages(self, group_id, participant_id, *, evidence):
+        _require(evidence)
+        message_ids = [
+            message_id for message_id, versions in self._versions.items()
+            if versions and versions[0].message.group_id == group_id
+            and self._author_of(message_id) == participant_id
+        ]
+        for message_id in message_ids:
+            self._versions.pop(message_id, None)
+            self._current.pop(message_id, None)
+            self._authors.pop(message_id, None)
+            self._deleted.pop(message_id, None)
+        self._participants.pop(participant_id, None)
+        self._participant_seen.pop(participant_id, None)
+        self._merged.pop(participant_id, None)
+        self._events[group_id] = [
+            event for event in self._events.get(group_id, ())
+            if event.message_id not in message_ids
+            and event.participant_id != participant_id
+            and event.related_participant_id != participant_id
+        ]
+        self._corrections[group_id] = [
+            event for event in self._corrections.get(group_id, ())
+            if event.message_id not in message_ids
+            and event.participant_id != participant_id
+            and event.related_participant_id != participant_id
+        ]
+        return len(message_ids)
+
+    @_locked
+    def forget_telegram_user(self, user_id: int, *, evidence: str) -> int:
+        peer_id = f"user{int(user_id)}"
+        participants = [
+            (p.group_id, p.id) for p in self._participants.values()
+            if p.telegram_peer_id == peer_id
+        ]
+        return sum(
+            self.forget_participant_messages(group_id, participant_id, evidence=evidence)
+            for group_id, participant_id in participants
+        )
+
     # --- исправления ---
     @_locked
     def link_identity(self, participant_id: UUID, telegram_peer_id: str, *,

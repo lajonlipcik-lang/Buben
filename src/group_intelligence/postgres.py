@@ -1,0 +1,816 @@
+"""PostgreSQL storage for Buben.
+
+Requires psycopg 3. PostgreSQL is the durable source of truth; the in-memory
+repository remains the reference implementation for tests and small examples.
+"""
+from __future__ import annotations
+
+import json
+import os
+import threading
+from contextlib import contextmanager
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+from .ids import make_message_id
+from .interfaces import (ChainEnd, ChangeBatch, MessageContext, MessageCursor, MessagePage, ReplyChain, SaveOutcome)
+from .models import (
+    ChangeEvent, ChangeType, CorrectionType, Group, IdentityCorrection, IdentitySource,
+    ImportInfo, Message, MessageVersion, Participant, RawRecord, SourceFormat, VersionConflict,
+)
+from .serialization import message_from_dict, message_to_dict
+
+
+MIGRATIONS = Path(__file__).resolve().parent / "migrations"
+
+
+def _json(value: dict[str, Any]) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+class PostgresMessageRepository:
+    """PostgreSQL adapter.
+
+    Implements MessageWriter plus the core MessageReader operations used by
+    the analyzer. Every write is transactional. No database connection is
+    kept open between calls, which is safe for short-lived Railway workers.
+    """
+
+    def __init__(self, dsn: str | None = None):
+        self.dsn = dsn or os.environ.get("DATABASE_URL")
+        self._local = threading.local()
+        if not self.dsn:
+            raise ValueError("задайте DATABASE_URL для PostgreSQL")
+        try:
+            import psycopg  # noqa: F401
+        except ImportError as exc:
+            raise RuntimeError(
+                "Для PostgreSQL установите пакет: pip install 'psycopg[binary]>=3.2'"
+            ) from exc
+
+    def _connect(self):
+        import psycopg
+        return psycopg.connect(self.dsn)
+
+    @contextmanager
+    def _connection(self):
+        active = getattr(self._local, "connection", None)
+        if active is not None:
+            yield active
+        else:
+            with self._connect() as conn:
+                yield conn
+
+    @contextmanager
+    def transaction(self):
+        """One atomic unit for an entire archive import."""
+        if getattr(self._local, "connection", None) is not None:
+            raise RuntimeError("вложенные транзакции импорта не поддерживаются")
+        with self._connect() as conn:
+            self._local.connection = conn
+            try:
+                yield self
+            finally:
+                del self._local.connection
+
+    @staticmethod
+    def apply_migrations(dsn: str | None = None) -> None:
+        """Apply numbered SQL migrations exactly once, in lexical order."""
+        target = dsn or os.environ.get("DATABASE_URL")
+        if not target:
+            raise ValueError("задайте DATABASE_URL для PostgreSQL")
+        import psycopg
+        with psycopg.connect(target) as conn:
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS schema_migrations (
+                    version TEXT PRIMARY KEY,
+                    checksum CHAR(64) NOT NULL,
+                    applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+                )
+            """)
+            for path in sorted(MIGRATIONS.glob("[0-9][0-9][0-9]_*.sql")):
+                import hashlib
+                sql = path.read_text(encoding="utf-8")
+                checksum = hashlib.sha256(sql.encode("utf-8")).hexdigest()
+                row = conn.execute(
+                    "SELECT checksum FROM schema_migrations WHERE version = %s",
+                    (path.name,),
+                ).fetchone()
+                if row:
+                    if row[0].strip() != checksum:
+                        raise RuntimeError(
+                            f"Миграция {path.name} уже применена с другим checksum"
+                        )
+                    continue
+                # Execute the SQL file and record its checksum in the same transaction.
+                conn.execute(sql, prepare=False)
+                conn.execute(
+                    "INSERT INTO schema_migrations(version, checksum) VALUES (%s, %s)",
+                    (path.name, checksum),
+                )
+
+    def save_group(self, group: Group, *, observed_at: datetime) -> SaveOutcome:
+        if observed_at.utcoffset() is None:
+            raise ValueError("observed_at должен содержать часовой пояс")
+        with self._connection() as conn:
+            row = conn.execute(
+                "SELECT title, observed_at FROM groups WHERE id = %s FOR UPDATE",
+                (group.id,),
+            ).fetchone()
+            if row is None:
+                conn.execute(
+                    "INSERT INTO groups(id, telegram_chat_id, title, observed_at) "
+                    "VALUES (%s, %s, %s, %s)",
+                    (group.id, group.telegram_chat_id, group.title, observed_at),
+                )
+                return SaveOutcome.CREATED
+            old_title, old_seen = row
+            if (observed_at, group.title) <= (old_seen, old_title):
+                return SaveOutcome.UNCHANGED if group.title == old_title else SaveOutcome.HISTORY
+            conn.execute(
+                "UPDATE groups SET title = %s, observed_at = %s WHERE id = %s",
+                (group.title, observed_at, group.id),
+            )
+            return SaveOutcome.UNCHANGED if group.title == old_title else SaveOutcome.UPDATED
+
+    def register_import(self, info: ImportInfo) -> None:
+        with self._connection() as conn:
+            row = conn.execute(
+                "SELECT group_id, source_format, source_checksum, snapshot_at "
+                "FROM imports WHERE id = %s",
+                (info.id,),
+            ).fetchone()
+            expected = (info.group_id, info.source_format.value,
+                        info.source_checksum, info.snapshot_at)
+            if row is not None:
+                actual = (row[0], row[1], row[2].strip(), row[3])
+                if actual != expected:
+                    raise ValueError("этот импорт уже зарегистрирован с другими данными")
+                return
+            conn.execute(
+                "INSERT INTO imports(id, group_id, source_format, source_checksum, snapshot_at) "
+                "VALUES (%s, %s, %s, %s, %s)",
+                (info.id, info.group_id, info.source_format.value,
+                 info.source_checksum, info.snapshot_at),
+            )
+
+    def save_participant(self, participant: Participant, *, import_id: UUID) -> SaveOutcome:
+        with self._connection() as conn:
+            imported = conn.execute(
+                "SELECT group_id, snapshot_at FROM imports WHERE id = %s",
+                (import_id,),
+            ).fetchone()
+            if imported is None or imported[0] != participant.group_id:
+                raise ValueError("импорт не зарегистрирован для этой группы")
+            row = conn.execute(
+                "SELECT display_name, identity_source, telegram_peer_id, observed_at "
+                "FROM participants WHERE id = %s FOR UPDATE",
+                (participant.id,),
+            ).fetchone()
+            values = (participant.display_name, participant.identity_source.value,
+                      participant.telegram_peer_id)
+            if row is None:
+                conn.execute(
+                    "INSERT INTO participants(id, group_id, display_name, identity_source, telegram_peer_id, observed_at) "
+                    "VALUES (%s, %s, %s, %s, %s, %s)",
+                    (participant.id, participant.group_id, *values, imported[1]),
+                )
+                self._append_change(conn, participant.group_id, ChangeType.PARTICIPANT_CREATED,
+                                    participant_id=participant.id)
+                return SaveOutcome.CREATED
+            if imported[1] <= row[3]:
+                return SaveOutcome.UNCHANGED if row[:3] == values else SaveOutcome.HISTORY
+            if row[:3] == values:
+                conn.execute(
+                    "UPDATE participants SET observed_at = %s WHERE id = %s",
+                    (imported[1], participant.id),
+                )
+                return SaveOutcome.UNCHANGED
+            conn.execute(
+                "UPDATE participants SET display_name = %s, observed_at = %s WHERE id = %s",
+                (participant.display_name, imported[1], participant.id),
+            )
+            self._append_change(conn, participant.group_id, ChangeType.PARTICIPANT_UPDATED,
+                                participant_id=participant.id)
+            return SaveOutcome.UPDATED
+
+    def save_message(self, message: Message) -> SaveOutcome:
+        fingerprint_data = message_to_dict(message)
+        for key in ("import_id", "source_order", "raw_data", "normalizer_version",
+                    "reply_to_message_id", "author_name"):
+            fingerprint_data.pop(key, None)
+        if fingerprint_data.get("forwarded_from"):
+            fingerprint_data["forwarded_from"].pop("sender_name", None)
+        for attachment in fingerprint_data.get("media_metadata", []):
+            attachment.pop("file_path", None)
+        fingerprint = _json(fingerprint_data)
+
+        with self._connection() as conn:
+            imported = conn.execute(
+                "SELECT group_id, source_format, snapshot_at FROM imports WHERE id = %s",
+                (message.import_id,),
+            ).fetchone()
+            if imported is None or imported[0] != message.group_id:
+                raise ValueError("импорт не зарегистрирован для этой группы")
+            if imported[1] != message.raw_data.source_format.value:
+                raise ValueError("формат записи не совпадает с форматом импорта")
+            if message.participant_id is not None:
+                author = conn.execute(
+                    "SELECT 1 FROM participants WHERE id = %s AND group_id = %s",
+                    (message.participant_id, message.group_id),
+                ).fetchone()
+                if author is None:
+                    raise ValueError("участник не сохранён в этой группе")
+
+            conn.execute(
+                "INSERT INTO messages(id, group_id, telegram_message_id) VALUES (%s, %s, %s) "
+                "ON CONFLICT (id) DO NOTHING",
+                (message.id, message.group_id, message.telegram_message_id),
+            )
+            conn.execute(
+                "SELECT id FROM messages WHERE id = %s FOR UPDATE",
+                (message.id,),
+            )
+            conn.execute(
+                "INSERT INTO raw_records(group_id, import_id, source_order, payload, checksum) "
+                "VALUES (%s, %s, %s, %s, %s) ON CONFLICT (import_id, source_order) DO NOTHING",
+                (message.group_id, message.import_id, message.source_order,
+                 message.raw_data.payload, message.raw_data.checksum),
+            )
+            raw_id = conn.execute(
+                "SELECT id, checksum FROM raw_records WHERE import_id = %s AND source_order = %s",
+                (message.import_id, message.source_order),
+            ).fetchone()
+            if raw_id is None or raw_id[1].strip() != message.raw_data.checksum:
+                raise ValueError("source_order уже занят другой исходной записью")
+
+            existing = conn.execute(
+                "SELECT version_number, content_metadata, is_current, edited_at, "
+                "message_type, timestamp, import_id FROM message_versions "
+                "WHERE message_id = %s ORDER BY version_number",
+                (message.id,),
+            ).fetchall()
+            for version in existing:
+                metadata = version[1]
+                if isinstance(metadata, str):
+                    metadata = json.loads(metadata)
+                if metadata.get("_fingerprint") == fingerprint and metadata.get("_raw_checksum") == message.raw_data.checksum and metadata.get("_normalizer_version") == message.normalizer_version:
+                    return SaveOutcome.UNCHANGED
+
+            old_current = next((v for v in existing if v[2]), None)
+            version_number = max((v[0] for v in existing), default=0) + 1
+            raw_payload = message_to_dict(message)
+            metadata = {
+                "message": raw_payload,
+                "_fingerprint": fingerprint,
+                "_raw_checksum": message.raw_data.checksum,
+                "_normalizer_version": message.normalizer_version,
+            }
+            conn.execute(
+                "INSERT INTO message_versions("
+                "message_id, version_number, group_id, import_id, raw_record_id, participant_id, "
+                "timestamp, edited_at, message_type, text, reply_to_telegram_message_id, "
+                "reply_to_telegram_chat_id, content_metadata, normalizer_version, is_current) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s, FALSE)",
+                (message.id, version_number, message.group_id, message.import_id,
+                 raw_id[0], message.participant_id, message.timestamp, message.edited_at,
+                 message.message_type.value, message.text, message.reply_to_telegram_message_id,
+                 message.reply_to_telegram_chat_id, _json(metadata), message.normalizer_version),
+            )
+
+            # Same deterministic precedence as the in-memory reference:
+            # edited_at, source-format rank, snapshot_at, then raw checksum.
+            rank = {SourceFormat.TELEGRAM_HTML.value: 0, SourceFormat.TELEGRAM_JSON.value: 1}
+            candidates = []
+            for version in existing:
+                meta = version[1]
+                if isinstance(meta, str):
+                    meta = json.loads(meta)
+                import_row = conn.execute(
+                    "SELECT source_format, snapshot_at FROM imports WHERE id = %s",
+                    (version[6],),
+                ).fetchone()
+                edited = version[3] or datetime.min.replace(tzinfo=UTC)
+                candidates.append(((edited, rank[import_row[0]], import_row[1],
+                                    meta.get("_raw_checksum", "")), version[0]))
+            candidates.append(((message.edited_at or datetime.min.replace(tzinfo=UTC),
+                                rank[message.raw_data.source_format.value],
+                                imported[2], message.raw_data.checksum), version_number))
+            winner = max(candidates, key=lambda item: item[0])[1]
+            conn.execute(
+                "UPDATE message_versions SET is_current = (version_number = %s) WHERE message_id = %s",
+                (winner, message.id),
+            )
+
+            if old_current is None:
+                self._append_change(conn, message.group_id, ChangeType.MESSAGE_CREATED,
+                                    message_id=message.id, version_number=winner)
+                return SaveOutcome.CREATED
+            if winner != old_current[0]:
+                old_meta = old_current[1]
+                if isinstance(old_meta, str):
+                    old_meta = json.loads(old_meta)
+                old_fp = old_meta.get("_fingerprint")
+                if old_fp != fingerprint:
+                    self._append_change(conn, message.group_id, ChangeType.MESSAGE_UPDATED,
+                                        message_id=message.id, version_number=winner)
+                return SaveOutcome.UPDATED if old_fp != fingerprint else SaveOutcome.HISTORY
+            return SaveOutcome.CONFLICT if any(
+                candidate[0][:3] == candidates[-1][0][:3]
+                and candidate[1] != winner
+                and self._fingerprint_for(existing, candidate[1]) != fingerprint
+                for candidate in candidates[:-1]
+            ) else SaveOutcome.HISTORY
+
+    @staticmethod
+    def _fingerprint_for(existing, version_number):
+        for version in existing:
+            if version[0] == version_number:
+                meta = version[1]
+                if isinstance(meta, str):
+                    meta = json.loads(meta)
+                return meta.get("_fingerprint")
+        return None
+
+    def mark_deleted(self, message_id: UUID, *, known_at: datetime, evidence: str) -> bool:
+        if known_at.utcoffset() is None:
+            raise ValueError("нужно время с часовым поясом")
+        if not evidence.strip():
+            raise ValueError("нужно указать основание удаления")
+        with self._connection() as conn:
+            row = conn.execute(
+                "SELECT group_id FROM messages WHERE id = %s FOR UPDATE",
+                (message_id,),
+            ).fetchone()
+            if row is None:
+                raise KeyError(message_id)
+            updated = conn.execute(
+                "UPDATE messages SET is_deleted = TRUE, deleted_at = %s, "
+                "deleted_evidence = %s WHERE id = %s AND is_deleted = FALSE "
+                "RETURNING group_id",
+                (known_at, evidence, message_id),
+            ).fetchone()
+            if updated is None:
+                return False
+            current = conn.execute(
+                "SELECT version_number FROM message_versions "
+                "WHERE message_id = %s AND is_current",
+                (message_id,),
+            ).fetchone()
+            self._append_change(
+                conn, row[0], ChangeType.MESSAGE_DELETED,
+                message_id=message_id,
+                version_number=None if current is None else current[0],
+            )
+            return True
+
+    def forget_telegram_user(self, user_id: int, *, evidence: str) -> int:
+        peer_id = f"user{int(user_id)}"
+
+        def erase():
+            with self._connection() as conn:
+                participants = conn.execute(
+                    "SELECT group_id, id FROM participants WHERE telegram_peer_id = %s",
+                    (peer_id,),
+                ).fetchall()
+            return sum(
+                self.forget_participant_messages(group_id, participant_id, evidence=evidence)
+                for group_id, participant_id in participants
+            )
+
+        if getattr(self._local, "connection", None) is not None:
+            return erase()
+        with self.transaction():
+            return erase()
+
+    def forget_participant_messages(self, group_id: UUID, participant_id: UUID, *,
+                                    evidence: str) -> int:
+        """Permanently erase one participant's message content and raw source rows."""
+        if not evidence.strip():
+            raise ValueError("нужно указать основание удаления")
+        with self._connection() as conn:
+            participant = conn.execute(
+                "SELECT id FROM participants WHERE id = %s AND group_id = %s FOR UPDATE",
+                (participant_id, group_id),
+            ).fetchone()
+            if participant is None:
+                return 0
+            rows = conn.execute(
+                "SELECT DISTINCT m.id, v.raw_record_id FROM messages m "
+                "JOIN message_versions v ON v.message_id = m.id "
+                "WHERE m.group_id = %s AND v.participant_id = %s",
+                (group_id, participant_id),
+            ).fetchall()
+            message_ids = sorted({row[0] for row in rows})
+            raw_ids = sorted({row[1] for row in rows})
+            if message_ids:
+                conn.execute(
+                    "DELETE FROM message_changes WHERE group_id = %s AND "
+                    "(message_id = ANY(%s) OR participant_id = %s OR related_participant_id = %s)",
+                    (group_id, message_ids, participant_id, participant_id),
+                )
+                conn.execute(
+                    "DELETE FROM identity_corrections WHERE group_id = %s AND "
+                    "(message_id = ANY(%s) OR participant_id = %s OR related_participant_id = %s)",
+                    (group_id, message_ids, participant_id, participant_id),
+                )
+                conn.execute("DELETE FROM messages WHERE id = ANY(%s)", (message_ids,))
+                if raw_ids:
+                    conn.execute("DELETE FROM raw_records WHERE id = ANY(%s)", (raw_ids,))
+            conn.execute(
+                "DELETE FROM message_changes WHERE group_id = %s AND "
+                "(participant_id = %s OR related_participant_id = %s)",
+                (group_id, participant_id, participant_id),
+            )
+            conn.execute(
+                "DELETE FROM identity_corrections WHERE group_id = %s AND "
+                "(participant_id = %s OR related_participant_id = %s)",
+                (group_id, participant_id, participant_id),
+            )
+            conn.execute("UPDATE participants SET merged_into = NULL WHERE merged_into = %s",
+                         (participant_id,))
+            conn.execute("DELETE FROM participants WHERE id = %s", (participant_id,))
+            return len(message_ids)
+
+    @staticmethod
+    def _append_change(conn, group_id: UUID, kind: ChangeType, **fields) -> None:
+        # Lock the parent group so concurrent writers allocate gap-free positions.
+        conn.execute("SELECT id FROM groups WHERE id = %s FOR UPDATE", (group_id,))
+        position = conn.execute(
+            "SELECT COALESCE(MAX(position), 0) + 1 FROM message_changes WHERE group_id = %s",
+            (group_id,),
+        ).fetchone()[0]
+        conn.execute(
+            "INSERT INTO message_changes(group_id, position, change_type, message_id, "
+            "version_number, participant_id, related_participant_id) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            (group_id, position, kind.value, fields.get("message_id"),
+             fields.get("version_number"), fields.get("participant_id"),
+             fields.get("related_participant_id")),
+        )
+
+    def load_bot_state(self) -> dict[str, Any]:
+        with self._connection() as conn:
+            chats = conn.execute(
+                "SELECT chat_id, paused, names FROM bot_chat_settings"
+            ).fetchall()
+            opted_out = conn.execute("SELECT user_id FROM bot_user_privacy").fetchall()
+        return {
+            "paused": [row[0] for row in chats if row[1]],
+            "names": {
+                str(row[0]): (row[2] if isinstance(row[2], list) else json.loads(row[2]))
+                for row in chats if row[2]
+            },
+            "opted_out": [row[0] for row in opted_out],
+        }
+
+    def save_bot_state(self, state: dict[str, Any]) -> None:
+        with self._connection() as conn:
+            conn.execute("DELETE FROM bot_chat_settings")
+            conn.execute("DELETE FROM bot_user_privacy")
+            paused = set(state.get("paused", ()))
+            names = state.get("names", {})
+            chat_ids = paused | {int(chat_id) for chat_id in names}
+            for chat_id in sorted(chat_ids):
+                conn.execute(
+                    "INSERT INTO bot_chat_settings(chat_id, paused, names) "
+                    "VALUES (%s, %s, %s::jsonb)",
+                    (chat_id, chat_id in paused,
+                     json.dumps(names.get(str(chat_id), names.get(chat_id, [])), ensure_ascii=False)),
+                )
+            for user_id in sorted(set(state.get("opted_out", ()))):
+                conn.execute(
+                    "INSERT INTO bot_user_privacy(user_id) VALUES (%s)", (user_id,)
+                )
+
+    def get_group(self, group_id: UUID) -> Group | None:
+        with self._connection() as conn:
+            row = conn.execute(
+                "SELECT id, telegram_chat_id, title FROM groups WHERE id = %s",
+                (group_id,),
+            ).fetchone()
+        return None if row is None else Group(*row)
+
+    def iter_participants(self, group_id: UUID) -> Iterator[Participant]:
+        with self._connection() as conn:
+            rows = conn.execute(
+                "SELECT id, group_id, display_name, identity_source, telegram_peer_id "
+                "FROM participants WHERE group_id = %s AND merged_into IS NULL ORDER BY id",
+                (group_id,),
+            ).fetchall()
+        from .models import IdentitySource
+        return iter([Participant(r[0], r[1], r[2], IdentitySource(r[3]), r[4]) for r in rows])
+
+    def _canonical_participant(self, conn, participant_id: UUID | None):
+        seen = set()
+        current = participant_id
+        while current is not None and current not in seen:
+            seen.add(current)
+            row = conn.execute(
+                "SELECT merged_into FROM participants WHERE id = %s", (current,)
+            ).fetchone()
+            if row is None or row[0] is None:
+                return current
+            current = row[0]
+        return current
+
+    def get_participant(self, participant_id: UUID) -> Participant | None:
+        with self._connection() as conn:
+            canonical = self._canonical_participant(conn, participant_id)
+            if canonical is None:
+                return None
+            row = conn.execute(
+                "SELECT id, group_id, display_name, identity_source, telegram_peer_id "
+                "FROM participants WHERE id = %s", (canonical,)
+            ).fetchone()
+        return None if row is None else Participant(
+            row[0], row[1], row[2], IdentitySource(row[3]), row[4]
+        )
+
+    def find_participant_by_telegram_id(self, group_id: UUID,
+                                        telegram_peer_id: str) -> Participant | None:
+        from .ids import make_participant_id
+        return self.get_participant(make_participant_id(group_id, telegram_peer_id))
+
+    def get_corrections(self, group_id: UUID) -> tuple[IdentityCorrection, ...]:
+        with self._connection() as conn:
+            rows = conn.execute(
+                "SELECT number, correction_type, participant_id, related_participant_id, "
+                "message_id, reason, recorded_at FROM identity_corrections "
+                "WHERE group_id = %s ORDER BY number", (group_id,)
+            ).fetchall()
+        return tuple(IdentityCorrection(
+            number=r[0], type=CorrectionType(r[1]), group_id=group_id,
+            participant_id=r[2], related_participant_id=r[3],
+            message_id=r[4], reason=r[5], recorded_at=r[6],
+        ) for r in rows)
+
+    def get_conflicts(self, group_id: UUID, *, active_only: bool = True):
+        with self._connection() as conn:
+            rows = conn.execute(
+                "SELECT v.message_id, v.version_number, v.edited_at, i.source_format, "
+                "i.snapshot_at, v.content_metadata FROM message_versions v "
+                "JOIN imports i ON i.id = v.import_id "
+                "WHERE v.group_id = %s ORDER BY v.message_id, v.version_number",
+                (group_id,),
+            ).fetchall()
+        by_message = {}
+        rank = {SourceFormat.TELEGRAM_HTML: 0, SourceFormat.TELEGRAM_JSON: 1}
+        for message_id, version, edited, source, snapshot, metadata in rows:
+            metadata = metadata if isinstance(metadata, dict) else json.loads(metadata)
+            key = (edited, SourceFormat(source), snapshot)
+            by_message.setdefault(message_id, []).append((version, key, metadata.get("_fingerprint", "")))
+        conflicts = []
+        for message_id, versions in by_message.items():
+            if not versions:
+                continue
+            priorities = [(edited or datetime.min.replace(tzinfo=UTC),
+                           rank[source], snapshot) for _, (edited, source, snapshot), _ in versions]
+            best = max(priorities)
+            buckets = {}
+            for version, key, fingerprint in versions:
+                edited, source, snapshot = key
+                buckets.setdefault((edited, source, snapshot), []).append((version, fingerprint))
+            for (edited, source, snapshot), values in buckets.items():
+                if len({fingerprint for _, fingerprint in values}) < 2:
+                    continue
+                is_active = (edited or datetime.min.replace(tzinfo=UTC),
+                             rank[source], snapshot) == best
+                if active_only and not is_active:
+                    continue
+                conflicts.append(VersionConflict(
+                    message_id, source, snapshot, edited,
+                    tuple(sorted(version for version, _ in values)), is_active
+                ))
+        return tuple(sorted(conflicts, key=lambda item: (str(item.message_id), item.snapshot_at)))
+
+    def get_message(self, message_id: UUID) -> Message | None:
+        with self._connection() as conn:
+            row = conn.execute(
+                "SELECT v.content_metadata, v.participant_id, m.is_deleted "
+                "FROM message_versions v JOIN messages m ON m.id = v.message_id "
+                "WHERE v.message_id = %s AND v.is_current",
+                (message_id,),
+            ).fetchone()
+        if row is None or row[2]:
+            return None
+        metadata = row[0] if isinstance(row[0], dict) else json.loads(row[0])
+        message = message_from_dict(metadata["message"])
+        from dataclasses import replace
+        reply_id = (make_message_id(message.group_id, message.reply_to_telegram_message_id)
+                    if message.reply_to_telegram_message_id is not None
+                    and message.reply_to_telegram_chat_id is None else None)
+        return replace(message, participant_id=row[1], reply_to_message_id=reply_id)
+
+    def iter_messages(self, group_id: UUID, *, after: MessageCursor | None = None,
+                      author_id: UUID | None = None, start: datetime | None = None,
+                      end: datetime | None = None, batch_size: int = 1000) -> Iterator[Message]:
+        if batch_size < 1 or batch_size > 1000:
+            raise ValueError("batch_size должен быть от 1 до 1000")
+        if any(t is not None and t.utcoffset() is None for t in (start, end)):
+            raise ValueError("границы периода должны содержать часовой пояс")
+        if start is not None and end is not None and start > end:
+            raise ValueError("start позже end")
+        cursor = after
+        while True:
+            clauses = ["v.group_id = %s", "v.is_current", "m.is_deleted = FALSE"]
+            params: list[Any] = [group_id]
+            if author_id is not None:
+                clauses.append("v.participant_id = %s")
+                params.append(author_id)
+            if start is not None:
+                clauses.append("v.timestamp >= %s")
+                params.append(start)
+            if end is not None:
+                clauses.append("v.timestamp < %s")
+                params.append(end)
+            if cursor is not None:
+                clauses.append("(v.timestamp, m.telegram_message_id) > (%s, %s)")
+                params.extend([cursor.timestamp, cursor.telegram_message_id])
+            query = (
+                "SELECT v.content_metadata, v.participant_id, v.timestamp, m.telegram_message_id "
+                "FROM message_versions v JOIN messages m ON m.id = v.message_id WHERE "
+                + " AND ".join(clauses)
+                + " ORDER BY v.timestamp, m.telegram_message_id LIMIT %s"
+            )
+            with self._connection() as conn:
+                rows = conn.execute(query, (*params, batch_size)).fetchall()
+            if not rows:
+                return
+            for metadata, participant_id, timestamp, telegram_id in rows:
+                metadata = metadata if isinstance(metadata, dict) else json.loads(metadata)
+                from dataclasses import replace
+                message = message_from_dict(metadata["message"])
+                reply_id = (make_message_id(message.group_id, message.reply_to_telegram_message_id)
+                            if message.reply_to_telegram_message_id is not None
+                            and message.reply_to_telegram_chat_id is None else None)
+                yield replace(message, participant_id=participant_id,
+                              reply_to_message_id=reply_id)
+                cursor = MessageCursor(timestamp, telegram_id)
+            if len(rows) < batch_size:
+                return
+
+    def get_messages(self, group_id: UUID, *, author_id: UUID | None = None,
+                     start: datetime | None = None, end: datetime | None = None,
+                     after: MessageCursor | None = None, limit: int = 100) -> MessagePage:
+        if not 1 <= limit <= 1000:
+            raise ValueError("limit должен быть от 1 до 1000")
+        batch_size = min(limit + 1, 1000)
+        items = list(self.iter_messages(
+            group_id, author_id=author_id, start=start, end=end,
+            after=after, batch_size=batch_size
+        ))
+        if limit == 1000 and len(items) == 1000:
+            cursor = MessageCursor.of(items[-1])
+            extra = next(self.iter_messages(
+                group_id, author_id=author_id, start=start, end=end,
+                after=cursor, batch_size=1
+            ), None)
+            if extra is not None:
+                items.append(extra)
+        page = tuple(items[:limit])
+        return MessagePage(page, MessageCursor.of(page[-1]) if len(items) > limit else None)
+
+    def get_messages_by_author(self, group_id: UUID, participant_id: UUID, *,
+                               start: datetime | None = None, end: datetime | None = None,
+                               after: MessageCursor | None = None, limit: int = 100):
+        if participant_id is None:
+            raise ValueError("participant_id обязателен")
+        return self.get_messages(group_id, author_id=participant_id, start=start,
+                                 end=end, after=after, limit=limit)
+
+    def get_messages_by_period(self, group_id: UUID, start: datetime, end: datetime, *,
+                               author_id: UUID | None = None,
+                               after: MessageCursor | None = None, limit: int = 100):
+        if start is None or end is None:
+            raise ValueError("start и end обязательны")
+        return self.get_messages(group_id, author_id=author_id, start=start,
+                                 end=end, after=after, limit=limit)
+
+    def get_message_context(self, message_id: UUID, before: int = 10,
+                            after: int = 10) -> MessageContext | None:
+        if not 0 <= before <= 1000 or not 0 <= after <= 1000:
+            raise ValueError("before и after должны быть от 0 до 1000")
+        target = self.get_message(message_id)
+        if target is None:
+            return None
+        timeline = list(self.iter_messages(target.group_id, batch_size=1000))
+        try:
+            index = next(i for i, item in enumerate(timeline) if item.id == message_id)
+        except StopIteration:
+            return None
+        return MessageContext(tuple(timeline[max(0, index-before):index]), target,
+                              tuple(timeline[index+1:index+1+after]))
+
+    def get_reply_chain(self, message_id: UUID, *, max_depth: int = 100):
+        if max_depth < 1:
+            raise ValueError("max_depth должен быть не меньше 1")
+        message = self.get_message(message_id)
+        if message is None:
+            return None
+        chain, seen = [message], {message.id}
+        while True:
+            oldest = chain[-1]
+            if oldest.reply_to_telegram_message_id is None:
+                end = ChainEnd.ROOT
+                break
+            parent_id = oldest.reply_to_message_id
+            if parent_id in seen:
+                end = ChainEnd.CYCLE
+                break
+            parent = None if parent_id is None else self.get_message(parent_id)
+            if parent is None:
+                end = ChainEnd.TARGET_UNAVAILABLE
+                break
+            if len(chain) == max_depth:
+                end = ChainEnd.DEPTH_LIMIT
+                break
+            chain.append(parent)
+            seen.add(parent.id)
+        return ReplyChain(tuple(reversed(chain)), end)
+
+    def get_message_versions(self, message_id: UUID) -> tuple[MessageVersion, ...]:
+        with self._connection() as conn:
+            rows = conn.execute(
+                "SELECT content_metadata, recorded_at, is_current FROM message_versions "
+                "WHERE message_id = %s ORDER BY version_number", (message_id,)
+            ).fetchall()
+        return tuple(
+            MessageVersion(
+                index + 1,
+                message_from_dict((row[0] if isinstance(row[0], dict) else json.loads(row[0]))["message"]),
+                row[1], row[2],
+            ) for index, row in enumerate(rows)
+        )
+
+    def iter_explicit_replies(self, message_id: UUID) -> Iterator[Message]:
+        target = self.get_message(message_id)
+        if target is None:
+            return iter(())
+        return iter(self._replies(message_id, target.group_id))
+
+    def _replies(self, message_id: UUID, group_id: UUID):
+        with self._connection() as conn:
+            rows = conn.execute(
+                "SELECT v.content_metadata, v.participant_id FROM message_versions v "
+                "JOIN messages m ON m.id = v.message_id WHERE v.group_id = %s AND v.is_current "
+                "AND m.is_deleted = FALSE AND v.reply_to_telegram_message_id = "
+                "(SELECT telegram_message_id FROM messages WHERE id = %s) "
+                "AND v.reply_to_telegram_chat_id IS NULL ORDER BY v.timestamp, m.telegram_message_id",
+                (group_id, message_id),
+            ).fetchall()
+        from dataclasses import replace
+        for metadata, participant_id in rows:
+            metadata = metadata if isinstance(metadata, dict) else json.loads(metadata)
+            message = message_from_dict(metadata["message"])
+            reply_id = (make_message_id(message.group_id, message.reply_to_telegram_message_id)
+                        if message.reply_to_telegram_message_id is not None
+                        and message.reply_to_telegram_chat_id is None else None)
+            yield replace(message, participant_id=participant_id,
+                          reply_to_message_id=reply_id)
+
+    def get_changes(self, group_id: UUID, *, after_position: int = 0, limit: int = 100):
+        from .interfaces import ChangeBatch
+        if not 1 <= limit <= 1000 or after_position < 0:
+            raise ValueError("некорректный диапазон")
+        with self._connection() as conn:
+            rows = conn.execute(
+                "SELECT position, change_type, recorded_at, message_id, version_number, "
+                "participant_id, related_participant_id FROM message_changes "
+                "WHERE group_id = %s AND position > %s ORDER BY position LIMIT %s",
+                (group_id, after_position, limit + 1),
+            ).fetchall()
+        events = tuple(ChangeEvent(
+            position=r[0], type=ChangeType(r[1]), group_id=group_id,
+            recorded_at=r[2], message_id=r[3], version_number=r[4],
+            participant_id=r[5], related_participant_id=r[6],
+        ) for r in rows[:limit])
+        position = events[-1].position if events else after_position
+        return ChangeBatch(events, position, len(rows) > limit)
+
+    def get_latest_position(self, group_id: UUID) -> int:
+        with self._connection() as conn:
+            return conn.execute(
+                "SELECT COALESCE(MAX(position), 0) FROM message_changes WHERE group_id = %s",
+                (group_id,),
+            ).fetchone()[0]
+
+
+def main() -> None:
+    """CLI: python -m group_intelligence.postgres --migrate."""
+    import argparse
+    parser = argparse.ArgumentParser(description="Buben PostgreSQL maintenance")
+    parser.add_argument("--migrate", action="store_true", help="применить SQL миграции")
+    args = parser.parse_args()
+    if args.migrate:
+        PostgresMessageRepository.apply_migrations()
+        print("Миграции Buben применены.")
+    else:
+        parser.error("укажите --migrate")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,6 +1,6 @@
-# Group Intelligence — импорт и нормализация
+# Buben — импорт и анализ истории Telegram-групп
 
-Статус: **этап 1 из 5**, контракт 1.3-draft на проверке. Парсеров и БД ещё нет.
+Статус: Telegram runtime подключён к PostgreSQL; последняя полная проверка CI прошла. Перед эксплуатацией остаётся проверить бота в реальной группе и на Railway.
 
 ```
 src/group_intelligence/
@@ -8,7 +8,11 @@ src/group_intelligence/
   models/            Message, Participant, Group, RawRecord и вложенные типы
   interfaces/        MessageRepository (для движка), запись и контракты импорта
   memory.py          эталонный репозиторий в памяти
+  postgres.py        PostgreSQL writer + аналитические операции чтения
+  telegram_json.py   потоковый импорт Telegram Desktop JSON
+  bot/               Telegram long-polling, ответы, команды и live-ingestion
   serialization.py   Message <-> JSON
+migrations/           SQL-схема (копия включена в пакет)
 docs/                контракт и примеры объектов
 tests/
 ```
@@ -31,4 +35,21 @@ tests/
 Первый детерминированный аналитический модуль: хронология, окна активности,
 лексические группы, повторяющиеся выражения, статистика участников, явные ответы
 и полученные реакции. Использование и ограничения описаны в [docs/analysis.md](docs/analysis.md).
-Модуль не использует нейросети и пока не подключён к Telegram-ответам.
+Модуль подключён к команде `/analyze` и детерминированным ответам бота.
+
+
+## PostgreSQL
+
+Установка и применение миграций описаны в
+[docs/telegram-json-import.md](docs/telegram-json-import.md).
+Кратко:
+
+    pip install -e ".[postgres]"
+    export DATABASE_URL="postgresql://USER:PASSWORD@HOST:5432/DB"
+    python -m group_intelligence.postgres --migrate
+
+Запуск бота: `python -m group_intelligence.bot`. Настройка Railway, подключение
+группы, импорт архива и команды описаны в [docs/bot-deployment.md](docs/bot-deployment.md).
+Перед запуском нужны только `BOT_TOKEN` и `DATABASE_URL`. Бубен принимает
+любые группы; список разрешённых chat ID не требуется. В личке `/start`
+показывает кнопку добавления бота в группу.
