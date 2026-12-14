@@ -5,7 +5,8 @@ import re
 from collections import Counter
 
 from ..analysis import ConversationAnalyzer
-from ..analysis.lexicon import classify_phrase\nfrom ..training import choose_reply
+from ..analysis.lexicon import classify_phrase
+from ..training import choose_reply
 from ..ids import make_group_id
 
 
