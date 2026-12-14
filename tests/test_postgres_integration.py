@@ -1,0 +1,76 @@
+import importlib.util
+import json
+import os
+import secrets
+import tempfile
+import unittest
+from pathlib import Path
+from uuid import UUID
+
+from group_intelligence.ids import make_group_id, make_message_id
+from group_intelligence.postgres import PostgresMessageRepository
+from group_intelligence.telegram_json import TelegramJsonImporter
+
+
+_ENABLED = bool(os.environ.get("DATABASE_URL") and importlib.util.find_spec("psycopg"))
+
+
+@unittest.skipUnless(_ENABLED, "requires DATABASE_URL and psycopg[binary]")
+class PostgresRepositoryIntegrationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        PostgresMessageRepository.apply_migrations()
+
+    def setUp(self):
+        self.chat_id = -900000000000000 - secrets.randbelow(900000000000000)
+        self.group_id = make_group_id(self.chat_id)
+        self.repo = PostgresMessageRepository()
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name) / "result.json"
+
+    def tearDown(self):
+        import psycopg
+        with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
+            conn.execute("DELETE FROM groups WHERE id = %s", (self.group_id,))
+
+    def _write_export(self, *, bad_date=False):
+        self.path.write_text(json.dumps({
+            "name": "Postgres integration",
+            "type": "private_group",
+            "id": self.chat_id,
+            "messages": [{
+                "id": 1, "type": "message",
+                "date": "not-a-date" if bad_date else "2026-01-01T10:00:00Z",
+                "from": "Test User", "from_id": "user987",
+                "text": "persistent hello",
+            }],
+        }), encoding="utf-8")
+
+    def test_import_survives_repository_recreation(self):
+        self._write_export()
+        result = TelegramJsonImporter().import_file(self.path, self.repo)
+        new_instance = PostgresMessageRepository()
+        message = new_instance.get_message(make_message_id(self.group_id, 1))
+        self.assertIsNotNone(message)
+        self.assertEqual(message.text, "persistent hello")
+        self.assertEqual(result["messages_imported"], 1)
+        self.assertEqual(len(list(new_instance.iter_messages(self.group_id))), 1)
+
+    def test_import_is_idempotent(self):
+        self._write_export()
+        importer = TelegramJsonImporter()
+        first = importer.import_file(self.path, self.repo)
+        second = importer.import_file(self.path, PostgresMessageRepository())
+        self.assertEqual(first["import_id"], second["import_id"])
+        self.assertEqual(len(list(self.repo.iter_messages(self.group_id))), 1)
+
+    def test_failed_import_rolls_back_group_and_import(self):
+        self._write_export(bad_date=True)
+        with self.assertRaises(ValueError):
+            TelegramJsonImporter().import_file(self.path, self.repo)
+        self.assertIsNone(self.repo.get_group(self.group_id))
+
+
+if __name__ == "__main__":
+    unittest.main()
