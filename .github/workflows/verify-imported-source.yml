@@ -32,7 +32,7 @@ jobs:
       - name: Run 10k-message stress scenarios
         env:
           PYTHONPATH: src
-        run: python scripts/stress_analysis.py
+        run: python -m scripts.stress_analysis
       - name: Run example generator
         env:
           PYTHONPATH: src
