@@ -29,28 +29,28 @@ class ResponseEngine:
         entry = classify_phrase(query)
         if entry is not None:
             replies = {
-                "greeting.hello": "Привет! Я на связи. Что разберём?",
-                "greeting.check_in": "Всё спокойно. Я читаю историю чата и отвечаю только по тому, что могу подтвердить. А у вас как?",
-                "question.what_are_you_doing": "Сейчас разбираю сообщения группы: ищу темы, повторения и явные ответы. Без нейросетей и догадок.",
-                "greeting.return": "С возвращением! Я продолжаю собирать историю чата.",
-                "complaint.what_is_this": "Похоже, что-то пошло не так. Напиши, что именно проверить — посмотрю по сообщениям.",
-                "farewell.goodbye": "Пока! Буду здесь, когда понадоблюсь.",
+                "greeting.hello": "О, привет 🙂 Что у вас нового?",
+                "greeting.check_in": "Да нормально всё 😄 А у вас как дела?",
+                "question.what_are_you_doing": "Да тут с вами общаюсь, наблюдаю за движухой 😄 А ты чем занят?",
+                "greeting.return": "О, вернулся! А мы тут уже заждались 😄",
+                "complaint.what_is_this": "А что случилось? Расскажи, попробуем разобраться.",
+                "farewell.goodbye": "Давай, до связи 👋",
                 "gratitude.thanks": "Пожалуйста 🙂",
-                "agreement.yes": "Принял.",
-                "disagreement.no": "Понял, не буду считать это согласием.",
-                "confusion.clarification": "Уточни, что именно разобрать: участника, тему или конкретное сообщение?",
-                "apology.sorry": "Всё нормально, продолжаем.",
+                "agreement.yes": "Ага, договорились.",
+                "disagreement.no": "Ладно, понял тебя.",
+                "confusion.clarification": "Поясни чуть-чуть, а то я не совсем уловил.",
+                "apology.sorry": "Да забей, всё нормально 🙂",
             }
             return replies.get(entry.intent, "Понял.")
 
         if re.search(r"\b(сколько|количество)\b.*\b(сообщени|сообщений|сообщения)\b", query):
             count = sum(1 for _ in self.repository.iter_messages(group_id))
-            return f"В сохранённой истории {count} сообщений."
+            return f"В чате уже {count} сообщений."
 
         if re.search(r"\b(кто|какой участник)\b.*\b(самый активн|больше всего пишет|чаще пишет)\b", query):
             result = self.analyzer.analyze_group(group_id)
             if not result.participants:
-                return "В сохранённой истории пока нет сообщений с определёнными авторами."
+                return "Пока не могу понять, кто тут самый активный."
             people = {p.id: p.display_name for p in self.repository.iter_participants(group_id)}
             top = result.participants[0]
             return f"Больше всего сообщений у {people.get(top.participant_id) or 'участника без имени'} — {top.message_count}."
@@ -58,10 +58,10 @@ class ResponseEngine:
         if re.search(r"\b(что обсуждали|о чем говорили|про что говорили|какие темы)\b", query):
             result = self.analyzer.analyze_group(group_id)
             if not result.topics:
-                return "Пока не могу выделить повторяющиеся темы: в истории мало совпадающих слов."
-            return "По повторяющимся словам вижу такие темы: " + "; ".join(
+                return "Пока мало повторений, чтобы выделить темы."
+            return "Чаще всего тут всплывали такие темы: " + "; ".join(
                 f"{topic.label} ({len(topic.message_ids)} сообщений)" for topic in result.topics[:5]
-            ) + ". Это группировка по словам, не понимание смысла."
+            ) + "."
 
         match = re.search(r"\b(?:найди|поищи|что писали про|кто писал про)\s+(.+)$", query)
         if match:
@@ -71,7 +71,7 @@ class ResponseEngine:
             found = [m for m in self.repository.iter_messages(group_id)
                      if needle.casefold().replace("ё", "е") in m.text.casefold().replace("ё", "е")]
             if not found:
-                return f"В сохранённой истории не нашёл «{needle}»."
+                return f"Не припоминаю, чтобы тут писали про «{needle}»."
             people = {p.id: p.display_name for p in self.repository.iter_participants(group_id)}
             lines = []
             for message in found[-5:]:
@@ -82,10 +82,10 @@ class ResponseEngine:
         if re.search(r"\b(последние сообщения|что писали последним|о чем последнее)\b", query):
             found = list(self.repository.iter_messages(group_id))[-5:]
             if not found:
-                return "История пока пустая."
+                return "Пока тут тихо, сообщений ещё нет."
             return "Последние сообщения:\n" + "\n".join(
                 f"{m.author_name or 'Без имени'}: {m.text[:180]}" for m in found
             )
 
-        return ("Я пока не смог точно распознать запрос. Не хочу выдумывать ответ. "
-                "Могу проверить активность, повторяющиеся темы или найти сообщения по слову.")
+        return ("Не совсем понял, о чём ты 😅 Скажи по-другому, я попробую уловить. "
+                "")
