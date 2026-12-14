@@ -137,14 +137,13 @@ class Bot:
         return bool(author.get("is_bot") and username == self.username)
 
     def _is_natural_prompt(self, text: str) -> bool:
-        # Бубен может вступить в разговор без упоминания имени,
-        # но только на распознаваемую реплику/вопрос, а не на каждое сообщение.
+        # Вступает в разговор без имени на понятные реплики и вопросы.
         if classify_phrase(text) is not None:
             return True
         value = normalize(text).strip()
         return bool(re.search(
-            r"(?:\?|\b(?:кто|что|где|когда|почему|зачем|как|сколько|какой|какая|
-            r"какие|чего|че|чё|чем|куда|откуда)\\b)", value
+            r"(?:\\?|\\b(?:кто|что|где|когда|почему|зачем|как|сколько|какой|какая|какие|чего|че|чем|куда|откуда)\\b)",
+            value,
         ))
 
     def _react(self, message, text) -> None:
