@@ -3,8 +3,9 @@ from dataclasses import replace
 from datetime import timedelta
 
 from group_intelligence.analysis import AnalysisConfig, ConversationAnalyzer
+from group_intelligence.memory import InMemoryMessageRepository
 from group_intelligence.ids import make_message_id
-from scripts.make_examples import ANNA, BORIS, GROUP, at, build
+from scripts.make_examples import ANNA, BORIS, GROUP, at, build, seed
 
 
 class ConversationAnalyzerTests(unittest.TestCase):
@@ -41,7 +42,17 @@ class ConversationAnalyzerTests(unittest.TestCase):
         self.assertEqual(anna.message_count, 6)
         self.assertEqual(anna.replies_received, 1)
         self.assertEqual(anna.reactions_received, 2)
+        self.assertEqual(anna.top_received_reactions, (("👍", 2),))
         self.assertTrue(anna.stable_phrases)
+
+    def test_analyze_group_reads_from_repository_interface(self):
+        repository = InMemoryMessageRepository()
+        seed(repository)
+        for message in self.messages:
+            repository.save_message(message)
+        result = ConversationAnalyzer(repository).analyze_group(GROUP)
+        self.assertEqual(result.message_count, len(self.messages))
+        self.assertEqual(len(result.conversation_windows), 2)
 
     def test_reactions_are_counted_on_authors_messages(self):
         messages = [self.first] * 5
