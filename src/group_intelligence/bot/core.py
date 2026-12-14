@@ -247,7 +247,7 @@ class Bot:
             learned = self.repository.get_learned_replies(group_id) if hasattr(
                 self.repository, "get_learned_replies"
             ) else []
-            learned_text = "\\n".join(
+            learned_text = "\n".join(
                 f"• «{item['prompt'][:90]}» → «{item['reply'][:120]}»"
                 for item in learned[:8]
             ) or "Пока не добавлено примеров из TXT."
@@ -259,7 +259,7 @@ class Bot:
                 f"Период: {first:%d.%m.%Y} — {last:%d.%m.%Y}.\n\n"
                 f"Самые активные участники:\n{top_people}\n\n"
                 f"Часто повторяющиеся темы и слова:\n{topics}\n\n"
-                f"Примеры ответов из TXT в моей базе: {len(learned)}.\\n{learned_text}\\n\\n"
+                f"Примеры ответов из TXT в моей базе: {len(learned)}.\n{learned_text}\n\n"
                 "Я сохраняю доступные сообщения этой группы и использую их для поиска, "
                 "подсчёта активности и выделения повторяющихся тем. Это реальные данные из базы. "
                 "Я не буду утверждать, что знаю то, чего в переписке нет."
