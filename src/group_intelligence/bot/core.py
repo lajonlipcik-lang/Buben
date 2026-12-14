@@ -7,7 +7,7 @@ from pathlib import Path
 from collections import Counter
 from datetime import UTC, datetime
 
-from ..ids import make_group_id
+from ..ids import make_group_id, telegram_desktop_chat_id
 from ..memory import InMemoryMessageRepository
 from .api import ApiError
 from .history import TelegramLiveHistory
@@ -236,7 +236,9 @@ class Bot:
                 if kind != "metadata":
                     raise ValueError("не распознаны метаданные Telegram-экспорта")
                 archive = metadata.get("chat") if isinstance(metadata.get("chat"), dict) else metadata
-                archive_chat_id = archive.get("id")
+                archive_chat_id = telegram_desktop_chat_id(
+                    archive.get("type") or metadata.get("type"), archive.get("id")
+                )
                 if archive_chat_id != chat_id:
                     self._send(message, "Этот архив относится к другому чату. Импорт отменён.")
                     return
