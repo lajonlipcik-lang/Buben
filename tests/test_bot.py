@@ -144,6 +144,18 @@ class BotTests(unittest.TestCase):
         self.say("Бубен, найди погода", number=4)
         self.assertIn("Нашёл 2 совпадений", self.api.sent[-1])
 
+    def test_media_only_messages_are_stored_without_triggering_a_reply(self):
+        incoming = update("", number=1)
+        incoming["message"].pop("text")
+        incoming["message"]["photo"] = [{"file_id": "photo-1", "file_unique_id": "unique-1"}]
+        self.bot.handle(incoming)
+
+        messages = self.stored()
+        self.assertEqual(len(messages), 1)
+        self.assertEqual(messages[0].message_type.value, "media")
+        self.assertEqual(messages[0].text, "")
+        self.assertEqual(self.api.sent, [])
+
     def test_admin_can_import_matching_telegram_desktop_json(self):
         self.api.file_content = json.dumps({
             "name": "test group", "type": "private_group", "id": CHAT,
