@@ -346,3 +346,20 @@ class TelegramJsonImporter:
                 "source_checksum": source_checksum,
                 "snapshot_at": snapshot_at.isoformat(),
             }
+
+
+def main() -> None:
+    """Import one Telegram Desktop JSON archive into DATABASE_URL."""
+    import argparse
+    from .postgres import PostgresMessageRepository
+
+    parser = argparse.ArgumentParser(description="Buben Telegram Desktop JSON importer")
+    parser.add_argument("archive", type=Path, help="path to result.json")
+    args = parser.parse_args()
+    repository = PostgresMessageRepository()
+    result = TelegramJsonImporter().import_file(args.archive, repository)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()
