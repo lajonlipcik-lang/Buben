@@ -765,7 +765,12 @@ class PostgresMessageRepository:
         from dataclasses import replace
         for metadata, participant_id in rows:
             metadata = metadata if isinstance(metadata, dict) else json.loads(metadata)
-            yield replace(message_from_dict(metadata["message"]), participant_id=participant_id)
+            message = message_from_dict(metadata["message"])
+            reply_id = (make_message_id(message.group_id, message.reply_to_telegram_message_id)
+                        if message.reply_to_telegram_message_id is not None
+                        and message.reply_to_telegram_chat_id is None else None)
+            yield replace(message, participant_id=participant_id,
+                          reply_to_message_id=reply_id)
 
     def get_changes(self, group_id: UUID, *, after_position: int = 0, limit: int = 100):
         from .interfaces import ChangeBatch
