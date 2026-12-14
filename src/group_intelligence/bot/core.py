@@ -103,6 +103,7 @@ class Bot:
             pending_key = (chat, user_id)
             expires = self.pending_txt.get(pending_key, 0)
             if expires > self.clock():
+                self._store(message, user)
                 self._receive_training_txt(message, pending_key)
                 return
         # Сохраняем и сообщения без текста: фото, видео, документы и другие
@@ -340,6 +341,8 @@ class Bot:
             return
         try:
             raw = self.api.download_file(file_id, max_bytes=5 * 1024 * 1024)
+            if b"\\x00" in raw:
+                raise ValueError("Похоже, это не текстовый TXT-файл.")
             try:
                 content = raw.decode("utf-8-sig")
             except UnicodeDecodeError:
