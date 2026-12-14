@@ -7,7 +7,8 @@ from urllib.error import HTTPError
 
 from group_intelligence.bot.__main__ import poll
 from group_intelligence.bot.api import ApiError, BotApi
-from group_intelligence.bot.core import DEFAULT_NAMES, PLACEHOLDER, Bot, mentions_name
+from group_intelligence.bot.core import DEFAULT_NAMES, Bot, mentions_name
+from group_intelligence.ids import make_group_id
 from group_intelligence.bot.state import State
 
 CHAT = -100123
@@ -52,9 +53,9 @@ class BotTests(unittest.TestCase):
             self.assertFalse(mentions_name(text, DEFAULT_NAMES), text)
 
     def test_replies_to_name_with_cooldown(self):
-        self.bot.handle(update("бубен"))
-        self.bot.handle(update("бубен", number=2))
-        self.assertEqual(self.api.sent, [PLACEHOLDER])
+        self.bot.handle(update("Бубен, привет"))
+        self.bot.handle(update("Бубен, привет", number=2))
+        self.assertEqual(self.api.sent, ["Привет! Я на связи. Что разберём?"])
 
     def test_no_reply_to_old_or_edited_or_bot_messages(self):
         self.say("бубен", date=1)
@@ -66,7 +67,7 @@ class BotTests(unittest.TestCase):
 
     def test_foreign_chat_is_not_stored(self):
         self.say("секрет бубен", chat=5)
-        self.assertEqual((self.api.sent, len(self.bot.messages)), ([], 0))
+        self.assertEqual((self.api.sent, len(list(self.bot.repository.iter_messages(make_group_id(CHAT))))), ([], 0))
         self.say("/help", chat=5)
         self.assertIn("5", self.api.sent[0])
 
