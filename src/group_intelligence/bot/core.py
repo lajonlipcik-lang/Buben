@@ -211,22 +211,22 @@ class Bot:
                 return
             result = self.responses.analyzer.analyze_group(group_id)
             authors = {p.id: p.display_name for p in participants}
-            top_people = "\\n".join(
+            top_people = "\n".join(
                 f"• {authors.get(item.participant_id) or 'Без имени'} — {item.message_count}"
                 for item in result.participants[:5]
             ) or "Пока не удалось выделить авторов."
-            topics = "\\n".join(
+            topics = "\n".join(
                 f"• {topic.label} — {len(topic.message_ids)} сообщений"
                 for topic in result.topics[:10]
             ) or "Пока мало повторений, чтобы выделить темы."
             first = min(m.timestamp for m in messages)
             last = max(m.timestamp for m in messages)
             report = (
-                f"Вот что я узнал из переписки этой группы.\\n\\n"
-                f"Сейчас в моей базе: {len(messages)} сообщений и {len(participants)} участников.\\n"
-                f"Период: {first:%d.%m.%Y} — {last:%d.%m.%Y}.\\n\\n"
-                f"Самые активные участники:\\n{top_people}\\n\\n"
-                f"Часто повторяющиеся темы и слова:\\n{topics}\\n\\n"
+                f"Вот что я узнал из переписки этой группы.\n\n"
+                f"Сейчас в моей базе: {len(messages)} сообщений и {len(participants)} участников.\n"
+                f"Период: {first:%d.%m.%Y} — {last:%d.%m.%Y}.\n\n"
+                f"Самые активные участники:\n{top_people}\n\n"
+                f"Часто повторяющиеся темы и слова:\n{topics}\n\n"
                 "Я сохраняю доступные сообщения этой группы и использую их для поиска, "
                 "подсчёта активности и выделения повторяющихся тем. Это реальные данные из базы. "
                 "Я не буду утверждать, что знаю то, чего в переписке нет."
@@ -243,7 +243,7 @@ class Bot:
             ) or "Повторяющихся тем пока недостаточно.")
             self._send(message, f"Проанализировано сообщений: {result.message_count}.\n"
                        f"Период: {result.period_start:%d.%m.%Y} — {result.period_end:%d.%m.%Y}.\n"
-                       f"Темы по совпадениям слов:\n{themes}\n"
+                       f"Темы, которые чаще всего встречались:\n{themes}\n"
                        "Вот какие темы чаще всего повторялись в переписке.")
         elif name == "search":
             if len(argument) < 2:
