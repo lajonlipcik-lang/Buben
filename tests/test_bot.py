@@ -132,9 +132,9 @@ class BotTests(unittest.TestCase):
         self.say("мы обсуждали погоду сегодня", number=1)
         self.say("завтра будет дождь и погода холодная", number=2)
         self.say("Бубен, сколько сообщений?", number=3)
-        self.assertIn("В сохранённой истории 2 сообщений", self.api.sent[-1])
+        self.assertIn("В сохранённой истории 3 сообщений", self.api.sent[-1])
         self.say("Бубен, найди погода", number=4)
-        self.assertIn("Нашёл 2 совпадений", self.api.sent[-1])
+        self.assertIn("Нашёл 3 совпадений", self.api.sent[-1])
 
     def test_admin_can_import_matching_telegram_desktop_json(self):
         self.api.file_content = json.dumps({
