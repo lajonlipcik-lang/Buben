@@ -8,6 +8,7 @@ from pathlib import Path
 from .api import ApiError, BotApi
 from .core import COMMANDS, Bot
 from .state import State
+from ..postgres import PostgresMessageRepository
 
 log = logging.getLogger("group_intelligence.bot")
 
@@ -36,13 +37,22 @@ def main() -> None:
                    if x.strip()}
     except ValueError:
         sys.exit("ALLOWED_CHAT_IDS: числа через запятую")
+    if not allowed:
+        sys.exit("Задайте ALLOWED_CHAT_IDS: ID групп через запятую")
+    if not os.environ.get("DATABASE_URL", "").strip():
+        sys.exit("Задайте DATABASE_URL: Бубен хранит историю в PostgreSQL")
+    try:
+        PostgresMessageRepository.apply_migrations()
+        repository = PostgresMessageRepository()
+    except Exception as error:
+        sys.exit(f"Не удалось подготовить PostgreSQL ({type(error).__name__}). Проверьте DATABASE_URL и миграции.")
     api = BotApi(token)
     state = State(Path(os.environ.get("STATE_PATH", "state/bot.json")))
     me = api.call("getMe")
     api.call("deleteWebhook")
     api.call("setMyCommands", {"commands": [
         {"command": c, "description": d} for c, d in COMMANDS]})
-    bot = Bot(api, state, me["username"], allowed)
+    bot = Bot(api, state, me["username"], allowed, repository=repository)
     log.info("запущен, разрешённых чатов: %d", len(allowed))
     offset, delay = 0, 1
     while True:
