@@ -99,14 +99,19 @@ class GroqTeacher:
                     ):
                         continue
                     variants = item.get("variants", [])
-                    accepted.append((prompt, reply, ""))
+                    source_job = next((job for job in batch
+                                       if prompt == (job["prompt"] or "") and reply == job["reply"]), None)
+                    if source_job is None:
+                        continue
+                    provenance = (source_job["contributor_key"], source_job["prompt_author_key"])
+                    accepted.append((prompt, reply, "", *provenance))
                     if isinstance(variants, list):
                         for variant in variants[:3]:
                             value = sanitize_shared_text(str(variant))[:500]
                             if value and value.casefold() != reply.casefold() and len(value) >= 2:
-                                accepted.append((prompt, value, ""))
+                                accepted.append((prompt, value, "", *provenance))
                 if accepted:
-                    self.repository.add_learned_replies(group_id, accepted)
+                    self.repository.add_teacher_learned_replies(group_id, accepted)
                 self.repository.finish_teacher_jobs([job["id"] for job in batch])
                 completed += len(batch)
             except Exception as error:
