@@ -88,6 +88,13 @@ class BotTests(unittest.TestCase):
         group = self.bot._list_owned_groups(owner)[0]
         return group
 
+    def select_owner_group(self, group, owner=1, number=905):
+        self.bot.handle({"update_id": number, "callback_query": {
+            "id": f"pick-{number}", "data": "buben_pick:" + group["group_id"],
+            "from": {"id": owner, "is_bot": False},
+            "message": {"message_id": number, "chat": {"id": owner, "type": "private"}}
+        }})
+
     def stored(self):
         return list(self.bot.repository.iter_messages(make_group_id(CHAT)))
 
@@ -362,6 +369,7 @@ class BotTests(unittest.TestCase):
         self.assertIn("Ваши группы", self.api.sent[-1])
         self.assertEqual(self.api.sent_params[-1]["reply_markup"]["inline_keyboard"][0][0]["callback_data"],
                          "buben_pick:" + group["group_id"])
+        self.select_owner_group(group)
         self.private_say("/testbot", user=1)
         self.api.file_content = "Привет\nЗдравствуй, дружище\nКак дела?\nВсё отлично".encode()
         self.private_say(user=1, number=902, document={
@@ -377,6 +385,7 @@ class BotTests(unittest.TestCase):
         self.assertIn("Сначала выберите группу", self.api.sent[-2])
         group = self.bind_owner_group()
         self.private_say("/groups", user=1)
+        self.select_owner_group(group)
         self.private_say("/testbot", user=1)
         self.private_say(user=1, number=903, document={
             "file_id": "json-1", "file_name": "training.json", "file_size": 20
@@ -451,13 +460,14 @@ class BotTests(unittest.TestCase):
             }]
         }).encode()
         self.private_say("/groups", user=1)
+        self.select_owner_group(group)
         self.private_say("/import", user=1)
         self.private_say(user=1, number=904, document={
             "file_id": "file-1", "file_name": "result.json",
             "file_size": len(self.api.file_content)
         })
         self.assertIn("Импорт завершён", self.api.sent[-1])
-        self.assertEqual(self.bot.repository.iter_messages(make_group_id(CHAT))[0].text,
+        self.assertEqual(list(self.bot.repository.iter_messages(make_group_id(CHAT)))[0].text,
                          "архивное сообщение")
 
     def test_bad_update_does_not_stop_polling(self):
