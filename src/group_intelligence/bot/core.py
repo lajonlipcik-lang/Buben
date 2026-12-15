@@ -373,7 +373,7 @@ class Bot:
             return
         try:
             raw = self.api.download_file(file_id, max_bytes=5 * 1024 * 1024)
-            if b"\\x00" in raw:
+            if b"\x00" in raw:
                 raise ValueError("Похоже, это не текстовый TXT-файл.")
             try:
                 content = raw.decode("utf-8-sig")
