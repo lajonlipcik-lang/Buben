@@ -67,10 +67,10 @@ class BotTests(unittest.TestCase):
         for text in ("бубенчик", "забубен", "привет"):
             self.assertFalse(mentions_name(text, DEFAULT_NAMES), text)
 
-    def test_replies_to_name_with_cooldown(self):
+    def test_replies_to_name_even_when_messages_are_sent_quickly(self):
         self.bot.handle(update("Бубен, привет"))
         self.bot.handle(update("Бубен, привет", number=2))
-        self.assertEqual(self.api.sent, [HELLO])
+        self.assertEqual(self.api.sent, [HELLO, HELLO])
 
     def test_no_reply_to_old_or_edited_or_bot_messages(self):
         self.say("бубен", date=1)
@@ -160,14 +160,18 @@ class BotTests(unittest.TestCase):
         self.say("Как дела?")
         self.assertIn("А у вас как дела", self.api.sent[-1])
 
-    def test_bot_answers_when_user_replies_to_its_message(self):
+    def test_bot_answers_when_user_replies_to_its_message_without_waiting(self):
         self.bot.handle(update("Привет", number=1))
-        self.time += 60
         sent_message = {"message_id": 900, "from": {
             "id": 999, "is_bot": True, "username": "BubenBot"
         }}
         self.bot.handle(update("А у тебя?", number=2, reply_to_message=sent_message))
         self.assertEqual(len(self.api.sent), 2)
+
+    def test_unsolicited_natural_prompts_still_obey_cooldown(self):
+        self.bot.handle(update("Привет", number=1))
+        self.bot.handle(update("Как дела?", number=2))
+        self.assertEqual(len(self.api.sent), 1)
 
     def test_testbot_button_accepts_only_txt_and_learns_group_replies(self):
         self.say("/testbot", user=1)
