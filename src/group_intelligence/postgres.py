@@ -1187,6 +1187,38 @@ class PostgresMessageRepository:
                 (group_id, payload, max(0, int(source_count))),
             )
 
+    def get_teacher_status(self, group_id: UUID) -> dict[str, int]:
+        """Return durable learning counters for one group, without exposing message text or IDs."""
+        with self._connection() as conn:
+            queue = conn.execute(
+                "SELECT COUNT(*) FILTER (WHERE processed_at IS NULL AND attempts < 8), "
+                "COUNT(*) FILTER (WHERE processed_at IS NOT NULL), "
+                "COUNT(*) FILTER (WHERE processed_at IS NULL AND attempts >= 8), "
+                "COUNT(*) FILTER (WHERE last_error IS NOT NULL) "
+                "FROM teacher_message_queue WHERE group_id = %s",
+                (group_id,),
+            ).fetchone()
+            observations = conn.execute(
+                "SELECT COUNT(*), COALESCE(SUM(source_count), 0) "
+                "FROM teacher_group_observations WHERE group_id = %s",
+                (group_id,),
+            ).fetchone()
+            learned = conn.execute(
+                "SELECT COUNT(*), COALESCE(SUM(occurrences), 0) "
+                "FROM teacher_learned_replies WHERE group_id = %s",
+                (group_id,),
+            ).fetchone()
+        return {
+            "pending_jobs": int(queue[0] or 0),
+            "processed_jobs": int(queue[1] or 0),
+            "stalled_jobs": int(queue[2] or 0),
+            "jobs_with_errors": int(queue[3] or 0),
+            "observation_batches": int(observations[0] or 0),
+            "observed_source_messages": int(observations[1] or 0),
+            "learned_reply_variants": int(learned[0] or 0),
+            "learned_reply_occurrences": int(learned[1] or 0),
+        }
+
 
 def main() -> None:
     """CLI: python -m group_intelligence.postgres --migrate."""
