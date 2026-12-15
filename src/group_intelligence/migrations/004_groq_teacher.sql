@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS teacher_message_queue (
     group_id UUID NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
     telegram_message_id BIGINT NOT NULL,
     contributor_key TEXT NOT NULL,
+    prompt_author_key TEXT NOT NULL DEFAULT '',
     prompt TEXT NOT NULL DEFAULT '',
     reply TEXT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -23,3 +24,5 @@ CREATE TABLE IF NOT EXISTS teacher_group_observations (
 );
 CREATE INDEX IF NOT EXISTS teacher_observations_group_time
     ON teacher_group_observations (group_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS teacher_queue_contributor ON teacher_message_queue(contributor_key, prompt_author_key);
