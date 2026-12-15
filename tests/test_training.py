@@ -1,6 +1,6 @@
 import unittest
 
-from group_intelligence.training import (choose_reply, extract_pairs, sanitize_shared_text, _decode_context_intent)
+from group_intelligence.training import (choose_reply, extract_pairs, sanitize_shared_text, _decode_context_intent, _encode_context_intent)
 
 
 class TrainingTests(unittest.TestCase):
@@ -79,6 +79,20 @@ class TrainingTests(unittest.TestCase):
             {"prompt": "нормально дела", "reply": "Кофе можно и дорогой."},
         ]
         self.assertIsNone(choose_reply("нормально", examples))
+
+    def test_context_tagged_training_pair_requires_matching_previous_turn(self):
+        examples = [{
+            "prompt": "Какой фильм посмотреть",
+            "reply": "Посмотри Интерстеллар",
+            "intent": _encode_context_intent("", "Мы обсуждали фильм"),
+        }]
+        self.assertEqual(
+            choose_reply("Какой фильм посмотреть", examples, context="Мы обсуждали фильм и кино"),
+            "Посмотри Интерстеллар",
+        )
+        self.assertIsNone(
+            choose_reply("Какой фильм посмотреть", examples, context="Мы обсуждали погоду"),
+        )
 
     def test_max_pairs_must_be_positive(self):
         with self.assertRaises(ValueError):
