@@ -79,9 +79,6 @@ class ResponseEngine:
         if research_match:
             requested = next((part for part in research_match.groups() if part), "")
             return self.research_word(chat_id, requested)
-        trained_reply = choose_reply(query, learned, context=context)
-        if trained_reply:
-            return trained_reply
         entry = classify_phrase(query)
         if entry is not None:
             replies = {
@@ -97,8 +94,31 @@ class ResponseEngine:
                 "confusion.clarification": "Поясни чуть-чуть, а то я не совсем уловил.",
                 "apology.sorry": "Да забей, всё нормально 🙂",
             }
+            replies = {
+                "greeting.hello": "О, привет 🙂 Что у вас нового?",
+                "greeting.check_in": "Да нормально всё 😄 А у вас как дела?",
+                "question.what_are_you_doing": "Да тут с вами общаюсь, наблюдаю за движухой 😄 А ты чем занят?",
+                "greeting.return": "О, вернулся! А мы тут уже заждались 😄",
+                "complaint.what_is_this": "А что случилось? Расскажи, попробуем разобраться.",
+                "farewell.goodbye": "Давай, до связи 👋",
+                "gratitude.thanks": "Пожалуйста 🙂",
+                "agreement.yes": "Ага, договорились.",
+                "disagreement.no": "Ладно, понял тебя.",
+                "confusion.clarification": "Поясни чуть-чуть, а то я не совсем уловил.",
+                "apology.sorry": "Да забей, всё нормально 🙂",
+                "question.where": "Да тут, с вами 😄 А ты где?",
+                "invitation.join": "Я за 😄 Куда двигаемся?",
+                "emotion.positive": "Вот это настрой 😄",
+                "emotion.negative": "Похоже, ситуация неприятная. Что случилось?",
+                "support.encouragement": "Верно, не сдавайся 🙂 У тебя получится.",
+                "reaction.surprise": "Ага, бывает неожиданно 😄 Что именно произошло?",
+                "acknowledgement.understood": "Ага, понял тебя.",
+            }
             return replies.get(entry.intent, "Понял.")
 
+        trained_reply = choose_reply(query, learned, context=context)
+        if trained_reply:
+            return trained_reply
         if re.search(r"\b(сколько|количество)\b.*\b(сообщени|сообщений|сообщения)\b", query):
             count = sum(1 for _ in self.repository.iter_messages(group_id))
             return f"В чате уже {count} сообщений."
