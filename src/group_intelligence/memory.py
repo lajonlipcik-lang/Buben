@@ -582,12 +582,12 @@ class InMemoryMessageRepository:
     @_locked
     def add_shared_learned_replies(
         self, group_id: UUID, contributor_user_id: int,
-        examples: list[tuple[str, str, str]],
+        examples: list[tuple[str, str, str]], prompt_user_id: int = 0,
     ) -> int:
         if not hasattr(self, "_shared_learned_replies"):
             self._shared_learned_replies = {}
         for prompt, reply, intent in examples:
-            key = (group_id, int(contributor_user_id), prompt, reply)
+            key = (group_id, int(contributor_user_id), int(prompt_user_id), prompt, reply)
             item = self._shared_learned_replies.setdefault(key, {
                 "prompt": prompt, "reply": reply, "intent": intent, "occurrences": 0
             })
@@ -616,7 +616,7 @@ class InMemoryMessageRepository:
     @_locked
     def forget_shared_knowledge_user(self, user_id: int) -> int:
         bucket = getattr(self, "_shared_learned_replies", {})
-        keys = [key for key in bucket if key[1] == int(user_id)]
+        keys = [key for key in bucket if key[1] == int(user_id) or key[2] == int(user_id)]
         for key in keys:
             del bucket[key]
         return len(keys)
