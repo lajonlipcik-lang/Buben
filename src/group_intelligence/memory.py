@@ -580,5 +580,25 @@ class InMemoryMessageRepository:
                       reverse=True)[:max(1, min(int(limit), 10000))]
 
     @_locked
+    def add_shared_learned_replies(self, examples: list[tuple[str, str, str]]) -> int:
+        if not hasattr(self, "_shared_learned_replies"):
+            self._shared_learned_replies = {}
+        for prompt, reply, intent in examples:
+            item = self._shared_learned_replies.setdefault((prompt, reply), {
+                "prompt": prompt, "reply": reply, "intent": intent, "occurrences": 0
+            })
+            item["occurrences"] += 1
+            if intent:
+                item["intent"] = intent
+        return len(examples)
+
+    @_locked
+    def get_shared_learned_replies(self, limit: int = 5000) -> list[dict]:
+        bucket = getattr(self, "_shared_learned_replies", {})
+        return sorted(bucket.values(),
+                      key=lambda item: (item["occurrences"], len(item["reply"])),
+                      reverse=True)[:max(1, min(int(limit), 10000))]
+
+    @_locked
     def get_latest_position(self, group_id: UUID) -> int:
         return len(self._events.get(group_id, ()))
