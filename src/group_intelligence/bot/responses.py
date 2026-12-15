@@ -30,6 +30,38 @@ class ResponseEngine:
         self.analyzer = ConversationAnalyzer(repository)
         self.llm = None
 
+    @staticmethod
+    def _insult_comeback(query: str) -> str | None:
+        value = query.casefold().replace("ё", "е")
+        insult = re.search(
+            r"\b(?:даун|дебил|идиот|туп(?:ой|ица|арь)|мудак|мудила|кретин|долбоеб|"
+            r"уебок|свин|сука|гандон|чмо|петух|лох|придурок)\b",
+            value,
+        )
+        if not insult:
+            return None
+        word = insult.group(0)
+        if word in {"даун", "дебил", "идиот", "тупой", "тупица", "тупарь",
+                    "кретин", "долбоеб", "уебок", "придурок"}:
+            replies = (
+                "Сам ты такой. Я тебе что сделал, чтобы ты сразу бычить начал?",
+                "О, аргументы закончились, пошли оскорбления? Давай, удиви меня чем-нибудь умнее.",
+                "Ты сначала с собой разберись, потом мне диагнозы ставь.",
+            )
+        elif word in {"свин", "лох", "петух", "чмо"}:
+            replies = (
+                "Сам не лучше. Ты мне нормально сказать что-то можешь или только лаять умеешь?",
+                "Серьёзно? Это всё, что ты смог придумать? Слабовато.",
+                "Не проецируй на меня свои качества, дружище.",
+            )
+        else:
+            replies = (
+                "Полегче, боец. Сам начал грубить — сам и получай ответку.",
+                "О, понеслась. Ты со мной разговариваешь или просто нервный срыв в чат принёс?",
+                "Сам хорош. Если есть что сказать — говори, а не кидайся оскорблениями.",
+            )
+        return random.choice(replies)
+
     def research_word(self, chat_id: int, raw_word: str) -> str:
         """Explain how a word is categorized and how often it appears in this group."""
         group_id = make_group_id(chat_id)
@@ -88,6 +120,9 @@ class ResponseEngine:
             r"что писали последним|о чем последнее)\b",
             query, re.I,
         ))
+        insult_reply = self._insult_comeback(query)
+        if insult_reply:
+            return insult_reply
         if use_llm and self.llm is not None and not local_data_request:
             try:
                 observations = (
