@@ -90,6 +90,14 @@ class ResponseEngine:
                 return trained_reply
             normalized_query = query.casefold().replace("ё", "е").strip(" .,!?:;")
             parent = replied_to_text.casefold().replace("ё", "е")
+            if re.search(r"\bкак дела\b", parent) and re.fullmatch(
+                r"(?:нормально|норм|ничего|хорошо|отлично|неплохо|пойдет|так себе)", normalized_query
+            ):
+                return random.choice((
+                    "Рад, что всё нормально 🙂 Чем сейчас занимаешься?",
+                    "Хорошо, рад слышать 🙂 Что нового?",
+                    "Ага, понял. Как день проходит?",
+                ))
             if re.fullmatch(r"(?:нормально|норм|ничего|хорошо|отлично|неплохо|пойдет|так себе)", normalized_query):
                 return random.choice((
                     "Ну и отлично 🙂",
@@ -97,12 +105,6 @@ class ResponseEngine:
                     "Ага, понял тебя 🙂",
                     "Ну и ладно, главное — всё нормально.",
                     "Ясно 🙂",
-                ))
-            if re.search(r"\bкак дела\b", parent):
-                return random.choice((
-                    "Понял 🙂 Чем сейчас занимаешься?",
-                    "Хорошо, рад слышать 🙂 Что нового?",
-                    "Ага, понял. Как день проходит?",
                 ))
             if re.search(r"\b(почему|зачем)\b", query):
                 return "Уточни, какую именно часть моей реплики ты имеешь в виду — объясню."
