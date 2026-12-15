@@ -46,6 +46,35 @@ class GroqResponderTests(unittest.TestCase):
         self.assertIn("current_message", payload["messages"][1]["content"])
         self.assertEqual(request.get_header("User-agent"), "BubenTelegramBot/1.0")
 
+    @patch("group_intelligence.llm.urllib.request.urlopen")
+    def test_accepts_dictionary_shaped_learned_examples(self, urlopen):
+        urlopen.return_value = _HttpResponse({
+            "choices": [{"message": {"content": "Да всё нормально 😄"}}]
+        })
+        responder = GroqResponder(api_key="test-key")
+        answer = responder.generate_reply(
+            "Ну как дела у тебя",
+            learned_examples=[{"prompt": "Как дела?", "reply": "Нормально!"}],
+        )
+        self.assertEqual(answer, "Да всё нормально 😄")
+        payload = json.loads(urlopen.call_args.args[0].data.decode("utf-8"))
+        user_payload = json.loads(payload["messages"][1]["content"])
+        self.assertEqual(user_payload["relevant_learned_dialogue_examples"], [
+            {"prompt": "Как дела?", "reply": "Нормально!"}
+        ])
+
+    def test_response_engine_fallback_answers_how_are_you_variation(self):
+        engine = ResponseEngine(InMemoryMessageRepository())
+        answer = engine.respond(
+            12345, "Ну как дела у тебя", ["бубен"],
+            reply_to_bot=True, replied_to_text="Привет!",
+        )
+        self.assertIn(answer, (
+            "Да нормально всё 😄 А у тебя как дела?",
+            "Всё спокойно, спасибо 🙂 А у тебя?",
+            "Потихоньку, живём 😄 Что у тебя нового?",
+        ))
+
     def test_response_engine_uses_llm_for_reply_to_bot(self):
         engine = ResponseEngine(InMemoryMessageRepository())
 
