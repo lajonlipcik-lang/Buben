@@ -580,11 +580,15 @@ class InMemoryMessageRepository:
                       reverse=True)[:max(1, min(int(limit), 10000))]
 
     @_locked
-    def add_shared_learned_replies(self, examples: list[tuple[str, str, str]]) -> int:
+    def add_shared_learned_replies(
+        self, group_id: UUID, contributor_user_id: int,
+        examples: list[tuple[str, str, str]],
+    ) -> int:
         if not hasattr(self, "_shared_learned_replies"):
             self._shared_learned_replies = {}
         for prompt, reply, intent in examples:
-            item = self._shared_learned_replies.setdefault((prompt, reply), {
+            key = (group_id, int(contributor_user_id), prompt, reply)
+            item = self._shared_learned_replies.setdefault(key, {
                 "prompt": prompt, "reply": reply, "intent": intent, "occurrences": 0
             })
             item["occurrences"] += 1
@@ -595,9 +599,27 @@ class InMemoryMessageRepository:
     @_locked
     def get_shared_learned_replies(self, limit: int = 5000) -> list[dict]:
         bucket = getattr(self, "_shared_learned_replies", {})
-        return sorted(bucket.values(),
+        combined = {}
+        for item in bucket.values():
+            key = (item["prompt"], item["reply"])
+            aggregate = combined.setdefault(key, {
+                "prompt": item["prompt"], "reply": item["reply"],
+                "intent": item["intent"], "occurrences": 0
+            })
+            aggregate["occurrences"] += item["occurrences"]
+            if item["intent"]:
+                aggregate["intent"] = item["intent"]
+        return sorted(combined.values(),
                       key=lambda item: (item["occurrences"], len(item["reply"])),
                       reverse=True)[:max(1, min(int(limit), 10000))]
+
+    @_locked
+    def forget_shared_knowledge_user(self, user_id: int) -> int:
+        bucket = getattr(self, "_shared_learned_replies", {})
+        keys = [key for key in bucket if key[1] == int(user_id)]
+        for key in keys:
+            del bucket[key]
+        return len(keys)
 
     @_locked
     def get_latest_position(self, group_id: UUID) -> int:
