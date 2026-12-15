@@ -359,6 +359,12 @@ class Bot:
             shared = self.repository.get_shared_learned_replies() if hasattr(
                 self.repository, "get_shared_learned_replies"
             ) else []
+            teacher_notes = self.repository.get_teacher_observations(group_id) if hasattr(
+                self.repository, "get_teacher_observations"
+            ) else []
+            teacher_text = "\\n".join(f"• {item}" for item in teacher_notes[-12:]) or (
+                "Фоновый ИИ ещё не накопил выводов. Они появятся после обработки сообщений."
+            )
             first = min(m.timestamp for m in messages)
             last = max(m.timestamp for m in messages)
             report = (
