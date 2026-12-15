@@ -388,10 +388,6 @@ class PostgresMessageRepository:
                     "DELETE FROM group_word_knowledge WHERE contributor_key = %s",
                     (contributor_key,),
                 )
-                conn.execute(
-                    "DELETE FROM group_word_knowledge WHERE contributor_key = %s",
-                    (contributor_key,),
-                )
             return sum(
                 self.forget_participant_messages(group_id, participant_id, evidence=evidence)
                 for group_id, participant_id in participants
