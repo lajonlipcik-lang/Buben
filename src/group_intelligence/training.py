@@ -70,7 +70,7 @@ def choose_reply(text: str, examples: list[dict], *, context: str = "") -> str |
             words = _tokens(prompt)
             overlap = len(incoming & words) / max(1, len(incoming | words))
             same_intent = bool(intent and item.get("intent") == intent)
-            contextual = (0.75 * len(context_tokens & words) / max(1, len(words))
+            contextual = (min(0.75, 1.5 * len(context_tokens & words) / max(1, len(words)))
                           if is_followup else 0.0)
             score = max(overlap, contextual, 0.72 if same_intent else 0.0)
         ranked.append((score, count, reply))
