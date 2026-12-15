@@ -58,6 +58,12 @@ class TrainingTests(unittest.TestCase):
             "Посмотри Интерстеллар",
         )
 
+    def test_context_requires_a_strong_enough_topic_match(self):
+        examples = [{"prompt": "Мы обсуждали фильм вчера вечером", "reply": "Да, помню."}]
+        self.assertIsNone(
+            choose_reply("а этот?", examples, context="Мы говорили о фильме, а потом сменили тему на погоду и работу.")
+        )
+
     def test_does_not_guess_when_no_close_match(self):
         examples = [{"prompt": "Где купить хлеб", "reply": "В магазине", "occurrences": 1}]
         self.assertIsNone(choose_reply("Расскажи анекдот", examples))
