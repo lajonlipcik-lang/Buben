@@ -164,6 +164,25 @@ class Bot:
             return
         try:
             self.history.store(message)
+            # Queue every opted-in human text message for asynchronous group study.
+            # Groq runs in a separate worker and never delays this Telegram update.
+            enqueue_teacher = getattr(self.repository, "enqueue_teacher_message", None)
+            message_text = str(message.get("text") or message.get("caption") or "")
+            if callable(enqueue_teacher) and message_text.strip() and message.get("message_id") is not None:
+                parent = message.get("reply_to_message") or {}
+                parent_user = parent.get("from") or {}
+                parent_opted_out = parent_user.get("id") in self.state.opted_out
+                prompt_text = "" if parent_opted_out else str(
+                    parent.get("text") or parent.get("caption") or ""
+                )
+                try:
+                    enqueue_teacher(
+                        make_group_id(message["chat"]["id"]), int(message["message_id"]),
+                        int(user["id"]), prompt_text, message_text,
+                    )
+                except Exception as error:
+                    log.warning("не удалось поставить сообщение в очередь обучения: %s",
+                                type(error).__name__)
             # Observe words from each new human message. Word memory is isolated
             # by group and never mixes the raw message history between chats.
             if learn_words and user.get("id") is not None:
