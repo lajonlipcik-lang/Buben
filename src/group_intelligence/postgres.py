@@ -377,7 +377,8 @@ class PostgresMessageRepository:
                     (peer_id,),
                 ).fetchall()
                 conn.execute(
-                    "DELETE FROM shared_learned_replies WHERE contributor_user_id = %s",
+                    "DELETE FROM shared_learned_replies "
+                "WHERE contributor_user_id = %s OR prompt_user_id = %s",
                     (int(user_id),),
                 )
             return sum(
@@ -486,7 +487,7 @@ class PostgresMessageRepository:
 
     def add_shared_learned_replies(
         self, group_id: UUID, contributor_user_id: int,
-        examples: list[tuple[str, str, str]],
+        examples: list[tuple[str, str, str]], prompt_user_id: int = 0,
     ) -> int:
         """Store anonymized response patterns with provenance for privacy deletion."""
         if not examples:
@@ -495,13 +496,13 @@ class PostgresMessageRepository:
             for prompt, reply, intent in examples:
                 conn.execute(
                     "INSERT INTO shared_learned_replies("
-                    "source_group_id, contributor_user_id, prompt, reply, intent) "
-                    "VALUES (%s, %s, %s, %s, %s) "
-                    "ON CONFLICT (source_group_id, contributor_user_id, prompt, reply) "
+                    "source_group_id, contributor_user_id, prompt_user_id, prompt, reply, intent) "
+                    "VALUES (%s, %s, %s, %s, %s, %s) "
+                    "ON CONFLICT (source_group_id, contributor_user_id, prompt_user_id, prompt, reply) "
                     "DO UPDATE SET occurrences = shared_learned_replies.occurrences + 1, "
                     "intent = CASE WHEN EXCLUDED.intent <> '' THEN EXCLUDED.intent "
                     "ELSE shared_learned_replies.intent END, updated_at = now()",
-                    (group_id, int(contributor_user_id), prompt, reply, intent),
+                    (group_id, int(contributor_user_id), int(prompt_user_id), prompt, reply, intent),
                 )
         return len(examples)
 
@@ -522,7 +523,7 @@ class PostgresMessageRepository:
         with self._connection() as conn:
             result = conn.execute(
                 "DELETE FROM shared_learned_replies WHERE contributor_user_id = %s",
-                (int(user_id),),
+                (int(user_id), int(user_id)),
             )
             return result.rowcount
 
