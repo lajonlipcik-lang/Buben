@@ -154,6 +154,19 @@ class BotTests(unittest.TestCase):
         self.assertEqual(categories["кофе"], "еда и напитки")
         self.assertEqual(categories["куплю"], "деньги и покупки")
 
+    def test_forget_me_removes_only_the_users_word_contribution(self):
+        self.say("Завтра кофе", user=2, number=1)
+        self.say("Завтра работа", user=3, number=2)
+        before = self.bot.repository.get_group_words(make_group_id(CHAT), word="завтра")
+        self.assertEqual(before[0]["occurrences"], 2)
+        self.say("/forget_me", user=2, number=3)
+        after = self.bot.repository.get_group_words(make_group_id(CHAT), word="завтра")
+        self.assertEqual(after[0]["occurrences"], 1)
+        self.assertEqual(
+            self.bot.repository.get_group_words(make_group_id(CHAT), word="кофе"),
+            [],
+        )
+
     def test_word_command_researches_the_current_group_history(self):
         self.say("Завтра куплю кофе", number=1)
         self.say("/word кофе", number=2)
