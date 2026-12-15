@@ -351,7 +351,22 @@ class Bot:
             get_words = getattr(self.repository, "get_group_words", None)
             found = get_words(group_id, limit=25) if callable(get_words) else []
             if not found:
-                self._send(message, "Пока словарь этой группы пуст. Я начну собирать слова из новых сообщений.")
+                # On the first run after migration, also inspect already-saved
+                # group history so imported archives are immediately searchable.
+                counts = Counter()
+                categories = {}
+                for stored_message in self.repository.iter_messages(group_id):
+                    for observed_word, category in extract_word_observations(stored_message.text):
+                        counts[observed_word] += 1
+                        if category != "прочее":
+                            categories[observed_word] = category
+                found = [
+                    {"word": word, "category": categories.get(word, "прочее"),
+                     "occurrences": count}
+                    for word, count in counts.most_common(25)
+                ]
+            if not found:
+                self._send(message, "Пока в истории этой группы нет слов для словаря. Я начну собирать их из новых сообщений.")
                 return
             listing = "\n".join(
                 f"• {item['word']} — {item['category']} ({item['occurrences']} сообщ.)"
