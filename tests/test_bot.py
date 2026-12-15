@@ -178,7 +178,7 @@ class BotTests(unittest.TestCase):
             "message": {"message_id": 20, "chat": {"id": CHAT, "type": "supergroup"}}
         }})
         self.assertIn((CHAT, 1), self.bot.pending_txt)
-        self.api.file_content = "Привет\\nЗдравствуй, дружище\\nКак дела?\\nВсё отлично".encode()
+        self.api.file_content = "Привет\nЗдравствуй, дружище\nКак дела?\nВсё отлично".encode()
         incoming = update("", user=1, number=21)
         incoming["message"].pop("text")
         incoming["message"]["document"] = {
@@ -187,9 +187,32 @@ class BotTests(unittest.TestCase):
         }
         self.bot.handle(incoming)
         examples = self.bot.repository.get_learned_replies(make_group_id(CHAT))
-        self.assertEqual(len(examples), 2)
+        self.assertEqual(len(examples), 3)
+        self.assertIn(("Здравствуй, дружище", "Как дела?"), {
+            (item["prompt"], item["reply"]) for item in examples
+        })
+        self.assertIn(("Как дела?", "Всё отлично"), {
+            (item["prompt"], item["reply"]) for item in examples
+        })
         self.assertEqual(self.bot.responses.respond(CHAT, "Привет", DEFAULT_NAMES), "Здравствуй, дружище")
         self.assertNotIn((CHAT, 1), self.bot.pending_txt)
+
+    def test_explicit_reply_teaches_shared_knowledge_for_another_group(self):
+        self.say("Сегодня дождь", number=1, reply_to_message={
+            "message_id": 77,
+            "from": {"id": 8, "is_bot": False, "first_name": "Other"},
+            "text": "Какая сегодня погода?"
+        })
+        other_group = CHAT - 100
+        self.assertEqual(
+            self.bot.responses.respond(other_group, "Какая сегодня погода?", DEFAULT_NAMES),
+            "Сегодня дождь"
+        )
+        self.bot.history.forget_user(CHAT, 2)
+        self.assertEqual(
+            self.bot.responses.respond(other_group, "Какая сегодня погода?", DEFAULT_NAMES),
+            "Не совсем понял, о чём ты 😅 Скажи по-другому, я попробую уловить. "
+        )
 
     def test_testbot_does_not_read_non_txt_documents(self):
         self.say("/testbot", user=1)

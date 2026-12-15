@@ -5,6 +5,8 @@ repository remains the reference implementation for tests and small examples.
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import os
 import threading
@@ -376,6 +378,12 @@ class PostgresMessageRepository:
                     "SELECT group_id, id FROM participants WHERE telegram_peer_id = %s",
                     (peer_id,),
                 ).fetchall()
+                contributor_key = self._privacy_digest("user", int(user_id))
+                conn.execute(
+                    "DELETE FROM shared_learned_replies "
+                    "WHERE contributor_key = %s OR prompt_author_key = %s",
+                    (contributor_key, contributor_key),
+                )
             return sum(
                 self.forget_participant_messages(group_id, participant_id, evidence=evidence)
                 for group_id, participant_id in participants
@@ -479,6 +487,62 @@ class PostgresMessageRepository:
             {"prompt": row[0], "reply": row[1], "intent": row[2], "occurrences": row[3]}
             for row in rows
         ]
+
+    def _privacy_digest(self, namespace: str, value: object) -> str:
+        """Return a stable keyed digest; raw Telegram identifiers never enter shared tables."""
+        secret = (os.environ.get("BUBEN_PRIVACY_SECRET") or
+                  os.environ.get("BOT_TOKEN") or "").strip()
+        if not secret:
+            raise RuntimeError("задайте BUBEN_PRIVACY_SECRET (или BOT_TOKEN) для общей памяти")
+        payload = f"{namespace}:{value}".encode("utf-8")
+        return hmac.new(secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
+
+    def add_shared_learned_replies(
+        self, group_id: UUID, contributor_user_id: int,
+        examples: list[tuple[str, str, str]], prompt_user_id: int = 0,
+    ) -> int:
+        """Store shared examples with keyed, non-reversible provenance digests."""
+        if not examples:
+            return 0
+        group_key = self._privacy_digest("group", group_id)
+        contributor_key = self._privacy_digest("user", int(contributor_user_id))
+        prompt_author_key = self._privacy_digest("user", int(prompt_user_id))
+        with self._connection() as conn:
+            for prompt, reply, intent in examples:
+                conn.execute(
+                    "INSERT INTO shared_learned_replies("
+                    "source_group_key, contributor_key, prompt_author_key, prompt, reply, intent) "
+                    "VALUES (%s, %s, %s, %s, %s, %s) "
+                    "ON CONFLICT (source_group_key, contributor_key, prompt_author_key, prompt, reply) "
+                    "DO UPDATE SET occurrences = shared_learned_replies.occurrences + 1, "
+                    "intent = CASE WHEN EXCLUDED.intent <> '' THEN EXCLUDED.intent "
+                    "ELSE shared_learned_replies.intent END, updated_at = now()",
+                    (group_key, contributor_key, prompt_author_key, prompt, reply, intent),
+                )
+        return len(examples)
+
+    def get_shared_learned_replies(self, limit: int = 5000) -> list[dict[str, Any]]:
+        with self._connection() as conn:
+            rows = conn.execute(
+                "SELECT prompt, reply, max(intent), sum(occurrences)::integer "
+                "FROM shared_learned_replies GROUP BY prompt, reply "
+                "ORDER BY sum(occurrences) DESC, max(updated_at) DESC LIMIT %s",
+                (min(max(int(limit), 1), 10000),),
+            ).fetchall()
+        return [
+            {"prompt": row[0], "reply": row[1], "intent": row[2], "occurrences": row[3]}
+            for row in rows
+        ]
+
+    def forget_shared_knowledge_user(self, user_id: int) -> int:
+        user_key = self._privacy_digest("user", int(user_id))
+        with self._connection() as conn:
+            result = conn.execute(
+                "DELETE FROM shared_learned_replies "
+                "WHERE contributor_key = %s OR prompt_author_key = %s",
+                (user_key, user_key),
+            )
+            return result.rowcount
 
     def load_bot_state(self) -> dict[str, Any]:
         with self._connection() as conn:

@@ -118,6 +118,28 @@ class PostgresRepositoryIntegrationTests(unittest.TestCase):
         self.assertEqual(list(reader.iter_messages(self.group_id)), [])
         self.assertEqual(list(reader.iter_messages(self.other_group_id)), [])
 
+    def test_shared_knowledge_uses_keyed_provenance_and_forget_deletes_both_sides(self):
+        self.repo.add_shared_learned_replies(
+            self.group_id, 123456, [("Какая погода?", "Сегодня дождь", "")],
+            prompt_user_id=654321,
+        )
+        self.assertEqual(self.repo.get_shared_learned_replies()[0]["reply"], "Сегодня дождь")
+        import psycopg
+        with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
+            row = conn.execute(
+                "SELECT source_group_key, contributor_key, prompt_author_key "
+                "FROM shared_learned_replies WHERE prompt = %s",
+                ("Какая погода?",),
+            ).fetchone()
+        self.assertEqual(len(row[0]), 64)
+        self.assertEqual(len(row[1]), 64)
+        self.assertEqual(len(row[2]), 64)
+        self.assertNotIn(str(self.chat_id), "".join(row))
+        self.assertNotIn("123456", "".join(row))
+        self.assertNotIn("654321", "".join(row))
+        self.repo.forget_shared_knowledge_user(654321)
+        self.assertEqual(self.repo.get_shared_learned_replies(), [])
+
     def test_bot_settings_and_privacy_survive_repository_restart(self):
         state = {"paused": [self.chat_id], "opted_out": [987654],
                  "names": {str(self.chat_id): ["бубен", "бубна"]}}

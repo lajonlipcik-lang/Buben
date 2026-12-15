@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from collections import Counter
+from collections import Counter, deque
 
 from ..analysis import ConversationAnalyzer
 from ..analysis.lexicon import classify_phrase
@@ -28,7 +28,17 @@ class ResponseEngine:
         group_id = make_group_id(chat_id)
         query = _clean_query(text, names)
         learned = self.repository.get_learned_replies(group_id) if hasattr(self.repository, "get_learned_replies") else []
-        trained_reply = choose_reply(query, learned)
+        shared = self.repository.get_shared_learned_replies() if hasattr(
+            self.repository, "get_shared_learned_replies"
+        ) else []
+        # Group-specific examples are included first; the shared corpus extends them
+        # without exposing other groups' raw history or participant identities.
+        # The incoming message is already stored by the Telegram handler. Exclude it
+        # and use the previous 12 messages from this group as bounded context.
+        history = list(deque(self.repository.iter_messages(group_id), maxlen=13))
+        previous = [message.text for message in history[:-1] if message.text][-12:]
+        context = " ".join(previous)
+        trained_reply = choose_reply(query, learned + shared, context=context)
         if trained_reply:
             return trained_reply
         entry = classify_phrase(query)

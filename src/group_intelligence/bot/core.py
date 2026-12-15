@@ -14,6 +14,7 @@ from .history import TelegramLiveHistory
 from ..telegram_json import TelegramJsonImporter, TelegramJsonParser
 from .responses import ResponseEngine
 from ..analysis.lexicon import classify_phrase
+from ..training import sanitize_shared_text
 from .state import State
 
 log = logging.getLogger(__name__)
@@ -139,8 +140,26 @@ class Bot:
             return
         try:
             self.history.store(message)
+            # Learn only explicit human-to-human Telegram reply pairs. We do not
+            # publish group history, names, IDs, or unrelated adjacent messages.
+            parent = message.get("reply_to_message") or {}
+            parent_user = parent.get("from") or {}
+            prompt = sanitize_shared_text(str(parent.get("text") or parent.get("caption") or ""))
+            reply = sanitize_shared_text(str(message.get("text") or message.get("caption") or ""))
+            parent_id = parent_user.get("id")
+            if (user.get("id") is not None and parent_id is not None and prompt and reply
+                    and 2 <= len(prompt) <= 500 and 2 <= len(reply) <= 500
+                    and not parent_user.get("is_bot")
+                    and parent_id not in self.state.opted_out):
+                prompt, reply = " ".join(prompt.split()), " ".join(reply.split())
+                entry = classify_phrase(prompt)
+                examples = [(prompt, reply, entry.intent if entry else "")]
+                group_id = make_group_id(message["chat"]["id"])
+                shared_add = getattr(self.repository, "add_shared_learned_replies", None)
+                if callable(shared_add):
+                    shared_add(group_id, int(user['id']), examples, prompt_user_id=int(parent_id or 0))
         except Exception as error:
-            log.error("не удалось сохранить сообщение %s: %s",
+            log.error("не удалось сохранить сообщение/пример %s: %s",
                       message.get("message_id"), type(error).__name__)
 
     def _is_reply_to_bot(self, message) -> bool:
@@ -231,8 +250,19 @@ class Bot:
             messages = list(self.repository.iter_messages(group_id))
             participants = list(self.repository.iter_participants(group_id))
             if not messages:
-                self._send(message, "Пока мне нечего подвести в итог: в этой группе ещё нет сохранённых сообщений. "
-                           "Когда появится переписка, я смогу показать период, участников и повторяющиеся темы.")
+                learned = self.repository.get_learned_replies(group_id) if hasattr(
+                    self.repository, "get_learned_replies"
+                ) else []
+                shared = self.repository.get_shared_learned_replies() if hasattr(
+                    self.repository, "get_shared_learned_replies"
+                ) else []
+                self._send(
+                    message,
+                    "В этой группе пока нет сохранённой истории.\n"
+                    f"Примеров из TXT в памяти группы: {len(learned)}.\n"
+                    f"Общих примеров для всех групп: {len(shared)}.\n"
+                    "Когда появятся сообщения, я смогу дополнить отчёт темами и активностью."
+                )
                 return
             result = self.responses.analyzer.analyze_group(group_id)
             authors = {p.id: p.display_name for p in participants}
@@ -251,6 +281,9 @@ class Bot:
                 f"• «{item['prompt'][:90]}» → «{item['reply'][:120]}»"
                 for item in learned[:8]
             ) or "Пока не добавлено примеров из TXT."
+            shared = self.repository.get_shared_learned_replies() if hasattr(
+                self.repository, "get_shared_learned_replies"
+            ) else []
             first = min(m.timestamp for m in messages)
             last = max(m.timestamp for m in messages)
             report = (
@@ -259,9 +292,12 @@ class Bot:
                 f"Период: {first:%d.%m.%Y} — {last:%d.%m.%Y}.\n\n"
                 f"Самые активные участники:\n{top_people}\n\n"
                 f"Часто повторяющиеся темы и слова:\n{topics}\n\n"
-                f"Примеры ответов из TXT в моей базе: {len(learned)}.\n{learned_text}\n\n"
-                "Я сохраняю доступные сообщения этой группы и использую их для поиска, "
-                "подсчёта активности и выделения повторяющихся тем. Это реальные данные из базы. "
+                f"Примеры ответов этой группы: {len(learned)}.\n{learned_text}\n"
+                f"Общих обезличенных примеров для всех групп: {len(shared)}.\n\n"
+                "История хранится отдельно по группам. В общую базу попадают только "
+                "тексты пар реплик и примеры из TXT без Telegram ID и названия чата. Имена, написанные в тексте, "
+                "автоматически не удаляются. Статистика и темы ниже рассчитаны "
+                "по истории этой группы. Это реальные данные из базы. "
                 "Я не буду утверждать, что знаю то, чего в переписке нет."
             )
             self._send(message, report)
@@ -293,10 +329,11 @@ class Bot:
         elif name == "import":
             self._import_archive(message, chat)
         elif name == "privacy":
-            self._send(message, "История переписки хранится в PostgreSQL и используется "
-                       "для поиска и статистики группы. /forget_me безвозвратно удаляет "
-                       "ваши сообщения и исходные записи; /remember_me снова разрешает "
-                       "сохранять новые сообщения.")
+            self._send(message, "История переписки хранится отдельно для каждой группы. "
+                       "Общая база получает тексты пар явных ответов и TXT без ID авторов и полной истории чата. "
+                       "Имена и личные данные, если они написаны прямо в репликах, остаются в тексте. "
+                       "/forget_me удаляет ваши сообщения и ваши вклады в общую базу; "
+                       "/remember_me снова разрешает сохранять новые сообщения.")
         elif name in ("forget_me", "remember_me"):
             self._consent(message, name == "forget_me")
         elif name in ("pause", "resume"):
@@ -349,7 +386,7 @@ class Bot:
             return
         try:
             raw = self.api.download_file(file_id, max_bytes=5 * 1024 * 1024)
-            if b"\\x00" in raw:
+            if b"\x00" in raw:
                 raise ValueError("Похоже, это не текстовый TXT-файл.")
             try:
                 content = raw.decode("utf-8-sig")
@@ -365,10 +402,29 @@ class Bot:
             if not callable(add):
                 self._send(message, "Сейчас хранилище не поддерживает сохранение примеров ответов.")
                 return
-            count = add(make_group_id(message["chat"]["id"]), examples)
+            group_id = make_group_id(message["chat"]["id"])
+            from contextlib import nullcontext
+            transaction_factory = getattr(self.repository, "transaction", None)
+            transaction = transaction_factory() if callable(transaction_factory) else nullcontext()
+            with transaction:
+                count = add(group_id, examples)
+                shared_add = getattr(self.repository, "add_shared_learned_replies", None)
+                shared_examples = [
+                    (sanitize_shared_text(prompt), sanitize_shared_text(reply), intent)
+                    for prompt, reply, intent in examples
+                ]
+                shared_examples = [
+                    (prompt, reply, intent) for prompt, reply, intent in shared_examples
+                    if len(prompt) >= 2 and len(reply) >= 2
+                ]
+                shared_count = (
+                    shared_add(group_id, int(pending_key[1]), shared_examples)
+                    if callable(shared_add) and shared_examples else 0
+                )
             self.pending_txt.pop(pending_key, None)
-            self._send(message, f"Готово! Добавил {count} пар «сообщение → ответ» в словарь этой группы. "
-                       "Теперь буду учитывать их при подборе ответов.")
+            self._send(message, f"Готово! Добавил {count} пар в память этой группы и "
+                       f"{shared_count} пар в общую базу знаний. Теперь эти примеры "
+                       "могут помогать Бубену и в других группах.")
         except Exception as error:
             log.exception("не удалось обработать TXT для обучения")
             self._send(message, f"Не получилось обработать TXT: {type(error).__name__}. Попробуй другой файл.")

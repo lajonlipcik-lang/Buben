@@ -282,10 +282,20 @@ class InMemoryMessageRepository:
             (p.group_id, p.id) for p in self._participants.values()
             if p.telegram_peer_id == peer_id
         ]
-        return sum(
+        removed_messages = sum(
             self.forget_participant_messages(group_id, participant_id, evidence=evidence)
             for group_id, participant_id in participants
         )
+        # Shared examples must be removed when either the contributor or the
+        # original prompt author opts out; otherwise deleted data remains reusable.
+        shared = getattr(self, "_shared_learned_replies", {})
+        shared_keys = [
+            key for key in shared
+            if key[1] == int(user_id) or key[2] == int(user_id)
+        ]
+        for key in shared_keys:
+            del shared[key]
+        return removed_messages
 
     # --- исправления ---
     @_locked
@@ -578,6 +588,48 @@ class InMemoryMessageRepository:
         return sorted(bucket.values(),
                       key=lambda item: (item["occurrences"], len(item["reply"])),
                       reverse=True)[:max(1, min(int(limit), 10000))]
+
+    @_locked
+    def add_shared_learned_replies(
+        self, group_id: UUID, contributor_user_id: int,
+        examples: list[tuple[str, str, str]], prompt_user_id: int = 0,
+    ) -> int:
+        if not hasattr(self, "_shared_learned_replies"):
+            self._shared_learned_replies = {}
+        for prompt, reply, intent in examples:
+            key = (group_id, int(contributor_user_id), int(prompt_user_id), prompt, reply)
+            item = self._shared_learned_replies.setdefault(key, {
+                "prompt": prompt, "reply": reply, "intent": intent, "occurrences": 0
+            })
+            item["occurrences"] += 1
+            if intent:
+                item["intent"] = intent
+        return len(examples)
+
+    @_locked
+    def get_shared_learned_replies(self, limit: int = 5000) -> list[dict]:
+        bucket = getattr(self, "_shared_learned_replies", {})
+        combined = {}
+        for item in bucket.values():
+            key = (item["prompt"], item["reply"])
+            aggregate = combined.setdefault(key, {
+                "prompt": item["prompt"], "reply": item["reply"],
+                "intent": item["intent"], "occurrences": 0
+            })
+            aggregate["occurrences"] += item["occurrences"]
+            if item["intent"]:
+                aggregate["intent"] = item["intent"]
+        return sorted(combined.values(),
+                      key=lambda item: (item["occurrences"], len(item["reply"])),
+                      reverse=True)[:max(1, min(int(limit), 10000))]
+
+    @_locked
+    def forget_shared_knowledge_user(self, user_id: int) -> int:
+        bucket = getattr(self, "_shared_learned_replies", {})
+        keys = [key for key in bucket if key[1] == int(user_id) or key[2] == int(user_id)]
+        for key in keys:
+            del bucket[key]
+        return len(keys)
 
     @_locked
     def get_latest_position(self, group_id: UUID) -> int:
