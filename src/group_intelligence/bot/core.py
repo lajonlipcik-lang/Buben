@@ -707,7 +707,7 @@ class Bot:
             mode = data.split(":", 1)[1]
             group_key = self.selected_groups.get(int(owner_id))
             group = self._get_owned_group(int(owner_id), group_key) if group_key else None
-            if mode not in ("import", "testbot") or not group or not self._verify_bot_in_group(group["chat_id"]):
+            if mode not in ("import", "testbot") or not group or not self._verify_group_access(group):
                 self.api.call("answerCallbackQuery", {
                     "callback_query_id": query.get("id", ""),
                     "text": "Не удалось подтвердить привязку или присутствие Бубена в группе.",
