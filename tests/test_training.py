@@ -66,6 +66,16 @@ class TrainingTests(unittest.TestCase):
         ]
         self.assertEqual(choose_reply("привет", examples), "Здравствуй!")
 
+    def test_generic_short_prompts_do_not_select_arbitrary_exact_examples(self):
+        examples = [
+            {"prompt": "Что?", "reply": "Кота, который ехал на самокате)))", "occurrences": 100},
+            {"prompt": "Как дела?", "reply": "Жаль. Тогда без тебя, в шесть собираемся))", "occurrences": 100},
+            {"prompt": "Привет", "reply": "Здравствуй!", "occurrences": 100},
+        ]
+        self.assertIsNone(choose_reply("что?", examples))
+        self.assertIsNone(choose_reply("как дела?", examples))
+        self.assertIsNone(choose_reply("привет", examples))
+
     def test_intent_alone_never_selects_an_unrelated_reply(self):
         examples = [
             {"prompt": "Как дела?", "reply": "Всё отлично", "intent": "greeting.check_in", "occurrences": 100},
