@@ -201,7 +201,7 @@ class BotTests(unittest.TestCase):
         self.assertTrue(self.bot.repository.get_group_words(make_group_id(CHAT)))
 
     def test_bot_answers_when_user_replies_to_its_message_without_waiting(self):
-        self.bot.handle(update("Привет", number=1))
+        self.bot.handle(update("Бубен, привет", number=1))
         sent_message = {"message_id": 900, "from": {
             "id": 999, "is_bot": True, "username": "BubenBot"
         }}
