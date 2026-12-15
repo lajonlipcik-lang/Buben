@@ -282,10 +282,20 @@ class InMemoryMessageRepository:
             (p.group_id, p.id) for p in self._participants.values()
             if p.telegram_peer_id == peer_id
         ]
-        return sum(
+        removed_messages = sum(
             self.forget_participant_messages(group_id, participant_id, evidence=evidence)
             for group_id, participant_id in participants
         )
+        # Shared examples must be removed when either the contributor or the
+        # original prompt author opts out; otherwise deleted data remains reusable.
+        shared = getattr(self, "_shared_learned_replies", {})
+        shared_keys = [
+            key for key in shared
+            if key[1] == int(user_id) or key[2] == int(user_id)
+        ]
+        for key in shared_keys:
+            del shared[key]
+        return removed_messages
 
     # --- исправления ---
     @_locked
