@@ -74,7 +74,9 @@ def extract_pairs(text: str, *, max_pairs: int = 5000) -> list[tuple[str, str, s
     segments: list[list[tuple[str | None, str]]] = []
     current: list[tuple[str | None, str]] = []
     for raw_line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-        if _is_dialogue_boundary(raw_line):
+        # In Claude's corpus, a blank line separates independent dialogues.
+        # Never create a training pair across that boundary.
+        if not raw_line.strip() or _is_dialogue_boundary(raw_line):
             if current:
                 segments.append(current)
                 current = []
@@ -82,6 +84,14 @@ def extract_pairs(text: str, *, max_pairs: int = 5000) -> list[tuple[str, str, s
         if _is_separator_or_metadata(raw_line):
             continue
         speaker, utterance = _speaker_and_utterance(raw_line)
+        # Lines such as "Участник 1: *завтра" are spelling corrections,
+        # not conversational turns. Treat them as a boundary so the turn
+        # before the correction is not paired with a later unrelated reply.
+        if re.match(r"^\*\s*\S", utterance):
+            if current:
+                segments.append(current)
+                current = []
+            continue
         if 2 <= len(utterance) <= 500:
             current.append((speaker, utterance))
     if current:
