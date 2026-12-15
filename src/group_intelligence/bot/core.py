@@ -265,6 +265,7 @@ class Bot:
                 bot_message.setdefault("chat", message["chat"])
                 bot_message.setdefault("text", reply)
                 bot_message.setdefault("date", int(self.now()))
+                bot_message.setdefault("reply_to_message", message)
                 self.history.store(bot_message)
                 bot_author = bot_message.get("from") or {}
                 enqueue_teacher = getattr(self.repository, "enqueue_teacher_message", None)
