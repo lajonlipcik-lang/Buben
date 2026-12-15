@@ -51,7 +51,26 @@ def normalize(text: str) -> str:
 
 def mentions_name(text: str, names: list[str]) -> bool:
     forms = "|".join(re.escape(normalize(n)) for n in names)
-    return re.search(rf"(?<!\w)(?:{forms})(?!\w)", normalize(text)) is not None
+    return re.search(rf"(?<!\\w)(?:{forms})(?!\\w)", normalize(text)) is not None
+
+
+def remove_quoted_text(message: dict, text: str) -> str:
+    """Exclude quoted snippets so quoted bot names do not trigger a reply."""
+    value = text
+    quote = message.get("quote") or {}
+    quoted = quote.get("text") if isinstance(quote, dict) else None
+    if isinstance(quoted, str) and quoted.strip() and quoted in value:
+        value = value.replace(quoted, " ", 1)
+    value = re.sub(r"«[^»]*»|“[^”]*”|„[^“]*“|\"[^\"]*\"|`[^`]*`", " ", value)
+    value = re.sub(r"(?m)^\\s*>.*$", " ", value)
+    return value
+
+
+def mentions_username(text: str, username: str) -> bool:
+    username = username.lstrip("@").strip()
+    if not username:
+        return False
+    return re.search(rf"(?<![\\w@])@{re.escape(username)}(?!\\w)", text, re.IGNORECASE) is not None
 
 
 class Bot:
@@ -189,9 +208,19 @@ class Bot:
         if chat in self.state.paused or self.now() - message["date"] > STALE_SECONDS:
             return
         names = self.state.names.get(chat, DEFAULT_NAMES)
-        addressed_by_name = mentions_name(text, names)
         replied_to = self._is_reply_to_bot(message)
-        if not (addressed_by_name or replied_to):
+        authored_text = remove_quoted_text(message, text)
+        addressed_by_name = mentions_name(authored_text, names)
+        direct_username = mentions_username(authored_text, self.username)
+        forwarded = any(message.get(key) for key in (
+            "forward_origin", "forward_from", "forward_from_chat", "forward_sender_name"
+        ))
+        # Forwarded content is material for group learning, not a request.
+        # A direct reply to Buben remains an explicit trigger.
+        if forwarded and not replied_to:
+            addressed_by_name = False
+            direct_username = False
+        if not (addressed_by_name or direct_username or replied_to):
             return
         # _react is reached only for a name mention or a reply to Buben.
         # Never gate explicit user intent behind a chat cooldown.
