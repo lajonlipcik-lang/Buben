@@ -23,7 +23,9 @@ def extract_pairs(text: str, *, max_pairs: int = 5000) -> list[tuple[str, str, s
     lines = [_utterance(line) for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
     lines = [line for line in lines if 2 <= len(line) <= 500]
     pairs = []
-    # Pair every adjacent turn, not fixed even/odd lines: real chats do not\n    # guarantee that a transcript starts on the same speaker or has two-line blocks.\n    for prompt, reply in zip(lines, lines[1:]):
+    # Pair every adjacent turn, not fixed even/odd lines: real chats do not
+    # guarantee that a transcript starts on the same speaker or has two-line blocks.
+    for prompt, reply in zip(lines, lines[1:]):
         if normalize_phrase(prompt) == normalize_phrase(reply):
             continue
         intent = ""
@@ -50,7 +52,10 @@ def choose_reply(text: str, examples: list[dict], *, context: str = "") -> str |
     entry = classify_phrase(text)
     intent = entry.intent if entry else ""
     context_tokens = _tokens(context)
-    is_followup = len(incoming) <= 3 and bool(re.search(\n        r"\\b(он|она|оно|они|это|этот|эта|тот|его|ее|их|там|туда|такой|такая)\\b",\n        text.casefold(),\n    ))
+    is_followup = len(incoming) <= 3 and bool(re.search(
+        r"\b(он|она|оно|они|это|этот|эта|тот|его|ее|их|там|туда|такой|такая)\b",
+        text.casefold(),
+    ))
     ranked = []
     for item in examples:
         prompt = str(item.get("prompt") or "")
@@ -65,7 +70,8 @@ def choose_reply(text: str, examples: list[dict], *, context: str = "") -> str |
             words = _tokens(prompt)
             overlap = len(incoming & words) / max(1, len(incoming | words))
             same_intent = bool(intent and item.get("intent") == intent)
-            contextual = (0.75 * len(context_tokens & words) / max(1, len(words))\n                          if is_followup else 0.0)
+            contextual = (0.75 * len(context_tokens & words) / max(1, len(words))
+                          if is_followup else 0.0)
             score = max(overlap, contextual, 0.72 if same_intent else 0.0)
         ranked.append((score, count, reply))
     if not ranked:
