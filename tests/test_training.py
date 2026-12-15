@@ -91,7 +91,7 @@ class TrainingTests(unittest.TestCase):
             "Посмотри Интерстеллар",
         )
         self.assertIsNone(
-            choose_reply("Какой фильм посмотреть", examples, context="Мы обсуждали погоду"),
+            choose_reply("Какой фильм посмотреть", examples, context="Завтра куплю хлеб"),
         )
 
     def test_max_pairs_must_be_positive(self):
