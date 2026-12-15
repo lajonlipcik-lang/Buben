@@ -721,7 +721,7 @@ class PostgresMessageRepository:
                 "DELETE FROM group_word_knowledge WHERE contributor_key = %s",
                 (user_key,),
             )
-                queued = conn.execute(
+            queued = conn.execute(
                 "DELETE FROM teacher_message_queue WHERE contributor_key = %s "
                 "OR prompt_author_key = %s", (user_key, user_key)
             )
