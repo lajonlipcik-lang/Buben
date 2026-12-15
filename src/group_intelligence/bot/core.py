@@ -147,7 +147,7 @@ class Bot:
             prompt = sanitize_shared_text(str(parent.get("text") or parent.get("caption") or ""))
             reply = sanitize_shared_text(str(message.get("text") or message.get("caption") or ""))
             parent_id = parent_user.get("id")
-            if (parent_id is not None and prompt and reply
+            if (user.get("id") is not None and parent_id is not None and prompt and reply
                     and 2 <= len(prompt) <= 500 and 2 <= len(reply) <= 500
                     and not parent_user.get("is_bot")
                     and parent_id not in self.state.opted_out):
