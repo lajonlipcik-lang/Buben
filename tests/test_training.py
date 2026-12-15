@@ -14,6 +14,20 @@ class TrainingTests(unittest.TestCase):
         pairs = extract_pairs("Аня: первая\nАня: вторая\nБоб: ответ")
         self.assertEqual(pairs, [("вторая", "ответ", "")])
 
+    def test_ignores_training_headings_and_separator_lines(self):
+        pairs = extract_pairs(
+            "## Диалог 1\nТема: знакомство\nАня: Привет\nБоб: Здравствуй\n"
+            "---\nДиалог 2\nАня: Как дела\nБоб: Хорошо"
+        )
+        self.assertEqual(pairs, [
+            ("Привет", "Здравствуй", "greeting.hello"),
+            ("Как дела", "Хорошо", "greeting.check_in"),
+        ])
+
+    def test_max_pairs_must_be_positive(self):
+        with self.assertRaises(ValueError):
+            extract_pairs("Привет\nПока", max_pairs=0)
+
     def test_shared_text_masks_contact_identifiers(self):
         cleaned = sanitize_shared_text("Пиши @some_user, mail a@example.com, +7 999 123-45-67 https://t.me/test")
         self.assertNotIn("@some_user", cleaned)
@@ -27,6 +41,12 @@ class TrainingTests(unittest.TestCase):
             {"prompt": "Привет", "reply": "Здравствуй!", "occurrences": 2},
         ]
         self.assertEqual(choose_reply("привет", examples), "Здравствуй!")
+
+    def test_intent_alone_never_selects_an_unrelated_reply(self):
+        examples = [
+            {"prompt": "Как дела?", "reply": "Всё отлично", "intent": "greeting.check_in", "occurrences": 100},
+        ]
+        self.assertIsNone(choose_reply("Как поживаешь?", examples))
 
     def test_short_followup_uses_recent_conversation_context(self):
         examples = [
