@@ -169,7 +169,7 @@ class Bot:
                 self._send(message, "Сначала выберите группу командой /groups.")
                 self._show_owned_groups(message, owner_id)
                 return
-            if not self._verify_bot_in_group(group["chat_id"]):
+            if not self._verify_group_access(group):
                 self._send(message, "Бубен больше не состоит в этой группе. Добавьте его обратно и повторите.")
                 return
             self.pending_private_upload[owner_id] = (group_key, name, self.clock() + 600)
@@ -243,6 +243,17 @@ class Bot:
             return False
         return member.get("status") in ("administrator", "member", "creator")
 
+    def _verify_group_access(self, group: dict) -> bool:
+        try:
+            admins = self.api.call("getChatAdministrators", {"chat_id": group["chat_id"]})
+        except ApiError as error:
+            log.warning("не удалось перепроверить владельца группы: %s", error)
+            return False
+        creator = next((item.get("user", {}) for item in admins
+                        if item.get("status") == "creator"), None)
+        return bool(creator and creator.get("id") == group.get("owner_user_id")
+                    and self._verify_bot_in_group(int(group["chat_id"])))
+
     def _receive_private_upload(self, message: dict, owner_id: int) -> None:
         pending = self.pending_private_upload.get(owner_id)
         if not pending or pending[2] <= self.clock():
@@ -251,7 +262,7 @@ class Bot:
             return
         group_key, mode, _expires = pending
         group = self._get_owned_group(owner_id, group_key)
-        if not group or not self._verify_bot_in_group(group["chat_id"]):
+        if not group or not self._verify_group_access(group):
             self.pending_private_upload.pop(owner_id, None)
             self._send(message, "Не удалось подтвердить владельца или присутствие Бубена в группе.")
             return
@@ -281,7 +292,7 @@ class Bot:
             return
         try:
             raw = self.api.download_file(file_id, max_bytes=5 * 1024 * 1024)
-            if b"\\x00" in raw:
+            if b"\x00" in raw:
                 raise ValueError("Файл не похож на текстовый TXT.")
             try:
                 content = raw.decode("utf-8-sig")
