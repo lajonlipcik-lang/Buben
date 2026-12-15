@@ -25,7 +25,7 @@ class GroqTeacher:
                  model: str | None = None, poll_seconds: float = 8.0):
         self.repository = repository
         self.api_key = (api_key or os.getenv("GROQ_API_KEY", "")).strip()
-        self.model = (model or os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")).strip()
+        self.model = (model or os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")).strip()
         self.poll_seconds = poll_seconds
 
     @property
