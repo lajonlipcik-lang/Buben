@@ -29,7 +29,8 @@ class TrainingTests(unittest.TestCase):
             "Участник 1: хахах\n\n"
             "Участник 1: Всем здарова\nУчастник 2: привет"
         )
-        self.assertEqual(pairs, [("Всем здарова", "привет", "greeting.hello")])
+        # "Всем здарова" is not in the curated lexicon; do not invent an intent label.
+        self.assertEqual(pairs, [("Всем здарова", "привет", "")])
 
     def test_spelling_corrections_are_boundaries_not_training_turns(self):
         pairs = extract_pairs(
