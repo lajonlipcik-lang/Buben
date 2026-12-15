@@ -51,8 +51,11 @@ class GroqResponder:
         examples = []
         for item in (learned_examples or [])[-6:]:
             try:
-                prompt, reply = str(item[0]), str(item[1])
-            except (TypeError, IndexError):
+                if isinstance(item, dict):
+                    prompt, reply = str(item.get("prompt", "")), str(item.get("reply", ""))
+                else:
+                    prompt, reply = str(item[0]), str(item[1])
+            except (TypeError, IndexError, KeyError):
                 continue
             if prompt.strip() and reply.strip():
                 examples.append({"prompt": prompt[:250], "reply": reply[:350]})
