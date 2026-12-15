@@ -501,8 +501,6 @@ class Bot:
                        "/remember_me снова разрешает сохранять новые сообщения.")
         elif name in ("forget_me", "remember_me"):
             self._consent(message, name == "forget_me")
-.join(forms)}")
-', '.join(forms)}")
 
     def _handle_callback(self, query: dict) -> None:
         data = query.get("data")
