@@ -31,16 +31,24 @@ class ResponseEngine:
         self.llm = None
 
     @staticmethod
-    def _insult_comeback(query: str) -> str | None:
+    def _insult_word(query: str) -> str | None:
+        """Catch common direct insults and colloquial/morphological variants."""
         value = query.casefold().replace("ё", "е")
         insult = re.search(
-            r"\b(?:даун|дебил|идиот|туп(?:ой|ица|арь)|мудак|мудила|кретин|долбоеб|"
-            r"уебок|свин|сука|гандон|чмо|петух|лох|придурок|пидор|урод|гнида|сволочь)\b",
+            r"(?<![а-я])(?:даун\w*|дебил\w*|идиот\w*|туп\w*|дурак\w*|дура\w*|"
+            r"мудак\w*|мудил\w*|кретин\w*|долбоеб\w*|долбоебин\w*|уеб\w*|"
+            r"свин\w*|сука\w*|гандон\w*|чмо\w*|петух\w*|лох\w*|придур\w*|"
+            r"пидор\w*|урод\w*|гнид\w*|сволоч\w*|твар\w*|мраз\w*|"
+            r"кончен\w*|еблан\w*|шизик\w*)(?![а-я])",
             value,
         )
-        if not insult:
+        return insult.group(0) if insult else None
+
+    @staticmethod
+    def _insult_comeback(query: str) -> str | None:
+        word = ResponseEngine._insult_word(query)
+        if not word:
             return None
-        word = insult.group(0)
         if word in {"даун", "дебил", "идиот", "тупой", "тупица", "тупарь",
                     "кретин", "долбоеб", "уебок", "придурок"}:
             replies = (
@@ -120,9 +128,10 @@ class ResponseEngine:
             r"что писали последним|о чем последнее)\b",
             query, re.I,
         ))
-        insult_reply = self._insult_comeback(query)
-        if insult_reply:
-            return insult_reply
+        insult_word = self._insult_word(query)
+        insult_fallback = self._insult_comeback(query) if insult_word else None
+        # Explicit insults go through the live Groq responder first. The local
+        # comeback is only a safety net if Groq is unavailable or returns nothing.
         if use_llm and self.llm is not None and not local_data_request:
             try:
                 observations = (
@@ -137,11 +146,18 @@ class ResponseEngine:
                     context=llm_context,
                     learned_examples=learned[-8:],
                     observations=observations,
+                    interaction_hint=(
+                        "Пользователь прямо оскорбляет Бубена. Ответь ему коротко, резко и по-человечески, "
+                        "в том же разговорном регистре. Не уходи в уточнения и не отвечай вежливым шаблоном."
+                        if insult_word else ""
+                    ),
                 )
                 if isinstance(answer, str) and answer.strip():
                     return answer.strip()
             except Exception as error:
                 log.warning("Groq conversational responder failed: %s", type(error).__name__)
+        if insult_fallback:
+            return insult_fallback
         if not reply_to_bot and re.search(r"\bкак дела\b", query) and len(query.split()) <= 5:
             return random.choice((
                 "Да нормально всё 😄 А у тебя как дела?",
