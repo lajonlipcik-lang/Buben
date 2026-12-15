@@ -139,8 +139,29 @@ class Bot:
             return
         try:
             self.history.store(message)
+            # Learn only explicit human-to-human Telegram reply pairs. We do not
+            # publish group history, names, IDs, or unrelated adjacent messages.
+            parent = message.get("reply_to_message") or {}
+            parent_user = parent.get("from") or {}
+            prompt = str(parent.get("text") or parent.get("caption") or "").strip()
+            reply = str(message.get("text") or message.get("caption") or "").strip()
+            parent_id = parent_user.get("id")
+            if (prompt and reply and 2 <= len(prompt) <= 500 and 2 <= len(reply) <= 500
+                    and not parent_user.get("is_bot")
+                    and parent_id not in self.state.opted_out):
+                from ..training import _utterance
+                prompt, reply = _utterance(prompt), _utterance(reply)
+                entry = classify_phrase(prompt)
+                examples = [(prompt, reply, entry.intent if entry else "")]
+                group_id = make_group_id(message["chat"]["id"])
+                local_add = getattr(self.repository, "add_learned_replies", None)
+                shared_add = getattr(self.repository, "add_shared_learned_replies", None)
+                if callable(local_add):
+                    local_add(group_id, examples)
+                if callable(shared_add):
+                    shared_add(examples)
         except Exception as error:
-            log.error("не удалось сохранить сообщение %s: %s",
+            log.error("не удалось сохранить сообщение/пример %s: %s",
                       message.get("message_id"), type(error).__name__)
 
     def _is_reply_to_bot(self, message) -> bool:
@@ -365,10 +386,14 @@ class Bot:
             if not callable(add):
                 self._send(message, "Сейчас хранилище не поддерживает сохранение примеров ответов.")
                 return
-            count = add(make_group_id(message["chat"]["id"]), examples)
+            group_id = make_group_id(message["chat"]["id"])
+            count = add(group_id, examples)
+            shared_add = getattr(self.repository, "add_shared_learned_replies", None)
+            shared_count = shared_add(examples) if callable(shared_add) else 0
             self.pending_txt.pop(pending_key, None)
-            self._send(message, f"Готово! Добавил {count} пар «сообщение → ответ» в словарь этой группы. "
-                       "Теперь буду учитывать их при подборе ответов.")
+            self._send(message, f"Готово! Добавил {count} пар в память этой группы и "
+                       f"{shared_count} пар в общую базу знаний. Теперь эти примеры "
+                       "могут помогать Бубену и в других группах.")
         except Exception as error:
             log.exception("не удалось обработать TXT для обучения")
             self._send(message, f"Не получилось обработать TXT: {type(error).__name__}. Попробуй другой файл.")
