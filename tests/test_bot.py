@@ -187,7 +187,13 @@ class BotTests(unittest.TestCase):
         }
         self.bot.handle(incoming)
         examples = self.bot.repository.get_learned_replies(make_group_id(CHAT))
-        self.assertEqual(len(examples), 2)
+        self.assertEqual(len(examples), 3)
+        self.assertIn(("Здравствуй, дружище", "Как дела?"), {
+            (item["prompt"], item["reply"]) for item in examples
+        })
+        self.assertIn(("Как дела?", "Всё отлично"), {
+            (item["prompt"], item["reply"]) for item in examples
+        })
         self.assertEqual(self.bot.responses.respond(CHAT, "Привет", DEFAULT_NAMES), "Здравствуй, дружище")
         self.assertNotIn((CHAT, 1), self.bot.pending_txt)
 
