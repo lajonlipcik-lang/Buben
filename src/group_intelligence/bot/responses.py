@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from collections import Counter
+from collections import Counter, deque
 
 from ..analysis import ConversationAnalyzer
 from ..analysis.lexicon import classify_phrase
@@ -35,7 +35,7 @@ class ResponseEngine:
         # without exposing other groups' raw history or participant identities.
         # The incoming message is already stored by the Telegram handler. Exclude it
         # and use the previous 12 messages from this group as bounded context.
-        history = list(self.repository.iter_messages(group_id))
+        history = list(deque(self.repository.iter_messages(group_id), maxlen=13))
         previous = [message.text for message in history[:-1] if message.text][-12:]
         context = " ".join(previous)
         trained_reply = choose_reply(query, learned + shared, context=context)
