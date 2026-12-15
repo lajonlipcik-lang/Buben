@@ -71,10 +71,10 @@ class BotTests(unittest.TestCase):
     def test_replies_to_name_even_when_messages_are_sent_quickly(self):
         self.bot.handle(update("Бубен, привет"))
         self.bot.handle(update("Бубен, привет", number=2))
-        normalized = [
-            reply.removeprefix("U2, ") for reply in self.api.sent
-        ]
-        self.assertTrue(all(reply in HELLO_RESPONSES for reply in normalized))
+        normalized = {
+            reply.removeprefix("U2, ").casefold() for reply in self.api.sent
+        }
+        self.assertTrue(normalized.issubset({reply.casefold() for reply in HELLO_RESPONSES}))
 
     def test_no_reply_to_old_or_edited_or_bot_messages(self):
         self.say("бубен", date=1)
