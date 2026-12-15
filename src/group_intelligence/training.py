@@ -35,6 +35,14 @@ def _speaker_and_utterance(line: str) -> tuple[str | None, str]:
     return speaker, re.sub(r"\s+", " ", line).strip(" \t-–—")
 
 
+def _is_dialogue_boundary(line: str) -> bool:
+    value = line.strip().lstrip("#").strip()
+    return bool(
+        re.fullmatch(r"[-_=*~]{3,}", value)
+        or re.match(r"^(?:диалог|разговор|сцена)\s*#?\d+\b", value, re.I)
+    )
+
+
 def _is_separator_or_metadata(line: str) -> bool:
     value = line.strip()
     if not value:
@@ -63,24 +71,33 @@ def extract_pairs(text: str, *, max_pairs: int = 5000) -> list[tuple[str, str, s
     """Extract adjacent turns; skip metadata, repeated same-speaker turns and bad limits."""
     if max_pairs < 1:
         raise ValueError("max_pairs должен быть не меньше 1")
-    lines = []
+    segments: list[list[tuple[str | None, str]]] = []
+    current: list[tuple[str | None, str]] = []
     for raw_line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        if _is_dialogue_boundary(raw_line):
+            if current:
+                segments.append(current)
+                current = []
+            continue
         if _is_separator_or_metadata(raw_line):
             continue
         speaker, utterance = _speaker_and_utterance(raw_line)
         if 2 <= len(utterance) <= 500:
-            lines.append((speaker, utterance))
+            current.append((speaker, utterance))
+    if current:
+        segments.append(current)
 
     pairs: list[tuple[str, str, str]] = []
-    for (prompt_speaker, prompt), (reply_speaker, reply) in zip(lines, lines[1:]):
-        if prompt_speaker and reply_speaker and prompt_speaker == reply_speaker:
-            continue
-        if normalize_phrase(prompt) == normalize_phrase(reply):
-            continue
-        entry = classify_phrase(prompt)
-        pairs.append((prompt, reply, entry.intent if entry else ""))
-        if len(pairs) >= max_pairs:
-            break
+    for lines in segments:
+        for (prompt_speaker, prompt), (reply_speaker, reply) in zip(lines, lines[1:]):
+            if prompt_speaker and reply_speaker and prompt_speaker == reply_speaker:
+                continue
+            if normalize_phrase(prompt) == normalize_phrase(reply):
+                continue
+            entry = classify_phrase(prompt)
+            pairs.append((prompt, reply, entry.intent if entry else ""))
+            if len(pairs) >= max_pairs:
+                return pairs
     return pairs
 
 
