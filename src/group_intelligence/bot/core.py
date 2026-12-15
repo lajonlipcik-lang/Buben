@@ -122,8 +122,9 @@ class Bot:
         self._send(
             message,
             "Привет! Я Бубен. Меня можно добавить в любую группу Telegram.\n\n"
-            "В группе я буду сохранять историю переписки, анализировать её и отвечать, "
-            "могу сам поддержать разговор и отвечаю, если мне пишут в ответ. В личных сообщениях я не веду диалог.",
+            "В группе я буду сохранять историю переписки и анализировать её. "
+            "Я отвечаю, когда ко мне обращаются по имени или отвечают на моё сообщение. "
+            "Обычные разговоры участников не перебиваю. В личных сообщениях я не веду диалог.",
             reply_markup={"inline_keyboard": [[{
                 "text": "Добавить Бубена в группу", "url": url
             }]]},
@@ -184,14 +185,11 @@ class Bot:
         return bool(author.get("is_bot") and username == self.username)
 
     def _is_natural_prompt(self, text: str) -> bool:
-        # Вступает в разговор без имени на понятные реплики и вопросы.
-        if classify_phrase(text) is not None:
-            return True
-        value = normalize(text).strip()
-        return bool(re.search(
-            r"(?:\?|\b(?:кто|что|где|когда|почему|зачем|как|сколько|какой|какая|какие|чего|че|чем|куда|откуда)\b)",
-            value,
-        ))
+        # Не начинаем разговор по одному лишь вопросительному знаку или
+        # общим словам: вопросы в группе обычно адресованы другим людям.
+        # Самостоятельные реплики отключены; вход только через имя/упоминание
+        # или Telegram reply на сообщение Бубена.
+        return False
 
     def _react(self, message, text) -> None:
         chat = message["chat"]["id"]
@@ -200,7 +198,7 @@ class Bot:
         names = self.state.names.get(chat, DEFAULT_NAMES)
         addressed_by_name = mentions_name(text, names)
         replied_to = self._is_reply_to_bot(message)
-        if not (addressed_by_name or replied_to or self._is_natural_prompt(text)):
+        if not (addressed_by_name or replied_to):
             return
         moment = self.clock()
         # Explicitly addressed messages and replies to Buben must never be
