@@ -46,6 +46,15 @@ def main() -> None:
     api.call("setMyCommands", {"commands": [
         {"command": c, "description": d} for c, d in COMMANDS]})
     bot = Bot(api, state, me["username"], repository=repository)
+    # The teacher is a background worker: it never calls Groq in the reply path.
+    from ..teacher import GroqTeacher
+    teacher = GroqTeacher(repository)
+    if teacher.enabled:
+        import threading
+        threading.Thread(target=teacher.run_forever, name="buben-groq-teacher",
+                         daemon=True).start()
+    else:
+        log.info("GROQ_API_KEY is not set; automatic local history storage remains active")
     log.info("запущен; принимает любые группы и супергруппы")
     offset, delay = 0, 1
     while True:
