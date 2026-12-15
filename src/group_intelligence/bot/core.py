@@ -184,13 +184,6 @@ class Bot:
         username = str(author.get("username") or "").casefold()
         return bool(author.get("is_bot") and username == self.username)
 
-    def _is_natural_prompt(self, text: str) -> bool:
-        # Не начинаем разговор по одному лишь вопросительному знаку или
-        # общим словам: вопросы в группе обычно адресованы другим людям.
-        # Самостоятельные реплики отключены; вход только через имя/упоминание
-        # или Telegram reply на сообщение Бубена.
-        return False
-
     def _react(self, message, text) -> None:
         chat = message["chat"]["id"]
         if chat in self.state.paused or self.now() - message["date"] > STALE_SECONDS:
@@ -200,16 +193,9 @@ class Bot:
         replied_to = self._is_reply_to_bot(message)
         if not (addressed_by_name or replied_to):
             return
-        moment = self.clock()
-        # Explicitly addressed messages and replies to Buben must never be
-        # swallowed by the per-chat cooldown. The cooldown only limits
-        # unsolicited natural prompts, which can otherwise make the bot noisy.
-        explicitly_addressed = addressed_by_name or replied_to
-        if not explicitly_addressed and moment - self.last_reply.get(chat, float("-inf")) < self.cooldown:
-            return
+        # _react is reached only for a name mention or a reply to Buben.
+        # Never gate explicit user intent behind a chat cooldown.
         reply = self.responses.respond(chat, text, names)
-        if not explicitly_addressed:
-            self.last_reply[chat] = moment
         self._send(message, reply)
 
     def _is_admin(self, message, anonymous_admin) -> bool:
