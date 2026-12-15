@@ -153,10 +153,7 @@ class Bot:
                 entry = classify_phrase(prompt)
                 examples = [(prompt, reply, entry.intent if entry else "")]
                 group_id = make_group_id(message["chat"]["id"])
-                local_add = getattr(self.repository, "add_learned_replies", None)
                 shared_add = getattr(self.repository, "add_shared_learned_replies", None)
-                if callable(local_add):
-                    local_add(group_id, examples)
                 if callable(shared_add):
                     shared_add(group_id, int(user['id']), examples, prompt_user_id=int(parent_id or 0))
         except Exception as error:
@@ -285,7 +282,7 @@ class Bot:
                 f"Примеры ответов этой группы: {len(learned)}.\n{learned_text}\n"
                 f"Общих обезличенных примеров для всех групп: {len(shared)}.\n\n"
                 "История хранится отдельно по группам. В общую базу попадают только "
-                "обезличенные пары реплик и примеры из TXT. Статистика и темы ниже рассчитаны "
+                "тексты пар реплик и примеры из TXT без авторов и метаданных. Статистика и темы ниже рассчитаны "
                 "по истории этой группы. Это реальные данные из базы. "
                 "Я не буду утверждать, что знаю то, чего в переписке нет."
             )
@@ -319,7 +316,7 @@ class Bot:
             self._import_archive(message, chat)
         elif name == "privacy":
             self._send(message, "История переписки хранится отдельно для каждой группы. "
-                       "Общая база получает только обезличенные пары реплик из явных ответов "
+                       "Общая база получает только тексты пар реплик из явных ответов "
                        "и TXT, без имён и истории чата, чтобы Бубен мог учиться между группами. "
                        "/forget_me удаляет ваши сообщения и ваши вклады в общую базу; "
                        "/remember_me снова разрешает сохранять новые сообщения.")
