@@ -177,6 +177,15 @@ class PostgresMessageRepository:
         return {"group_id": row[0], "chat_id": int(row[1]), "title": row[2],
                 "owner_user_id": int(row[3])}
 
+    def get_group_import_sources(self, group_id: UUID) -> list[dict[str, Any]]:
+        with self._connection() as conn:
+            rows = conn.execute(
+                "SELECT source_format, snapshot_at FROM imports "
+                "WHERE group_id = %s ORDER BY snapshot_at DESC LIMIT 20",
+                (group_id,),
+            ).fetchall()
+        return [{"source_format": row[0], "snapshot_at": row[1]} for row in rows]
+
     def register_import(self, info: ImportInfo) -> None:
         with self._connection() as conn:
             row = conn.execute(
