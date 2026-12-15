@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import random
+import logging
 from collections import Counter, deque
 
 from ..analysis import ConversationAnalyzer
@@ -10,6 +11,8 @@ from ..analysis.lexicon import classify_phrase
 from ..analysis.vocabulary import classify_word, extract_word_observations, normalize_word
 from ..training import choose_reply
 from ..ids import make_group_id
+
+log = logging.getLogger(__name__)
 
 
 def _clean_query(text: str, names: list[str]) -> str:
