@@ -633,11 +633,10 @@ class InMemoryMessageRepository:
                 "shared_removed": len(record["shared"])}
 
     @_locked
-    @_locked
-    def observe_group_words(self, group_id: UUID, words: list[tuple[str, str]]) -> int:
-        """Keep a durable-adapter-compatible word frequency/category view in memory."""
+    def observe_group_words(self, group_id: UUID, contributor_user_id: int,
+                            words: list[tuple[str, str]]) -> int:
+        """Keep per-author word contributions so /forget_me stays complete."""
         bucket = getattr(self, "_group_word_knowledge", {})
-        group = bucket.setdefault(group_id, {})
         from datetime import datetime, UTC
         now = datetime.now(UTC)
         for word, category in words:
@@ -645,7 +644,8 @@ class InMemoryMessageRepository:
             category = str(category).strip() or "прочее"
             if len(word) < 2:
                 continue
-            item = group.setdefault(word, {
+            key = (group_id, int(contributor_user_id), word)
+            item = bucket.setdefault(key, {
                 "word": word, "category": category, "occurrences": 0,
                 "first_seen": now, "last_seen": now,
             })
@@ -659,15 +659,26 @@ class InMemoryMessageRepository:
     @_locked
     def get_group_words(self, group_id: UUID, word: str | None = None,
                         limit: int = 30) -> list[dict]:
-        group = getattr(self, "_group_word_knowledge", {}).get(group_id, {})
-        if word:
-            item = group.get(str(word).casefold().replace("ё", "е"))
-            return [] if item is None else [dict(item)]
-        return [dict(item) for item in sorted(
-            group.values(),
-            key=lambda item: (-item["occurrences"], -item["last_seen"].timestamp(), item["word"])
-        )[:max(1, min(int(limit), 200))]]
+        bucket = getattr(self, "_group_word_knowledge", {})
+        combined = {}
+        target = str(word).casefold().replace("ё", "е") if word else None
+        for (stored_group, _author, stored_word), item in bucket.items():
+            if stored_group != group_id or (target is not None and stored_word != target):
+                continue
+            aggregate = combined.setdefault(stored_word, {
+                "word": stored_word, "category": item["category"], "occurrences": 0,
+                "first_seen": item["first_seen"], "last_seen": item["last_seen"],
+            })
+            aggregate["occurrences"] += item["occurrences"]
+            if item["category"] != "прочее":
+                aggregate["category"] = item["category"]
+            aggregate["first_seen"] = min(aggregate["first_seen"], item["first_seen"])
+            aggregate["last_seen"] = max(aggregate["last_seen"], item["last_seen"])
+        values = sorted(combined.values(),
+                        key=lambda item: (-item["occurrences"], -item["last_seen"].timestamp(), item["word"]))
+        return values[:1] if target is not None else values[:max(1, min(int(limit), 200))]
 
+    @_locked
     def add_learned_replies(self, group_id: UUID, examples: list[tuple[str, str, str]]) -> int:
         bucket = self._learned_replies.setdefault(group_id, {})
         for prompt, reply, intent in examples:
@@ -727,7 +738,11 @@ class InMemoryMessageRepository:
         keys = [key for key in bucket if key[1] == int(user_id) or key[2] == int(user_id)]
         for key in keys:
             del bucket[key]
-        return len(keys)
+        word_bucket = getattr(self, "_group_word_knowledge", {})
+        word_keys = [key for key in word_bucket if key[1] == int(user_id)]
+        for key in word_keys:
+            del word_bucket[key]
+        return len(keys) + len(word_keys)
 
     @_locked
     def get_latest_position(self, group_id: UUID) -> int:
