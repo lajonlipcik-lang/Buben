@@ -107,6 +107,7 @@ class ResponseEngine:
                 "confusion.clarification": "Поясни чуть-чуть, а то я не совсем уловил.",
                 "apology.sorry": "Да забей, всё нормально 🙂",
                 "question.where": "Да тут, с вами 😄 А ты где?",
+                "question.presence": "Да, я здесь 🙂 Что хотел?",
                 "invitation.join": "Я за 😄 Куда двигаемся?",
                 "emotion.positive": "Вот это настрой 😄",
                 "emotion.negative": "Похоже, ситуация неприятная. Что случилось?",
@@ -169,7 +170,8 @@ class ResponseEngine:
         observations = extract_word_observations(query)
         if observations:
             selected = next(
-                ((word, category) for word, category in observations if category != "прочее"),
+                ((word, category) for word, category in observations
+                 if category not in ("прочее", "вопросы", "время", "действия")),
                 max(observations, key=lambda item: len(item[0])),
             )
             word, category = selected
