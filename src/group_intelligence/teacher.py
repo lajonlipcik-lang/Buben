@@ -63,6 +63,7 @@ class GroqTeacher:
         jobs = self.repository.claim_teacher_jobs(limit=limit)
         if not jobs:
             return 0
+        log.info("teacher claimed jobs=%s", len(jobs))
         grouped = defaultdict(list)
         for job in jobs:
             grouped[job["group_id"]].append(job)
@@ -89,10 +90,14 @@ class GroqTeacher:
                     {"role": "user", "content": json.dumps(transcript, ensure_ascii=False)},
                 ])
                 observations = result.get("observations", [])
-                if isinstance(observations, list):
+                clean_observations = (
+                    [str(x)[:500] for x in observations[:12]
+                     if isinstance(x, str) and x.strip()]
+                    if isinstance(observations, list) else []
+                )
+                if clean_observations:
                     self.repository.save_teacher_observations(
-                        group_id, [str(x)[:500] for x in observations[:12]
-                                   if isinstance(x, str) and x.strip()], len(batch))
+                        group_id, clean_observations, len(batch))
                 accepted = []
                 for item in result.get("examples", []) if isinstance(result.get("examples", []), list) else []:
                     if not isinstance(item, dict):
@@ -116,10 +121,16 @@ class GroqTeacher:
                             value = sanitize_shared_text(str(variant))[:500]
                             if value and value.casefold() != reply.casefold() and len(value) >= 2:
                                 accepted.append((prompt, value, "", *provenance))
-                if accepted:
+                saved_examples = (
                     self.repository.add_teacher_learned_replies(group_id, accepted)
+                    if accepted else 0
+                )
                 self.repository.finish_teacher_jobs([job["id"] for job in batch])
                 completed += len(batch)
+                log.info(
+                    "teacher batch completed group=%s jobs=%s observations=%s learned_examples=%s",
+                    str(group_id)[:8], len(batch), len(clean_observations), saved_examples,
+                )
             except urllib.error.HTTPError as error:
                 try:
                     detail = error.read(1000).decode("utf-8", errors="replace")
@@ -127,14 +138,16 @@ class GroqTeacher:
                     detail = ""
                 # Provider error bodies contain diagnostics, never authorization headers.
                 log.warning(
-                    "Groq teacher HTTP failure: status=%s reason=%s body=%s",
-                    error.code, str(error.reason)[:160], detail[:700],
+                    "Groq teacher batch failed group=%s jobs=%s status=%s reason=%s body=%s",
+                    str(group_id)[:8], len(batch), error.code,
+                    str(error.reason)[:160], detail[:700],
                 )
                 self.repository.fail_teacher_jobs(
                     [job["id"] for job in batch], f"HTTP {error.code}"
                 )
             except Exception as error:
-                log.warning("Groq teacher batch failed (%s)", type(error).__name__)
+                log.warning("Groq teacher batch failed group=%s jobs=%s error=%s",
+                            str(group_id)[:8], len(batch), type(error).__name__)
                 self.repository.fail_teacher_jobs([job["id"] for job in batch],
                                                   type(error).__name__)
         return completed
