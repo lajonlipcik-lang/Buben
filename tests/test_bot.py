@@ -423,7 +423,8 @@ class BotTests(unittest.TestCase):
                             update("Бубен, привет", number=8)]
         with self.assertLogs("group_intelligence.bot", "ERROR"):
             self.assertEqual(poll(self.api, self.bot, 0), 9)
-        self.assertEqual(self.api.sent, [HELLO])
+        self.assertEqual(len(self.api.sent), 1)
+        self.assertIn(self.api.sent[0], HELLO_RESPONSES)
 
 
 class ApiTests(unittest.TestCase):
