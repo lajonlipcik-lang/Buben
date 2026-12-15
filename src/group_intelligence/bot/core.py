@@ -44,7 +44,6 @@ PRIVATE_COMMANDS = [
     ("start", "управление Бубеном"),
     ("help", "список команд"),
     ("groups", "мои подключённые группы"),
-    ("bindgroup", "подключить группу"),
     ("import", "импорт истории выбранной группы"),
     ("testbot", "проверить TXT без сохранения в базу"),
 ]
@@ -100,6 +99,9 @@ class Bot:
         self.pending_group_confirmations: dict[str, tuple[dict, float]] = {}
 
     def handle(self, update: dict) -> None:
+        if "my_chat_member" in update:
+            self._handle_my_chat_member(update["my_chat_member"])
+            return
         if "callback_query" in update:
             self._handle_callback(update["callback_query"])
             return
@@ -136,10 +138,7 @@ class Bot:
 
         if command:
             if not edited:
-                if command[0] == "start" and command[1].startswith("bind_"):
-                    self._handle_group_bind_start(message, command[1][5:])
-                else:
-                    self._run(message, *command, anonymous_admin)
+                self._run(message, *command, anonymous_admin)
             return
         if message.get("document") and not edited:
             # Documents in groups remain ordinary chat history; training imports are private-only.
@@ -150,6 +149,41 @@ class Bot:
         if text and not edited:
             self._react(message, text)
 
+    def _handle_my_chat_member(self, event: dict) -> None:
+        """Automatically register a group when Telegram reports that the bot was added."""
+        chat = event.get("chat") or {}
+        if chat.get("type") not in ("group", "supergroup"):
+            return
+        new_member = event.get("new_chat_member") or {}
+        old_member = event.get("old_chat_member") or {}
+        new_status = new_member.get("status")
+        old_status = old_member.get("status")
+        if new_status not in ("member", "administrator", "creator") or new_status == old_status:
+            return
+        try:
+            bot_id = self.api.call("getMe").get("id")
+            if (new_member.get("user") or {}).get("id") != bot_id:
+                return
+            admins = self.api.call("getChatAdministrators", {"chat_id": chat["id"]})
+        except (ApiError, AttributeError, TypeError) as error:
+            log.warning("не удалось зарегистрировать добавленную группу: %s", error)
+            return
+        creator = next((item.get("user", {}) for item in admins if item.get("status") == "creator"), None)
+        if not creator or not creator.get("id"):
+            log.warning("Telegram не вернул создателя добавленной группы %s", chat["id"])
+            return
+        owner_id = int(creator["id"])
+        group_id = make_group_id(chat["id"])
+        title = str(chat.get("title") or chat["id"])
+        save = getattr(self.repository, "save_group_owner", None)
+        if callable(save):
+            save(group_id, int(chat["id"]), owner_id, title)
+        else:
+            record = {"group_id": str(group_id), "chat_id": int(chat["id"]),
+                      "owner_user_id": owner_id, "title": title}
+            self._owner_groups.setdefault(owner_id, {})[record["group_id"]] = record
+        log.info("группа %s автоматически добавлена в управление владельца %s", chat["id"], owner_id)
+
     def _run_private(self, message, name: str, argument: str = "") -> None:
         if name == "":
             return
@@ -158,14 +192,10 @@ class Bot:
             return
         if name == "help":
             self._send(message,
-                "Управление Бубеном — только здесь, в личном чате:\n"
-                "/bindgroup — подключить группу\n"
+                "Справка по управлению Бубеном в личке:\n"
                 "/groups — мои группы и кнопки управления\n"
                 "/import — импорт JSON-архива выбранной группы\n"
                 "/testbot — проверить TXT без записи в постоянную базу.")
-            return
-        if name == "bindgroup":
-            self._begin_group_binding(message, int(message["from"]["id"]))
             return
         if name == "groups":
             self._show_owned_groups(message, int(message["from"]["id"]))
@@ -193,8 +223,8 @@ class Bot:
         groups = self._list_owned_groups(owner_id)
         if not groups:
             self._send(message,
-                "Пока нет подключённых групп. Нажмите «Подключить группу» или отправьте /bindgroup прямо здесь, в личке. "
-                "После добавления Бубена я сам проверю создателя группы, а вы подтвердите подключение здесь.")
+                "Пока нет групп, добавленных в управление. Сначала добавьте Бубена в нужную Telegram-группу. "
+                "После добавления Telegram автоматически зарегистрирует группу в личке.")
             return
         keyboard = [[{"text": str(item.get("title") or item["chat_id"])[:60],
                       "callback_data": "buben_pick:" + str(item["group_id"])}]
@@ -472,11 +502,10 @@ class Bot:
     def _send_private_start(self, message) -> None:
         self._send(
             message,
-            "Привет! Я Бубен. Здесь находится всё управление: подключение групп, импорт истории, проверка TXT и синхронизация. "
-            "В группе ничего вводить для настройки не нужно.\n\n"
-            "Нажмите «Подключить группу». Я проверю, что вы её создатель, и попрошу подтвердить подключение здесь, в личке.",
+            "Привет! Я Бубен. Добавьте меня в нужную Telegram-группу — я начну работать там автоматически. "
+            "Никаких команд для подключения в группе вводить не нужно.\n\n"
+            "Управление подключёнными группами, импорт истории и проверка TXT доступны только здесь, в личке.",
             reply_markup={"inline_keyboard": [
-                [{"text": "➕ Подключить группу", "callback_data": "buben_begin_bind"}],
                 [{"text": "📂 Мои группы", "callback_data": "buben_show_groups"}],
                 [{"text": "📥 Импорт JSON", "callback_data": "buben_mode:import"},
                  {"text": "🧪 Проверить TXT", "callback_data": "buben_mode:testbot"}],
@@ -656,10 +685,15 @@ class Bot:
             return
         group_id = make_group_id(chat)
 
-        if name in ("help", "start"):
+        if name == "start":
             names = self.state.names.get(chat, DEFAULT_NAMES)
-            listing = "\n".join(f"/{c} — {d}" for c, d in COMMANDS)
-            self._send(message, f"Напишите «{names[0]}», и я отвечу.\n\n{listing}")
+            self._send(message,
+                f"Я Бубен. Обращайтесь ко мне по имени «{names[0]}» — и я подключусь к разговору. "
+                "Историю этой группы я изучаю автоматически.")
+        elif name == "help":
+            listing = "\n".join(f"/{c} — {d}" for c, d in COMMANDS if c != "start")
+            self._send(message, "Команды этой группы:\n" + listing +
+                       "\n\nУправление группами, импорт и проверка TXT доступны только в личке Бубена.")
         elif name == "status":
             here = list(self.repository.iter_messages(group_id))
             since = (f" с {min(m.timestamp for m in here):%d.%m.%Y %H:%M} UTC"
@@ -827,15 +861,6 @@ class Bot:
         message = query.get("message") or {}
         user = query.get("from") or {}
         chat_info = message.get("chat") or {}
-        if data == "buben_begin_bind":
-            owner_id = user.get("id")
-            if chat_info.get("type") != "private" or not owner_id or chat_info.get("id") != owner_id:
-                self.api.call("answerCallbackQuery", {"callback_query_id": query.get("id", ""),
-                    "text": "Откройте личный чат с Бубеном.", "show_alert": True})
-                return
-            self.api.call("answerCallbackQuery", {"callback_query_id": query.get("id", "")})
-            self._begin_group_binding(message, int(owner_id))
-            return
         if data == "buben_show_groups":
             owner_id = user.get("id")
             if chat_info.get("type") != "private" or not owner_id or chat_info.get("id") != owner_id:
@@ -844,9 +869,6 @@ class Bot:
                 return
             self.api.call("answerCallbackQuery", {"callback_query_id": query.get("id", "")})
             self._show_owned_groups(message, int(owner_id))
-            return
-        if data.startswith("buben_confirm_bind:"):
-            self._confirm_group_binding(query, data.split(":", 1)[1])
             return
         if data.startswith(("buben_pick:", "buben_mode:")):
             owner_id = user.get("id")
