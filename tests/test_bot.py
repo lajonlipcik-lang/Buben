@@ -191,6 +191,23 @@ class BotTests(unittest.TestCase):
         self.assertEqual(self.bot.responses.respond(CHAT, "Привет", DEFAULT_NAMES), "Здравствуй, дружище")
         self.assertNotIn((CHAT, 1), self.bot.pending_txt)
 
+    def test_explicit_reply_teaches_shared_knowledge_for_another_group(self):
+        self.say("Сегодня дождь", number=1, reply_to_message={
+            "message_id": 77,
+            "from": {"id": 8, "is_bot": False, "first_name": "Other"},
+            "text": "Какая сегодня погода?"
+        })
+        other_group = CHAT - 100
+        self.assertEqual(
+            self.bot.responses.respond(other_group, "Какая сегодня погода?", DEFAULT_NAMES),
+            "Сегодня дождь"
+        )
+        self.bot.history.forget_user(CHAT, 2)
+        self.assertEqual(
+            self.bot.responses.respond(other_group, "Какая сегодня погода?", DEFAULT_NAMES),
+            "Не совсем понял, о чём ты 😅 Скажи по-другому, я попробую уловить. "
+        )
+
     def test_testbot_does_not_read_non_txt_documents(self):
         self.say("/testbot", user=1)
         self.bot.handle({"update_id": 30, "callback_query": {
