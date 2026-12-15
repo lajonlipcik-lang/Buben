@@ -230,6 +230,7 @@ class Bot:
             reply_to_bot=replied_to,
             replied_to_text=str((message.get("reply_to_message") or {}).get("text") or ""),
         )
+        user = message.get("from") or {}
         reply = self._occasionally_address_by_name(reply, user)
         self._send(message, reply)
 
