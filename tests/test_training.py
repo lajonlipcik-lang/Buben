@@ -12,7 +12,10 @@ class TrainingTests(unittest.TestCase):
 
     def test_skips_consecutive_lines_from_same_labeled_speaker(self):
         pairs = extract_pairs("Аня: первая\nАня: вторая\nБоб: ответ")
-        self.assertEqual(pairs, [("вторая", "ответ", "")])
+        self.assertEqual(len(pairs), 1)
+        self.assertEqual(pairs[0][:2], ("вторая", "ответ"))
+        context, _ = _decode_context_intent(pairs[0][2])
+        self.assertEqual(context, "первая")
 
     def test_ignores_training_headings_and_separator_lines(self):
         pairs = extract_pairs(
