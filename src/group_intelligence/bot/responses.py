@@ -93,19 +93,6 @@ class ResponseEngine:
                 "disagreement.no": "Ладно, понял тебя.",
                 "confusion.clarification": "Поясни чуть-чуть, а то я не совсем уловил.",
                 "apology.sorry": "Да забей, всё нормально 🙂",
-            }
-            replies = {
-                "greeting.hello": "О, привет 🙂 Что у вас нового?",
-                "greeting.check_in": "Да нормально всё 😄 А у вас как дела?",
-                "question.what_are_you_doing": "Да тут с вами общаюсь, наблюдаю за движухой 😄 А ты чем занят?",
-                "greeting.return": "О, вернулся! А мы тут уже заждались 😄",
-                "complaint.what_is_this": "А что случилось? Расскажи, попробуем разобраться.",
-                "farewell.goodbye": "Давай, до связи 👋",
-                "gratitude.thanks": "Пожалуйста 🙂",
-                "agreement.yes": "Ага, договорились.",
-                "disagreement.no": "Ладно, понял тебя.",
-                "confusion.clarification": "Поясни чуть-чуть, а то я не совсем уловил.",
-                "apology.sorry": "Да забей, всё нормально 🙂",
                 "question.where": "Да тут, с вами 😄 А ты где?",
                 "question.presence": "Да, я здесь 🙂 Что хотел?",
                 "invitation.join": "Я за 😄 Куда двигаемся?",
@@ -114,6 +101,9 @@ class ResponseEngine:
                 "support.encouragement": "Верно, не сдавайся 🙂 У тебя получится.",
                 "reaction.surprise": "Ага, бывает неожиданно 😄 Что именно произошло?",
                 "acknowledgement.understood": "Ага, понял тебя.",
+                "reaction.laughter": "Ахах 😄",
+                "reaction.shared_experience": "Да, жизненно 😄",
+                "uncertainty.unknown": "Бывает 😄 Давай вместе прикинем.",
             }
             return replies.get(entry.intent, "Понял.")
 
