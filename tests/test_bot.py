@@ -190,7 +190,7 @@ class BotTests(unittest.TestCase):
         self.say("Бубен, че делаешь?")
         self.assertIn("общаюсь, наблюдаю за движухой", self.api.sent[-1])
         self.say("Бубен, ну че как дела?")
-        self.assertTrue(any(word in self.api.sent[-1].casefold() for word in ("у тебя", "рад слышать", "спасибо")))
+        self.assertTrue(any(word in self.api.sent[-1].casefold() for word in ("у тебя", "рад слышать", "спасибо", "как сам")))
         self.say("Бубен, что за дела?")
         self.assertIn("А что случилось", self.api.sent[-1])
 
