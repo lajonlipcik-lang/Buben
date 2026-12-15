@@ -651,12 +651,12 @@ class PostgresMessageRepository:
                 )
         return len(examples)
 
-    def get_learned_replies(self, group_id: UUID, limit: int = 5000) -> list[dict[str, Any]]:
+    def get_learned_replies(self, group_id: UUID, limit: int = 50000) -> list[dict[str, Any]]:
         with self._connection() as conn:
             rows = conn.execute(
                 "SELECT prompt, reply, intent, occurrences FROM learned_replies "
                 "WHERE group_id = %s ORDER BY occurrences DESC, updated_at DESC LIMIT %s",
-                (group_id, min(max(int(limit), 1), 10000)),
+                (group_id, min(max(int(limit), 1), 50000)),
             ).fetchall()
         return [
             {"prompt": row[0], "reply": row[1], "intent": row[2], "occurrences": row[3]}

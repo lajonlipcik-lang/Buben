@@ -261,8 +261,8 @@ class Bot:
                 message,
                 "🧩 Обучение ответам Бубена\n\n"
                 "Пришли TXT-файл с примерами диалогов. Я прочитаю только файлы с расширением .txt, "
-                "разделю текст на реплики, соберу пары «сообщение → ответ» и добавлю их в словарь этой группы.\n\n"
-                "Когда кто-то напишет похожую фразу, я сравню её с примерами и подберу наиболее подходящий ответ.",
+                "разделю текст на реплики, сохраню предыдущую реплику как контекст и соберу пары «контекст + сообщение → ответ».\n\n"
+                "Загружу до 50 000 пар из файла в пределах лимита размера TXT. Ответы буду подбирать по совпадению фразы и контекста.",
                 reply_markup={"inline_keyboard": [[{
                     "text": "📎 Прикрепить TXT", "callback_data": "buben_testbot_upload"
                 }]]},
@@ -479,7 +479,7 @@ class Bot:
                 import_txt = getattr(self.repository, "import_training_txt", None)
                 if callable(import_txt):
                     result = import_txt(
-                        group_id, int(pending_key[1]), hashlib.sha256(raw).hexdigest(), examples
+                        group_id, int(pending_key[1]), hashlib.sha256(raw + b"context-v2").hexdigest(), examples
                     )
                     count, shared_count = result["local_count"], result["shared_count"]
                     if result["already_imported"]:

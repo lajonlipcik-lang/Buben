@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import random
 from collections import Counter, deque
 
 from ..analysis import ConversationAnalyzer
@@ -80,11 +81,45 @@ class ResponseEngine:
         if research_match:
             requested = next((part for part in research_match.groups() if part), "")
             return self.research_word(chat_id, requested)
+        # A direct Telegram reply to Buben is a conversational turn.
+        # Resolve it before lexicon shortcuts and word-association fallback.
+        if reply_to_bot:
+            reply_context = " ".join(part for part in (replied_to_text, context) if part)
+            trained_reply = choose_reply(query, learned, context=reply_context)
+            if trained_reply:
+                return trained_reply
+            normalized_query = query.casefold().replace("ё", "е").strip(" .,!?:;")
+            parent = replied_to_text.casefold().replace("ё", "е")
+            if re.search(r"\bкак дела\b", parent) and re.fullmatch(
+                r"(?:нормально|норм|ничего|хорошо|отлично|неплохо|пойдет|так себе)", normalized_query
+            ):
+                return random.choice((
+                    "Рад, что всё нормально 🙂 Чем сейчас занимаешься?",
+                    "Хорошо, рад слышать 🙂 Что нового?",
+                    "Ага, понял. Как день проходит?",
+                ))
+            if re.fullmatch(r"(?:нормально|норм|ничего|хорошо|отлично|неплохо|пойдет|так себе)", normalized_query):
+                return random.choice((
+                    "Ну и отлично 🙂",
+                    "Понял, хорошо.",
+                    "Ага, понял тебя 🙂",
+                    "Ну и ладно, главное — всё нормально.",
+                    "Ясно 🙂",
+                ))
+            if re.search(r"\b(почему|зачем)\b", query):
+                return "Уточни, какую именно часть моей реплики ты имеешь в виду — объясню."
+            if re.search(r"\b(и что дальше|что дальше|а дальше)\b", query):
+                return "Давай продолжим 🙂 Какой момент разобрать дальше?"
+            return random.choice((
+                "Понял тебя 🙂 Продолжай.",
+                "Слушаю, рассказывай.",
+                "Ага, я с тобой. Что ещё?",
+            ))
         entry = classify_phrase(query)
         if entry is not None:
             replies = {
-                "greeting.hello": "О, привет 🙂 Что у вас нового?",
-                "greeting.check_in": "Да нормально всё 😄 А у вас как дела?",
+                "greeting.hello": ("О, привет 🙂 Что у вас нового?", "О, здорово, привет! Как сам? 😄", "Привет-привет 🙂 Что происходит?"),
+                "greeting.check_in": ("Да нормально всё 😄 А у вас как дела?", "Всё спокойно, спасибо 🙂 А у тебя?", "Потихоньку, живём 😄 Как сам?"),
                 "question.what_are_you_doing": "Да тут с вами общаюсь, наблюдаю за движухой 😄 А ты чем занят?",
                 "greeting.return": "О, вернулся! А мы тут уже заждались 😄",
                 "complaint.what_is_this": "А что случилось? Расскажи, попробуем разобраться.",
@@ -106,7 +141,8 @@ class ResponseEngine:
                 "reaction.shared_experience": "Да, жизненно 😄",
                 "uncertainty.unknown": "Бывает 😄 Давай вместе прикинем.",
             }
-            return replies.get(entry.intent, "Понял.")
+            response = replies.get(entry.intent, "Понял.")
+            return random.choice(response) if isinstance(response, tuple) else response
 
         trained_reply = choose_reply(query, learned, context=context)
         if trained_reply:
@@ -155,35 +191,13 @@ class ResponseEngine:
                 f"{m.author_name or 'Без имени'}: {m.text[:180]}" for m in found
             )
 
-        # A Telegram reply to Buben is an active conversational turn. Do not
-        # reinterpret a short answer as an isolated vocabulary item.
-        if reply_to_bot:
-            parent = replied_to_text.casefold().replace("ё", "е")
-            if re.search(r"\bкак дела\b", parent) and re.search(
-                r"\b(нормально|хорошо|отлично|неплохо|пойдет|пойдет|так себе)\b", query
-            ):
-                return "Понял 🙂 Рад, что всё нормально. Чем сейчас занимаешься?"
-            if re.search(r"\b(почему|зачем)\b", query):
-                return ("Я отвечаю с учётом нашего разговора, но хочу уточнить, "
-                        "что именно в моей предыдущей реплике ты имеешь в виду?")
-            if re.search(r"\b(и что дальше|что дальше|а дальше)\b", query):
-                return "Давай продолжим 🙂 Какой момент разобрать дальше?"
-            if re.search(r"\b(нормально|хорошо|ладно|понятно|ясно|ага|угу)\b", query):
-                return "Понял тебя 🙂 Продолжай, я слушаю."
-            return "Я понял, ты отвечаешь на моё сообщение 🙂 Давай продолжим — что ты имеешь в виду?"
-        # Never finish with a dead-end "не понял / не смогу ответить".
-        # Echo a concrete word from the message and, where possible, assign a
-        # transparent category so the user can correct or extend the meaning.
-        observations = extract_word_observations(query)
-        if observations:
-            selected = next(
-                ((word, category) for word, category in observations
-                 if category not in ("прочее", "вопросы", "время", "действия")),
-                max(observations, key=lambda item: len(item[0])),
-            )
-            word, category = selected
-            if category != "прочее":
-                return (f"Зацепился за слово «{word}» — отнёс его к категории «{category}». "
-                        "Ты про это слово или про ситуацию вокруг него?")
-            return f"Зацепился за «{word}». Расскажи чуть подробнее — хочу уловить твою мысль."
-        return "Я на связи 🙂 О чём поговорим?"
+        # Unknown messages are not automatically vocabulary-research prompts.
+        # Word research remains explicit through /word or a direct research request.
+        if re.fullmatch(r"(?:нормально|норм|ничего|хорошо|отлично|неплохо|пойдет)", query):
+            return random.choice(("Понял 🙂", "Ну и отлично.", "Ясно.", "Хорошо, понял тебя."))
+        return random.choice((
+            "Не совсем уловил мысль. Можешь пояснить?",
+            "Понял не до конца — расскажи чуть подробнее.",
+            "А можешь немного раскрыть, что имеешь в виду?",
+            "Слушаю 🙂 Продолжай.",
+        ))

@@ -1,6 +1,6 @@
 import unittest
 
-from group_intelligence.training import choose_reply, extract_pairs, sanitize_shared_text
+from group_intelligence.training import (choose_reply, extract_pairs, sanitize_shared_text, _decode_context_intent, _encode_context_intent)
 
 
 class TrainingTests(unittest.TestCase):
@@ -12,7 +12,10 @@ class TrainingTests(unittest.TestCase):
 
     def test_skips_consecutive_lines_from_same_labeled_speaker(self):
         pairs = extract_pairs("Аня: первая\nАня: вторая\nБоб: ответ")
-        self.assertEqual(pairs, [("вторая", "ответ", "")])
+        self.assertEqual(len(pairs), 1)
+        self.assertEqual(pairs[0][:2], ("вторая", "ответ"))
+        context, _ = _decode_context_intent(pairs[0][2])
+        self.assertEqual(context, "первая")
 
     def test_ignores_training_headings_and_separator_lines(self):
         pairs = extract_pairs(
@@ -48,6 +51,48 @@ class TrainingTests(unittest.TestCase):
             "Участник 1: Хорошо"
         )
         self.assertEqual(pairs, [("Как дела?", "Хорошо", "greeting.check_in")])
+
+    def test_extract_pairs_preserves_previous_turn_as_context(self):
+        pairs = extract_pairs(
+            "Аня: Что случилось?\n"
+            "Боб: Просто ты как-то коротко написал.\n"
+            "Аня: Да устал.\n"
+            "Боб: Понимаю тебя."
+        )
+        self.assertEqual(pairs[0][0], "Что случилось?")
+        context, _ = _decode_context_intent(pairs[1][2])
+        self.assertEqual(context, "Что случилось?")
+        context, _ = _decode_context_intent(pairs[2][2])
+        self.assertEqual(context, "Просто ты как-то коротко написал.")
+
+    def test_extract_pairs_default_limit_includes_more_than_5000(self):
+        text = "\n".join(
+            line
+            for index in range(5200)
+            for line in (f"Участник 1: вопрос номер {index}", f"Участник 2: ответ номер {index}")
+        )
+        self.assertEqual(len(extract_pairs(text)), 10399)
+
+    def test_short_query_does_not_match_long_prompt_by_one_shared_word(self):
+        examples = [
+            {"prompt": "кофе можно и дорогой раз в месяц", "reply": "Согласен."},
+            {"prompt": "нормально дела", "reply": "Кофе можно и дорогой."},
+        ]
+        self.assertIsNone(choose_reply("нормально", examples))
+
+    def test_context_tagged_training_pair_requires_matching_previous_turn(self):
+        examples = [{
+            "prompt": "Какой фильм посмотреть",
+            "reply": "Посмотри Интерстеллар",
+            "intent": _encode_context_intent("", "Мы обсуждали фильм"),
+        }]
+        self.assertEqual(
+            choose_reply("Какой фильм посмотреть", examples, context="Мы обсуждали фильм и кино"),
+            "Посмотри Интерстеллар",
+        )
+        self.assertIsNone(
+            choose_reply("Какой фильм посмотреть", examples, context="Завтра куплю хлеб"),
+        )
 
     def test_max_pairs_must_be_positive(self):
         with self.assertRaises(ValueError):
