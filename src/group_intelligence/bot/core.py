@@ -179,6 +179,7 @@ class Bot:
                     enqueue_teacher(
                         make_group_id(message["chat"]["id"]), int(message["message_id"]),
                         int(user["id"]), prompt_text, message_text,
+                        prompt_author_user_id=parent_user.get("id"),
                     )
                 except Exception as error:
                     log.warning("не удалось поставить сообщение в очередь обучения: %s",
@@ -434,8 +435,8 @@ class Bot:
             self._import_archive(message, chat)
         elif name == "privacy":
             self._send(message, "История переписки хранится отдельно для каждой группы. "
-                       "Общая база получает тексты пар явных ответов и TXT без ID авторов и полной истории чата. "
-                       "Имена и личные данные, если они написаны прямо в репликах, остаются в тексте. "
+                       "Если подключён GROQ_API_KEY, фрагменты сообщений этой группы отправляются Groq для фонового анализа; Telegram ID и имена пользователей не передаются. "
+                       "Ссылки, телефоны, email и @username маскируются, но другие личные сведения, написанные в тексте, могут остаться. "
                        "/forget_me удаляет ваши сообщения и ваши вклады в общую базу; "
                        "/remember_me снова разрешает сохранять новые сообщения.")
         elif name in ("forget_me", "remember_me"):
