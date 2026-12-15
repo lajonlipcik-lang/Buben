@@ -143,6 +143,7 @@ class Bot:
             message,
             "Привет! Я Бубен. Меня можно добавить в любую группу Telegram.\n\n"
             "В группе я буду сохранять историю переписки и анализировать её. "
+            "Если подключён Groq, обезличенные по Telegram ID фрагменты переписки также отправляются ему для фонового анализа. "
             "Я отвечаю, когда ко мне обращаются по имени или отвечают на моё сообщение. "
             "Обычные разговоры участников не перебиваю. В личных сообщениях я не веду диалог.",
             reply_markup={"inline_keyboard": [[{
@@ -164,6 +165,26 @@ class Bot:
             return
         try:
             self.history.store(message)
+            # Queue every opted-in human text message for asynchronous group study.
+            # Groq runs in a separate worker and never delays this Telegram update.
+            enqueue_teacher = getattr(self.repository, "enqueue_teacher_message", None)
+            message_text = str(message.get("text") or message.get("caption") or "")
+            if callable(enqueue_teacher) and message_text.strip() and message.get("message_id") is not None:
+                parent = message.get("reply_to_message") or {}
+                parent_user = parent.get("from") or {}
+                parent_opted_out = parent_user.get("id") in self.state.opted_out
+                prompt_text = "" if parent_opted_out else str(
+                    parent.get("text") or parent.get("caption") or ""
+                )
+                try:
+                    enqueue_teacher(
+                        make_group_id(message["chat"]["id"]), int(message["message_id"]),
+                        int(user["id"]), prompt_text, message_text,
+                        prompt_author_user_id=parent_user.get("id"),
+                    )
+                except Exception as error:
+                    log.warning("не удалось поставить сообщение в очередь обучения: %s",
+                                type(error).__name__)
             # Observe words from each new human message. Word memory is isolated
             # by group and never mixes the raw message history between chats.
             if learn_words and user.get("id") is not None:
@@ -338,6 +359,12 @@ class Bot:
             shared = self.repository.get_shared_learned_replies() if hasattr(
                 self.repository, "get_shared_learned_replies"
             ) else []
+            teacher_notes = self.repository.get_teacher_observations(group_id) if hasattr(
+                self.repository, "get_teacher_observations"
+            ) else []
+            teacher_text = "\\n".join(f"• {item}" for item in teacher_notes[-12:]) or (
+                "Фоновый ИИ ещё не накопил выводов. Они появятся после обработки сообщений."
+            )
             first = min(m.timestamp for m in messages)
             last = max(m.timestamp for m in messages)
             report = (
@@ -346,7 +373,8 @@ class Bot:
                 f"Период: {first:%d.%m.%Y} — {last:%d.%m.%Y}.\n\n"
                 f"Самые активные участники:\n{top_people}\n\n"
                 f"Часто повторяющиеся темы и слова:\n{topics}\n\n"
-                f"Примеры ответов этой группы: {len(learned)}.\n{learned_text}\n"
+                f"Примеры ответов этой группы: {len(learned)}.\n{learned_text}\n\n"
+                f"Что фоновый ИИ понял и как советует отвечать:\n{teacher_text}\n\n"
                 f"Общих обезличенных примеров для всех групп: {len(shared)}.\n\n"
                 "История хранится отдельно по группам. В общую базу попадают только "
                 "тексты пар реплик и примеры из TXT без Telegram ID и названия чата. Имена, написанные в тексте, "
@@ -415,8 +443,8 @@ class Bot:
             self._import_archive(message, chat)
         elif name == "privacy":
             self._send(message, "История переписки хранится отдельно для каждой группы. "
-                       "Общая база получает тексты пар явных ответов и TXT без ID авторов и полной истории чата. "
-                       "Имена и личные данные, если они написаны прямо в репликах, остаются в тексте. "
+                       "Если подключён GROQ_API_KEY, фрагменты сообщений этой группы отправляются Groq для фонового анализа; Telegram ID и имена пользователей не передаются. "
+                       "Ссылки, телефоны, email и @username маскируются, но другие личные сведения, написанные в тексте, могут остаться. "
                        "/forget_me удаляет ваши сообщения и ваши вклады в общую базу; "
                        "/remember_me снова разрешает сохранять новые сообщения.")
         elif name in ("forget_me", "remember_me"):
