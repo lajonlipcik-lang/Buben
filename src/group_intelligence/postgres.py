@@ -654,9 +654,13 @@ class PostgresMessageRepository:
     def get_learned_replies(self, group_id: UUID, limit: int = 50000) -> list[dict[str, Any]]:
         with self._connection() as conn:
             rows = conn.execute(
-                "SELECT prompt, reply, intent, occurrences FROM learned_replies "
-                "WHERE group_id = %s ORDER BY occurrences DESC, updated_at DESC LIMIT %s",
-                (group_id, min(max(int(limit), 1), 50000)),
+                "SELECT prompt, reply, intent, occurrences FROM ("
+                "SELECT prompt, reply, intent, occurrences, updated_at FROM learned_replies "
+                "WHERE group_id = %s UNION ALL "
+                "SELECT prompt, reply, intent, occurrences, updated_at FROM teacher_learned_replies "
+                "WHERE group_id = %s) learned "
+                "ORDER BY occurrences DESC, updated_at DESC LIMIT %s",
+                (group_id, group_id, min(max(int(limit), 1), 50000)),
             ).fetchall()
         return [
             {"prompt": row[0], "reply": row[1], "intent": row[2], "occurrences": row[3]}
@@ -725,7 +729,11 @@ class PostgresMessageRepository:
                 "DELETE FROM teacher_message_queue WHERE contributor_key = %s "
                 "OR prompt_author_key = %s", (user_key, user_key)
             )
-            return result.rowcount + words.rowcount + queued.rowcount
+            taught = conn.execute(
+                "DELETE FROM teacher_learned_replies WHERE contributor_key = %s "
+                "OR prompt_author_key = %s", (user_key, user_key)
+            )
+            return result.rowcount + words.rowcount + queued.rowcount + taught.rowcount
 
     def load_bot_state(self) -> dict[str, Any]:
         with self._connection() as conn:
@@ -1107,11 +1115,28 @@ class PostgresMessageRepository:
                 "ORDER BY id FOR UPDATE SKIP LOCKED LIMIT %s) "
                 "UPDATE teacher_message_queue q SET attempts = q.attempts + 1 "
                 "FROM picked WHERE q.id = picked.id "
-                "RETURNING q.id, q.group_id, q.prompt, q.reply",
+                "RETURNING q.id, q.group_id, q.prompt, q.reply, q.contributor_key, q.prompt_author_key",
                 (min(max(int(limit), 1), 100),),
             ).fetchall()
-        return [{"id": row[0], "group_id": row[1], "prompt": row[2], "reply": row[3]}
+        return [{"id": row[0], "group_id": row[1], "prompt": row[2], "reply": row[3],
+                 "contributor_key": row[4], "prompt_author_key": row[5]}
                 for row in rows]
+
+    def add_teacher_learned_replies(self, group_id: UUID, examples: list[tuple]) -> int:
+        """Persist teacher-generated variants with erasable author provenance."""
+        if not examples:
+            return 0
+        with self._connection() as conn:
+            for prompt, reply, intent, contributor_key, prompt_author_key in examples:
+                conn.execute(
+                    "INSERT INTO teacher_learned_replies(group_id, contributor_key, "
+                    "prompt_author_key, prompt, reply, intent) VALUES (%s, %s, %s, %s, %s, %s) "
+                    "ON CONFLICT (group_id, contributor_key, prompt_author_key, prompt, reply) "
+                    "DO UPDATE SET occurrences = teacher_learned_replies.occurrences + 1, "
+                    "updated_at = now()",
+                    (group_id, contributor_key, prompt_author_key, prompt, reply, intent),
+                )
+        return len(examples)
 
     def finish_teacher_jobs(self, job_ids: list[int]) -> None:
         if not job_ids:
