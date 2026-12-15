@@ -31,6 +31,7 @@ COMMANDS = [
     ("stats", "активность группы"),
     ("analyze", "темы и активность переписки"),
     ("understoodwhat", "что я узнал и что хранится в этой группе"),
+    ("teacherstatus", "статус фонового обучения Teacher"),
     ("testbot", "загрузить TXT с примерами диалогов для обучения ответам"),
     ("search", "поиск: /search слово"),
     ("word", "исследовать слово: /word слово"),
@@ -43,7 +44,7 @@ COMMANDS = [
     ("resume", "админ: снова отзываться"),
     ("name", "админ: сменить имя: /name имя формы"),
 ]
-ADMIN_COMMANDS = {"pause", "resume", "name", "import", "testbot"}
+ADMIN_COMMANDS = {"pause", "resume", "name", "import", "testbot", "teacherstatus"}
 
 
 def normalize(text: str) -> str:
@@ -177,10 +178,15 @@ class Bot:
                     parent.get("text") or parent.get("caption") or ""
                 )
                 try:
-                    enqueue_teacher(
+                    queued = enqueue_teacher(
                         make_group_id(message["chat"]["id"]), int(message["message_id"]),
                         int(user["id"]), prompt_text, message_text,
                         prompt_author_user_id=parent_user.get("id"),
+                    )
+                    log.info(
+                        "teacher enqueue role=human group=%s message=%s queued=%s chars=%s",
+                        str(make_group_id(message["chat"]["id"]))[:8],
+                        message.get("message_id"), bool(queued), len(message_text),
                     )
                 except Exception as error:
                     log.warning("не удалось поставить сообщение в очередь обучения: %s",
@@ -270,11 +276,16 @@ class Bot:
                 bot_author = bot_message.get("from") or {}
                 enqueue_teacher = getattr(self.repository, "enqueue_teacher_message", None)
                 if callable(enqueue_teacher) and bot_author.get("id") is not None:
-                    enqueue_teacher(
+                    queued = enqueue_teacher(
                         make_group_id(chat), int(bot_message["message_id"]),
                         int(bot_author["id"]),
                         str(message.get("text") or message.get("caption") or ""),
                         reply, prompt_author_user_id=int(user["id"]),
+                    )
+                    log.info(
+                        "teacher enqueue role=assistant group=%s message=%s queued=%s chars=%s",
+                        str(make_group_id(chat))[:8],
+                        bot_message.get("message_id"), bool(queued), len(reply),
                     )
             except Exception as error:
                 log.warning("не удалось сохранить ответ Бубена для обучения: %s",
@@ -408,6 +419,25 @@ class Bot:
                 "Я не буду утверждать, что знаю то, чего в переписке нет."
             )
             self._send(message, report)
+        elif name == "teacherstatus":
+            get_status = getattr(self.repository, "get_teacher_status", None)
+            if not callable(get_status):
+                self._send(message, "Это хранилище пока не предоставляет статистику Teacher.")
+                return
+            status = get_status(group_id)
+            self._send(
+                message,
+                "Статус обучения Бубена в этой группе:\n"
+                f"• Сообщений обработано Teacher: {status['processed_jobs']}\n"
+                f"• Сообщений ожидает обработки: {status['pending_jobs']}\n"
+                f"• Застрявших после повторных ошибок: {status['stalled_jobs']}\n"
+                f"• Пакетов наблюдений сохранено: {status['observation_batches']}\n"
+                f"• Сообщений использовано для наблюдений: {status['observed_source_messages']}\n"
+                f"• Вариантов ответов создано: {status['learned_reply_variants']}\n"
+                f"• Всего накоплено повторений примеров: {status['learned_reply_occurrences']}\n"
+                f"• Заданий с ошибками: {status['jobs_with_errors']}\n\n"
+                "Обработанное сообщение не обязательно стало примером ответа: для этого нужна явная пара реплик."
+            )
         elif name == "analyze":
             result = self.responses.analyzer.analyze_group(group_id)
             if not result.message_count:
