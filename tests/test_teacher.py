@@ -10,6 +10,7 @@ class FakeRepository:
         self.jobs = [{
             "id": 1, "group_id": self.group_id,
             "prompt": "Ты сегодня придёшь?", "reply": "Да, буду вечером.",
+            "contributor_key": "author-a", "prompt_author_key": "author-b",
         }]
         self.saved = []
         self.observations = []
@@ -22,7 +23,7 @@ class FakeRepository:
     def save_teacher_observations(self, group_id, observations, source_count):
         self.observations.append((group_id, observations, source_count))
 
-    def add_learned_replies(self, group_id, examples):
+    def add_teacher_learned_replies(self, group_id, examples):
         self.saved.extend(examples)
         return len(examples)
 
