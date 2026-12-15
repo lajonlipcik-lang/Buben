@@ -376,6 +376,10 @@ class PostgresMessageRepository:
                     "SELECT group_id, id FROM participants WHERE telegram_peer_id = %s",
                     (peer_id,),
                 ).fetchall()
+                conn.execute(
+                    "DELETE FROM shared_learned_replies WHERE contributor_user_id = %s",
+                    (int(user_id),),
+                )
             return sum(
                 self.forget_participant_messages(group_id, participant_id, evidence=evidence)
                 for group_id, participant_id in participants
