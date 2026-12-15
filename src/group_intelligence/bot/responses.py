@@ -28,7 +28,12 @@ class ResponseEngine:
         group_id = make_group_id(chat_id)
         query = _clean_query(text, names)
         learned = self.repository.get_learned_replies(group_id) if hasattr(self.repository, "get_learned_replies") else []
-        trained_reply = choose_reply(query, learned)
+        shared = self.repository.get_shared_learned_replies() if hasattr(
+            self.repository, "get_shared_learned_replies"
+        ) else []
+        # Group-specific examples are included first; the shared corpus extends them
+        # without exposing other groups' raw history or participant identities.
+        trained_reply = choose_reply(query, learned + shared)
         if trained_reply:
             return trained_reply
         entry = classify_phrase(query)
