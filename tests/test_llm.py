@@ -1,0 +1,71 @@
+import json
+import unittest
+from unittest.mock import patch
+
+from group_intelligence.llm import GroqResponder, SYSTEM_PROMPT
+from group_intelligence.bot.responses import ResponseEngine
+from group_intelligence.memory import InMemoryMessageRepository
+
+
+class _HttpResponse:
+    def __init__(self, payload):
+        self.payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self):
+        return json.dumps(self.payload).encode("utf-8")
+
+
+class GroqResponderTests(unittest.TestCase):
+    def test_disabled_without_api_key(self):
+        responder = GroqResponder(api_key="")
+        self.assertFalse(responder.enabled)
+        self.assertIsNone(responder.generate_reply("Привет"))
+
+    @patch("group_intelligence.llm.urllib.request.urlopen")
+    def test_sends_system_prompt_and_returns_generated_text(self, urlopen):
+        urlopen.return_value = _HttpResponse({
+            "choices": [{"message": {"content": "Да тут с вами общаюсь 😄"}}]
+        })
+        responder = GroqResponder(api_key="test-key")
+        answer = responder.generate_reply(
+            "что делаешь?",
+            context=["Привет", "Как дела?"],
+            learned_examples=[("Привет", "Здорово!")],
+            observations=["В группе общаются неформально"],
+        )
+        self.assertEqual(answer, "Да тут с вами общаюсь 😄")
+        request = urlopen.call_args.args[0]
+        payload = json.loads(request.data.decode("utf-8"))
+        self.assertEqual(payload["messages"][0]["content"], SYSTEM_PROMPT)
+        self.assertIn("current_message", payload["messages"][1]["content"])
+        self.assertEqual(request.get_header("User-agent"), "BubenTelegramBot/1.0")
+
+    def test_response_engine_uses_llm_for_reply_to_bot(self):
+        engine = ResponseEngine(InMemoryMessageRepository())
+
+        class FakeLLM:
+            def __init__(self):
+                self.calls = []
+
+            def generate_reply(self, query, **kwargs):
+                self.calls.append((query, kwargs))
+                return "Сейчас с вами общаюсь, а ты чем занят?"
+
+        fake = FakeLLM()
+        engine.llm = fake
+        answer = engine.respond(
+            12345, "что делаешь?", ["бубен"],
+            reply_to_bot=True, replied_to_text="Привет!",
+        )
+        self.assertEqual(answer, "Сейчас с вами общаюсь, а ты чем занят?")
+        self.assertEqual(fake.calls[0][0], "что делаешь?")
+
+
+if __name__ == "__main__":
+    unittest.main()
