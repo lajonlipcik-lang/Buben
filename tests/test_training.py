@@ -24,6 +24,30 @@ class TrainingTests(unittest.TestCase):
             ("Как дела", "Хорошо", "greeting.check_in"),
         ])
 
+    def test_blank_lines_separate_independent_dialogues(self):
+        pairs = extract_pairs(
+            "Участник 1: хахах\\n\\n"
+            "Участник 1: Всем здарова\\nУчастник 2: привет"
+        )
+        self.assertEqual(pairs, [("Всем здарова", "привет", "greeting.hello")])
+
+    def test_spelling_corrections_are_boundaries_not_training_turns(self):
+        pairs = extract_pairs(
+            "Участник 1: Бывало и лчше, а у вас?\\n"
+            "Участник 1: *лучше\\n"
+            "Участник 2: живой, хоть и еле-еле"
+        )
+        self.assertEqual(pairs, [])
+
+    def test_valid_turns_after_correction_still_train(self):
+        pairs = extract_pairs(
+            "Участник 1: привет\\n"
+            "Участник 1: *здравствуй\\n"
+            "Участник 2: Как дела?\\n"
+            "Участник 1: Хорошо"
+        )
+        self.assertEqual(pairs, [("Как дела?", "Хорошо", "greeting.check_in")])
+
     def test_max_pairs_must_be_positive(self):
         with self.assertRaises(ValueError):
             extract_pairs("Привет\nПока", max_pairs=0)
