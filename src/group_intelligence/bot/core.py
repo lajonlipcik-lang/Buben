@@ -14,6 +14,7 @@ from .history import TelegramLiveHistory
 from ..telegram_json import TelegramJsonImporter, TelegramJsonParser
 from .responses import ResponseEngine
 from ..analysis.lexicon import classify_phrase
+from ..training import sanitize_shared_text
 from .state import State
 
 log = logging.getLogger(__name__)
@@ -143,10 +144,11 @@ class Bot:
             # publish group history, names, IDs, or unrelated adjacent messages.
             parent = message.get("reply_to_message") or {}
             parent_user = parent.get("from") or {}
-            prompt = str(parent.get("text") or parent.get("caption") or "").strip()
-            reply = str(message.get("text") or message.get("caption") or "").strip()
+            prompt = sanitize_shared_text(str(parent.get("text") or parent.get("caption") or ""))
+            reply = sanitize_shared_text(str(message.get("text") or message.get("caption") or ""))
             parent_id = parent_user.get("id")
-            if (prompt and reply and 2 <= len(prompt) <= 500 and 2 <= len(reply) <= 500
+            if (parent_id is not None and prompt and reply
+                    and 2 <= len(prompt) <= 500 and 2 <= len(reply) <= 500
                     and not parent_user.get("is_bot")
                     and parent_id not in self.state.opted_out):
                 prompt, reply = " ".join(prompt.split()), " ".join(reply.split())
@@ -248,8 +250,19 @@ class Bot:
             messages = list(self.repository.iter_messages(group_id))
             participants = list(self.repository.iter_participants(group_id))
             if not messages:
-                self._send(message, "Пока мне нечего подвести в итог: в этой группе ещё нет сохранённых сообщений. "
-                           "Когда появится переписка, я смогу показать период, участников и повторяющиеся темы.")
+                learned = self.repository.get_learned_replies(group_id) if hasattr(
+                    self.repository, "get_learned_replies"
+                ) else []
+                shared = self.repository.get_shared_learned_replies() if hasattr(
+                    self.repository, "get_shared_learned_replies"
+                ) else []
+                self._send(
+                    message,
+                    "В этой группе пока нет сохранённой истории.\n"
+                    f"Примеров из TXT в памяти группы: {len(learned)}.\n"
+                    f"Общих примеров для всех групп: {len(shared)}.\n"
+                    "Когда появятся сообщения, я смогу дополнить отчёт темами и активностью."
+                )
                 return
             result = self.responses.analyzer.analyze_group(group_id)
             authors = {p.id: p.display_name for p in participants}
@@ -390,9 +403,24 @@ class Bot:
                 self._send(message, "Сейчас хранилище не поддерживает сохранение примеров ответов.")
                 return
             group_id = make_group_id(message["chat"]["id"])
-            count = add(group_id, examples)
-            shared_add = getattr(self.repository, "add_shared_learned_replies", None)
-            shared_count = shared_add(group_id, int(pending_key[1]), examples) if callable(shared_add) else 0
+            from contextlib import nullcontext
+            transaction_factory = getattr(self.repository, "transaction", None)
+            transaction = transaction_factory() if callable(transaction_factory) else nullcontext()
+            with transaction:
+                count = add(group_id, examples)
+                shared_add = getattr(self.repository, "add_shared_learned_replies", None)
+                shared_examples = [
+                    (sanitize_shared_text(prompt), sanitize_shared_text(reply), intent)
+                    for prompt, reply, intent in examples
+                ]
+                shared_examples = [
+                    (prompt, reply, intent) for prompt, reply, intent in shared_examples
+                    if len(prompt) >= 2 and len(reply) >= 2
+                ]
+                shared_count = (
+                    shared_add(group_id, int(pending_key[1]), shared_examples)
+                    if callable(shared_add) and shared_examples else 0
+                )
             self.pending_txt.pop(pending_key, None)
             self._send(message, f"Готово! Добавил {count} пар в память этой группы и "
                        f"{shared_count} пар в общую базу знаний. Теперь эти примеры "
