@@ -192,6 +192,43 @@ class Bot:
                     for item in groups[:30]]
         self._send(message, "Ваши группы. Выберите, с какой работать:", {"inline_keyboard": keyboard})
 
+    def _show_private_group_status(self, message, group: dict) -> None:
+        group_id = make_group_id(int(group["chat_id"]))
+        messages = list(self.repository.iter_messages(group_id))
+        participants = list(self.repository.iter_participants(group_id))
+        local_examples = self.repository.get_learned_replies(group_id) if hasattr(
+            self.repository, "get_learned_replies") else []
+        shared_examples = self.repository.get_shared_learned_replies() if hasattr(
+            self.repository, "get_shared_learned_replies") else []
+        get_sources = getattr(self.repository, "get_group_import_sources", None)
+        imported = get_sources(group_id) if callable(get_sources) else []
+        get_teacher = getattr(self.repository, "get_teacher_status", None)
+        teacher = get_teacher(group_id) if callable(get_teacher) else None
+        source_lines = ["• Новые сообщения из подключённой Telegram-группы (живая история)."]
+        for source in imported[:8]:
+            source_lines.append(
+                f"• Архив Telegram Desktop: {source['source_format']}, снимок "
+                f"{source['snapshot_at']:%d.%m.%Y %H:%M} UTC."
+            )
+        if not imported:
+            source_lines.append("• Импортированных архивов в журнале пока нет.")
+        teacher_line = (
+            f"Teacher: обработано {teacher['processed_jobs']}, ожидает {teacher['pending_jobs']}, "
+            f"ошибок/застрявших {teacher['jobs_with_errors']}/{teacher['stalled_jobs']}."
+            if teacher else "Teacher: статистика недоступна."
+        )
+        self._send(message,
+            f"Состояние синхронизации: {group.get('title') or group['chat_id']}\n"
+            "• Владелец группы подтверждён через Telegram.\n"
+            "• Бубен сейчас состоит в группе.\n"
+            f"• В истории: {len(messages)} сообщений, участников: {len(participants)}.\n"
+            f"• Примеров ответов этой группы: {len(local_examples)}.\n"
+            f"• Общих примеров знаний: {len(shared_examples)}.\n"
+            f"• {teacher_line}\n\n"
+            "Источники синхронизации:\n" + "\n".join(source_lines) +
+            "\n\nTXT через /testbot проверяется временно и в эти счётчики не добавляется."
+        )
+
     def _bind_group_owner(self, message) -> None:
         chat = message["chat"]
         user = message.get("from") or {}
@@ -699,23 +736,29 @@ class Bot:
                 self._send(message,
                     f"Выбрана группа: {group.get('title') or group['chat_id']}\n"
                     "Выберите действие. Перед загрузкой я повторно проверю, что Бубен состоит в группе.",
-                    reply_markup={"inline_keyboard": [[
-                        {"text": "📥 Импорт истории JSON", "callback_data": "buben_mode:import"},
-                        {"text": "🧪 Проверить TXT", "callback_data": "buben_mode:testbot"},
-                    ]]})
+                    reply_markup={"inline_keyboard": [
+                        [{"text": "📊 Состояние и источники", "callback_data": "buben_mode:status"}],
+                        [
+                            {"text": "📥 Импорт истории JSON", "callback_data": "buben_mode:import"},
+                            {"text": "🧪 Проверить TXT", "callback_data": "buben_mode:testbot"},
+                        ],
+                    ]})
                 return
             mode = data.split(":", 1)[1]
             group_key = self.selected_groups.get(int(owner_id))
             group = self._get_owned_group(int(owner_id), group_key) if group_key else None
-            if mode not in ("import", "testbot") or not group or not self._verify_group_access(group):
+            if mode not in ("import", "testbot", "status") or not group or not self._verify_group_access(group):
                 self.api.call("answerCallbackQuery", {
                     "callback_query_id": query.get("id", ""),
                     "text": "Не удалось подтвердить привязку или присутствие Бубена в группе.",
                     "show_alert": True,
                 })
                 return
-            self.pending_private_upload[int(owner_id)] = (group_key, mode, self.clock() + 600)
             self.api.call("answerCallbackQuery", {"callback_query_id": query.get("id", "")})
+            if mode == "status":
+                self._show_private_group_status(message, group)
+                return
+            self.pending_private_upload[int(owner_id)] = (group_key, mode, self.clock() + 600)
             instruction = ("Прикрепите Telegram Desktop JSON-архив этой группы. "
                            "Импорт будет записан в историю выбранной группы."
                            if mode == "import" else
