@@ -570,6 +570,69 @@ class InMemoryMessageRepository:
         return ChangeBatch(events, position, position < len(log))
 
     @_locked
+    def import_training_txt(self, group_id: UUID, contributor_user_id: int, checksum: str,
+                            examples: list[tuple[str, str, str]]) -> dict:
+        import re
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", str(checksum)):
+            raise ValueError("некорректная контрольная сумма TXT")
+        imports = getattr(self, "_training_txt_imports", {})
+        key = (group_id, checksum.lower())
+        if key in imports:
+            return dict(imports[key]["result"], already_imported=True)
+        import_id = str(__import__("uuid").uuid4())
+        from .training import sanitize_shared_text
+        local_counts = {}
+        shared_counts = {}
+        for prompt, reply, intent in examples:
+            local_key = (prompt, reply)
+            old_n, _ = local_counts.get(local_key, (0, intent))
+            local_counts[local_key] = (old_n + 1, intent)
+            sp, sr = sanitize_shared_text(prompt), sanitize_shared_text(reply)
+            if len(sp) >= 2 and len(sr) >= 2:
+                shared_key = (group_id, int(contributor_user_id), 0, sp, sr)
+                old_n, _ = shared_counts.get(shared_key, (0, intent))
+                shared_counts[shared_key] = (old_n + 1, intent)
+        self.add_learned_replies(group_id, examples)
+        shared_examples = [
+            (prompt, reply, intent)
+            for (group, contributor, prompt_user, prompt, reply), (amount, intent) in shared_counts.items()
+            for _ in range(amount)
+        ]
+        self.add_shared_learned_replies(group_id, contributor_user_id, shared_examples)
+        result = {"import_id": import_id, "local_count": len(examples),
+                  "shared_count": sum(amount for amount, _ in shared_counts.values())}
+        imports[key] = {"result": result, "local": local_counts, "shared": shared_counts}
+        self._training_txt_imports = imports
+        return dict(result, already_imported=False)
+
+    @_locked
+    def rollback_training_txt_import(self, import_id: str) -> dict:
+        imports = getattr(self, "_training_txt_imports", {})
+        found = next((key for key, value in imports.items()
+                      if value["result"]["import_id"] == str(import_id)), None)
+        if found is None:
+            return {"local_removed": 0, "shared_removed": 0}
+        record = imports.pop(found)
+        group_id = found[0]
+        local_bucket = self._learned_replies.get(group_id, {})
+        for key, (amount, _) in record["local"].items():
+            item = local_bucket.get(key)
+            if item:
+                item["occurrences"] -= amount
+                if item["occurrences"] <= 0:
+                    del local_bucket[key]
+        shared_bucket = getattr(self, "_shared_learned_replies", {})
+        for key, (amount, _) in record["shared"].items():
+            item = shared_bucket.get(key)
+            if item:
+                item["occurrences"] -= amount
+                if item["occurrences"] <= 0:
+                    del shared_bucket[key]
+        self._training_txt_imports = imports
+        return {"local_removed": len(record["local"]),
+                "shared_removed": len(record["shared"])}
+
+    @_locked
     def add_learned_replies(self, group_id: UUID, examples: list[tuple[str, str, str]]) -> int:
         bucket = self._learned_replies.setdefault(group_id, {})
         for prompt, reply, intent in examples:

@@ -202,6 +202,42 @@ class BotTests(unittest.TestCase):
         self.assertEqual(self.bot.responses.respond(CHAT, "Привет", DEFAULT_NAMES), HELLO)
         self.assertNotIn((CHAT, 1), self.bot.pending_txt)
 
+    def test_reuploading_same_training_txt_does_not_inflate_occurrences(self):
+        self.say("/testbot", user=1)
+        self.bot.handle({"update_id": 40, "callback_query": {
+            "id": "cb-40", "data": "buben_testbot_upload",
+            "from": {"id": 1, "is_bot": False},
+            "message": {"message_id": 40, "chat": {"id": CHAT, "type": "supergroup"}}
+        }})
+        self.api.file_content = b"Prompt with detail" + bytes([10]) + b"A useful reply" + bytes([10])
+        incoming = update("", user=1, number=41)
+        incoming["message"].pop("text")
+        incoming["message"]["document"] = {
+            "file_id": "txt-repeat-1", "file_name": "repeat.txt",
+            "file_size": len(self.api.file_content)
+        }
+        self.bot.handle(incoming)
+        before = self.bot.repository.get_learned_replies(make_group_id(CHAT))
+        self.say("/testbot", user=1, number=42)
+        self.bot.handle({"update_id": 43, "callback_query": {
+            "id": "cb-43", "data": "buben_testbot_upload",
+            "from": {"id": 1, "is_bot": False},
+            "message": {"message_id": 43, "chat": {"id": CHAT, "type": "supergroup"}}
+        }})
+        incoming = update("", user=1, number=44)
+        incoming["message"].pop("text")
+        incoming["message"]["document"] = {
+            "file_id": "txt-repeat-2", "file_name": "repeat.txt",
+            "file_size": len(self.api.file_content)
+        }
+        self.bot.handle(incoming)
+        after = self.bot.repository.get_learned_replies(make_group_id(CHAT))
+        self.assertEqual(
+            {(x["prompt"], x["reply"], x["occurrences"]) for x in before},
+            {(x["prompt"], x["reply"], x["occurrences"]) for x in after},
+        )
+        self.assertIn("уже загружался", self.api.sent[-1])
+
     def test_explicit_reply_is_not_used_as_a_cross_group_reply_template(self):
         self.say("Сегодня дождь", number=1, reply_to_message={
             "message_id": 77,
