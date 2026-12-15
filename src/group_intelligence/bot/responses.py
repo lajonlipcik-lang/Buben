@@ -83,6 +83,15 @@ class ResponseEngine:
         if reply_to_bot:
             normalized_query = query.casefold().replace("ё", "е").strip(" .,!?:;")
             parent = replied_to_text.casefold().replace("ё", "е")
+            # A reply to Buben is an explicit conversational turn too: run the
+            # same curated phrase classifier before the short-turn fallback.
+            reply_entry = classify_phrase(normalized_query)
+            if reply_entry is not None and reply_entry.intent == "question.what_are_you_doing":
+                return random.choice((
+                    "Да тут с вами общаюсь, наблюдаю за движухой 😄 А ты чем занят?",
+                    "Сейчас с вами болтаю 🙂 А ты чем занимаешься?",
+                    "Да вот, общаюсь с вами 😄 А у тебя что нового?",
+                ))
             # Handle short conversational turns against the exact bot message
             # before learned examples: generic one-word pairs are ambiguous.
             if re.search(r"\bкак дела\b", parent) and re.fullmatch(
