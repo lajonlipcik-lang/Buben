@@ -64,7 +64,7 @@ class GroqResponderTests(unittest.TestCase):
             reply_to_bot=True, replied_to_text="Привет!",
         )
         self.assertEqual(answer, "Сейчас с вами общаюсь, а ты чем занят?")
-        self.assertEqual(fake.calls[0][0], "что делаешь?")
+        self.assertEqual(fake.calls[0][0], "что делаешь")
 
 
 if __name__ == "__main__":
