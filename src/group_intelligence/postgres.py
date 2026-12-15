@@ -1156,6 +1156,25 @@ class PostgresMessageRepository:
                 "WHERE id = ANY(%s)", (error_code[:80], job_ids)
             )
 
+    def get_teacher_observations(self, group_id: UUID, limit: int = 12) -> list[str]:
+        with self._connection() as conn:
+            rows = conn.execute(
+                "SELECT observation FROM teacher_group_observations "
+                "WHERE group_id = %s ORDER BY created_at DESC LIMIT %s",
+                (group_id, min(max(int(limit), 1), 50)),
+            ).fetchall()
+        result: list[str] = []
+        for row in reversed(rows):
+            value = row[0]
+            if isinstance(value, str):
+                try:
+                    value = json.loads(value)
+                except (TypeError, ValueError):
+                    value = [value]
+            if isinstance(value, list):
+                result.extend(str(item)[:500] for item in value if isinstance(item, str))
+        return result[-100:]
+
     def save_teacher_observations(self, group_id: UUID, observations: list[str],
                                   source_count: int) -> None:
         if not observations:
