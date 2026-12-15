@@ -71,7 +71,10 @@ class BotTests(unittest.TestCase):
     def test_replies_to_name_even_when_messages_are_sent_quickly(self):
         self.bot.handle(update("Бубен, привет"))
         self.bot.handle(update("Бубен, привет", number=2))
-        self.assertTrue(all(reply in HELLO_RESPONSES for reply in self.api.sent))
+        normalized = {
+            reply.removeprefix("U2, ").casefold() for reply in self.api.sent
+        }
+        self.assertTrue(normalized.issubset({reply.casefold() for reply in HELLO_RESPONSES}))
 
     def test_no_reply_to_old_or_edited_or_bot_messages(self):
         self.say("бубен", date=1)
@@ -218,6 +221,33 @@ class BotTests(unittest.TestCase):
         self.say("@BubenBot, глянь сюда", number=1)
         self.assertEqual(len(self.api.sent), 1)
 
+    def test_bot_sometimes_addresses_user_by_telegram_first_name(self):
+        from unittest.mock import patch
+
+        incoming = update("Бубен, привет", number=1)
+        incoming["message"]["from"]["first_name"] = "Диля"
+        with patch("group_intelligence.bot.core.random.random", return_value=0.0):
+            self.bot.handle(incoming)
+        self.assertTrue(self.api.sent[-1].startswith("Диля, "))
+
+    def test_bot_does_not_force_name_into_every_reply(self):
+        from unittest.mock import patch
+
+        incoming = update("Бубен, привет", number=1)
+        incoming["message"]["from"]["first_name"] = "Диля"
+        with patch("group_intelligence.bot.core.random.random", return_value=0.99):
+            self.bot.handle(incoming)
+        self.assertFalse(self.api.sent[-1].startswith("Диля, "))
+
+    def test_bot_ignores_invalid_or_missing_telegram_first_name(self):
+        from unittest.mock import patch
+
+        incoming = update("Бубен, привет", number=1)
+        incoming["message"]["from"]["first_name"] = "   "
+        with patch("group_intelligence.bot.core.random.random", return_value=0.0):
+            self.bot.handle(incoming)
+        self.assertFalse(self.api.sent[-1].startswith(", "))
+
     def test_bot_answers_when_user_replies_to_its_message_without_waiting(self):
         self.bot.handle(update("Бубен, привет", number=1))
         sent_message = {"message_id": 900, "from": {
@@ -242,6 +272,29 @@ class BotTests(unittest.TestCase):
         self.bot.handle(update("Нормально дела", number=3, reply_to_message=followup))
         self.assertNotIn("Зацепился за", self.api.sent[-1])
         self.assertNotIn("Исследование слова", self.api.sent[-1])
+
+    def test_reply_to_bot_does_not_repeat_generic_continue_fallback(self):
+        parent = {"message_id": 920, "from": {
+            "id": 999, "is_bot": True, "username": "BubenBot"
+        }, "text": "Понял тебя 🙂 Продолжай."}
+        self.bot.handle(update("Как дела?", number=1, reply_to_message=parent))
+        first = self.api.sent[-1]
+        self.assertTrue(any(word in first.casefold() for word in ("нормально", "спокойно", "потихоньку")))
+        self.assertNotEqual(first, "Понял тебя 🙂 Продолжай.")
+
+        parent = {"message_id": 921, "from": {
+            "id": 999, "is_bot": True, "username": "BubenBot"
+        }, "text": first}
+        self.bot.handle(update("Че", number=2, reply_to_message=parent))
+        second = self.api.sent[-1]
+        self.assertNotEqual(second, first)
+        self.assertNotIn("Продолжай.", second)
+
+        parent = {"message_id": 922, "from": {
+            "id": 999, "is_bot": True, "username": "BubenBot"
+        }, "text": "Понял тебя 🙂 Продолжай."}
+        self.bot.handle(update("Что продолжать?", number=3, reply_to_message=parent))
+        self.assertIn("неудачно выразился", self.api.sent[-1].casefold())
 
     def test_reply_to_bot_short_answer_bypasses_lexicon_and_word_fallback(self):
         self.bot.handle(update("Бубен, привет", number=1))

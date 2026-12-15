@@ -1,5 +1,6 @@
 """Telegram group bot backed by the durable Buben message repository."""
 import logging
+import random
 import re
 import time
 import tempfile
@@ -229,7 +230,23 @@ class Bot:
             reply_to_bot=replied_to,
             replied_to_text=str((message.get("reply_to_message") or {}).get("text") or ""),
         )
+        user = message.get("from") or {}
+        reply = self._occasionally_address_by_name(reply, user)
         self._send(message, reply)
+
+    @staticmethod
+    def _occasionally_address_by_name(reply: str, user: dict) -> str:
+        """Use a Telegram first name sparingly, without inventing or persisting it."""
+        raw_name = str(user.get("first_name") or "").strip()
+        name = "".join(char for char in raw_name if char.isalpha() or char in "-'’")
+        # Ignore synthetic/initial-like Telegram labels such as "U2".
+        if sum(char.isalpha() for char in name) < 2:
+            return reply
+        if len(name) > 32 or name.casefold() in reply.casefold():
+            return reply
+        if random.random() >= 0.22:
+            return reply
+        return f"{name}, {reply[0].lower() + reply[1:]}" if reply else reply
 
     def _is_admin(self, message, anonymous_admin) -> bool:
         if anonymous_admin:
