@@ -159,16 +159,16 @@ class ResponseEngine:
         # reinterpret a short answer as an isolated vocabulary item.
         if reply_to_bot:
             parent = replied_to_text.casefold().replace("ё", "е")
-            if re.search(r"\bкак дела\\b", parent) and re.search(
-                r"\b(нормально|хорошо|отлично|неплохо|пойдет|пойдет|так себе)\\b", query
+            if re.search(r"\bкак дела\b", parent) and re.search(
+                r"\b(нормально|хорошо|отлично|неплохо|пойдет|пойдет|так себе)\b", query
             ):
                 return "Понял 🙂 Рад, что всё нормально. Чем сейчас занимаешься?"
-            if re.search(r"\b(почему|зачем)\\b", query):
+            if re.search(r"\b(почему|зачем)\b", query):
                 return ("Я отвечаю с учётом нашего разговора, но хочу уточнить, "
                         "что именно в моей предыдущей реплике ты имеешь в виду?")
-            if re.search(r"\b(и что дальше|что дальше|а дальше)\\b", query):
+            if re.search(r"\b(и что дальше|что дальше|а дальше)\b", query):
                 return "Давай продолжим 🙂 Какой момент разобрать дальше?"
-            if re.search(r"\b(нормально|хорошо|ладно|понятно|ясно|ага|угу)\\b", query):
+            if re.search(r"\b(нормально|хорошо|ладно|понятно|ясно|ага|угу)\b", query):
                 return "Понял тебя 🙂 Продолжай, я слушаю."
             return "Я понял, ты отвечаешь на моё сообщение 🙂 Давай продолжим — что ты имеешь в виду?"
         # Never finish with a dead-end "не понял / не смогу ответить".
