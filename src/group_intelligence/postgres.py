@@ -15,7 +15,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from .ids import make_message_id
 from .interfaces import (ChainEnd, ChangeBatch, MessageContext, MessageCursor, MessagePage, ReplyChain, SaveOutcome)
@@ -459,6 +459,113 @@ class PostgresMessageRepository:
              fields.get("version_number"), fields.get("participant_id"),
              fields.get("related_participant_id")),
         )
+
+    def import_training_txt(
+        self, group_id: UUID, contributor_user_id: int, checksum: str,
+        examples: list[tuple[str, str, str]],
+    ) -> dict[str, Any]:
+        """Import one TXT exactly once and retain reversible per-import provenance."""
+        checksum = str(checksum).lower()
+        if len(checksum) != 64 or any(ch not in "0123456789abcdef" for ch in checksum):
+            raise ValueError("некорректная контрольная сумма TXT")
+        with self._connection() as conn:
+            existing = conn.execute(
+                "SELECT id, local_pairs, shared_pairs FROM training_txt_imports "
+                "WHERE group_id = %s AND source_checksum = %s",
+                (group_id, checksum),
+            ).fetchone()
+            if existing:
+                return {"import_id": str(existing[0]), "local_count": existing[1],
+                        "shared_count": existing[2], "already_imported": True}
+
+            import_id = uuid4()
+            contributor_key = self._privacy_digest("user", int(contributor_user_id))
+            group_key = self._privacy_digest("group", group_id)
+            prompt_author_key = self._privacy_digest("user", 0)
+            local_counts: dict[tuple[str, str, str], int] = {}
+            shared_counts: dict[tuple[str, str, str], int] = {}
+            for prompt, reply, intent in examples:
+                local_key = (prompt, reply, intent)
+                local_counts[local_key] = local_counts.get(local_key, 0) + 1
+                shared_prompt = sanitize_shared_text(prompt)
+                shared_reply = sanitize_shared_text(reply)
+                if len(shared_prompt) >= 2 and len(shared_reply) >= 2:
+                    shared_key = (shared_prompt, shared_reply, intent)
+                    shared_counts[shared_key] = shared_counts.get(shared_key, 0) + 1
+
+            conn.execute(
+                "INSERT INTO training_txt_imports(id, group_id, source_checksum, contributor_key, "
+                "local_pairs, shared_pairs) VALUES (%s, %s, %s, %s, %s, %s)",
+                (import_id, group_id, checksum, contributor_key, len(examples),
+                 sum(shared_counts.values())),
+            )
+            for (prompt, reply, intent), amount in local_counts.items():
+                conn.execute(
+                    "INSERT INTO learned_replies(group_id, prompt, reply, intent, occurrences) "
+                    "VALUES (%s, %s, %s, %s, %s) "
+                    "ON CONFLICT (group_id, prompt, reply) DO UPDATE SET "
+                    "occurrences = learned_replies.occurrences + EXCLUDED.occurrences, "
+                    "intent = CASE WHEN EXCLUDED.intent <> '' THEN EXCLUDED.intent "
+                    "ELSE learned_replies.intent END, updated_at = now()",
+                    (group_id, prompt, reply, intent, amount),
+                )
+            for (prompt, reply, intent), amount in shared_counts.items():
+                conn.execute(
+                    "INSERT INTO shared_learned_replies(source_group_key, contributor_key, "
+                    "prompt_author_key, prompt, reply, intent, occurrences) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s) "
+                    "ON CONFLICT (source_group_key, contributor_key, prompt_author_key, prompt, reply) "
+                    "DO UPDATE SET occurrences = shared_learned_replies.occurrences + EXCLUDED.occurrences, "
+                    "intent = CASE WHEN EXCLUDED.intent <> '' THEN EXCLUDED.intent "
+                    "ELSE shared_learned_replies.intent END, updated_at = now()",
+                    (group_key, contributor_key, prompt_author_key, prompt, reply, intent, amount),
+                )
+            for (prompt, reply, intent), amount in local_counts.items():
+                shared_prompt, shared_reply = sanitize_shared_text(prompt), sanitize_shared_text(reply)
+                shared_amount = amount if len(shared_prompt) >= 2 and len(shared_reply) >= 2 else 0
+                conn.execute(
+                    "INSERT INTO training_txt_import_items(import_id, prompt, reply, intent, "
+                    "local_occurrences, shared_prompt, shared_reply, shared_occurrences) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                    (import_id, prompt, reply, intent, amount, shared_prompt, shared_reply, shared_amount),
+                )
+        return {"import_id": str(import_id), "local_count": len(examples),
+                "shared_count": sum(shared_counts.values()), "already_imported": False}
+
+    def rollback_training_txt_import(self, import_id: UUID) -> dict[str, int]:
+        """Remove only the occurrence increments owned by one tracked TXT import."""
+        with self._connection() as conn:
+            imported = conn.execute(
+                "SELECT group_id, contributor_key FROM training_txt_imports WHERE id = %s FOR UPDATE",
+                (import_id,),
+            ).fetchone()
+            if imported is None:
+                return {"local_removed": 0, "shared_removed": 0}
+            group_id, contributor_key = imported
+            group_key = self._privacy_digest("group", group_id)
+            prompt_author_key = self._privacy_digest("user", 0)
+            rows = conn.execute(
+                "SELECT prompt, reply, local_occurrences, shared_prompt, shared_reply, shared_occurrences "
+                "FROM training_txt_import_items WHERE import_id = %s",
+                (import_id,),
+            ).fetchall()
+            for prompt, reply, local_n, shared_prompt, shared_reply, shared_n in rows:
+                conn.execute(
+                    "UPDATE learned_replies SET occurrences = occurrences - %s "
+                    "WHERE group_id = %s AND prompt = %s AND reply = %s",
+                    (local_n, group_id, prompt, reply),
+                )
+                if shared_n:
+                    conn.execute(
+                        "UPDATE shared_learned_replies SET occurrences = occurrences - %s "
+                        "WHERE source_group_key = %s AND contributor_key = %s "
+                        "AND prompt_author_key = %s AND prompt = %s AND reply = %s",
+                        (shared_n, group_key, contributor_key, prompt_author_key, shared_prompt, shared_reply),
+                    )
+            conn.execute("DELETE FROM learned_replies WHERE occurrences <= 0")
+            conn.execute("DELETE FROM shared_learned_replies WHERE occurrences <= 0")
+            conn.execute("DELETE FROM training_txt_imports WHERE id = %s", (import_id,))
+        return {"local_removed": len(rows), "shared_removed": sum(1 for r in rows if r[5])}
 
     def add_learned_replies(self, group_id: UUID, examples: list[tuple[str, str, str]]) -> int:
         if not examples:
