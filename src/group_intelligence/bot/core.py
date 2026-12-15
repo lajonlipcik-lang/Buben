@@ -250,6 +250,7 @@ class Bot:
             chat, text, names,
             reply_to_bot=replied_to,
             replied_to_text=str((message.get("reply_to_message") or {}).get("text") or ""),
+            use_llm=(message.get("from") or {}).get("id") not in self.state.opted_out,
         )
         user = message.get("from") or {}
         reply = self._occasionally_address_by_name(reply, user)
