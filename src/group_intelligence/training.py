@@ -153,6 +153,7 @@ def choose_reply(text: str, examples: list[dict], *, context: str = "") -> str |
         return None
     incoming = _tokens(text)
     context_tokens = _tokens(context)
+    is_followup = bool(_FOLLOWUP.search(text))
     raw_word_count = len(_TOKEN.findall(text))
     generic_short = {
         "привет", "здравствуй", "здравствуйте", "как дела", "нормально",
@@ -197,6 +198,10 @@ def choose_reply(text: str, examples: list[dict], *, context: str = "") -> str |
         score = 0.65 * jaccard + 0.35 * min(incoming_coverage, prompt_coverage)
         if score >= 0.68:
             ranked.append((score * (0.85 + 0.15 * context_match), reply))
+        if is_followup and context_tokens:
+            contextual_score = len(context_tokens & words) / max(1, len(words))
+            if contextual_score >= 0.50:
+                ranked.append((min(0.74, contextual_score), reply))
     if not ranked:
         return None
     best = max(score for score, _ in ranked)
