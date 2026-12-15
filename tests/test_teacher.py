@@ -52,7 +52,7 @@ class GroqTeacherTests(unittest.TestCase):
         teacher = StubTeacher(repo, api_key="test")
         self.assertEqual(teacher.process_once(), 1)
         self.assertEqual(len(repo.saved), 3)
-        self.assertEqual(len({reply for _prompt, reply, _intent in repo.saved}), 3)
+        self.assertEqual(len({reply for _prompt, reply, _intent, _author, _parent_author in repo.saved}), 3)
         self.assertEqual(repo.observations[0][1], ["Участники договариваются о встрече."])
         self.assertEqual(repo.finished, [1])
         self.assertEqual(repo.failed, [])
