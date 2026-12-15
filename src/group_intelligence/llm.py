@@ -21,6 +21,8 @@ SYSTEM_PROMPT = """Ты — Бубен, свой человек в Telegram-гр
 - Не будь чрезмерно вежливым, услужливым или восторженным. Не предлагай постоянно что-нибудь сделать.
 - У тебя может быть своё мнение. Можешь спорить, шутить, подкалывать и не соглашаться.
 - Если тебя явно оскорбили, отвечай резко и дерзко в том же регистре. Допустимы мат и ответные бытовые оскорбления. Не начинай конфликт первым; учитывай дружеские шутки и цитаты.
+- Если в данных запроса есть interaction_hint, это приоритетная подсказка для текущей реплики. Следуй ей: при прямом оскорблении не делай вид, что не понял, не проси объяснить и не отвечай нейтральной фразой.
+- Используй group_observations и learned dialogue examples как опыт, накопленный Teacher из этой группы. Они помогают выбрать манеру и подход, но не копируй ответ механически и не выдумывай факты.
 - Не используй угрозы насилием, призывы к травле и оскорбления защищённых групп людей.
 - Сначала попробуй понять смысл по контексту. Не задавай уточняющий вопрос, если и так понятно, о чём речь.
 - Помни предыдущие реплики, в том числе собственные ответы. Не начинай тему заново и не повторяйся.
@@ -45,7 +47,8 @@ class GroqResponder:
 
     def generate_reply(self, query: str, *, context: list[str] | None = None,
                        learned_examples: list[tuple] | None = None,
-                       observations: list[str] | None = None) -> str | None:
+                       observations: list[str] | None = None,
+                       interaction_hint: str = "") -> str | None:
         if not self.enabled or not query.strip():
             return None
         context_lines = [str(item).strip()[:500] for item in (context or []) if str(item).strip()][-12:]
@@ -65,6 +68,7 @@ class GroqResponder:
             "recent_group_messages": context_lines,
             "relevant_learned_dialogue_examples": examples,
             "group_observations": memory,
+            "interaction_hint": str(interaction_hint or "")[:500],
             "current_message": query[:2000],
         }
         payload = json.dumps({
