@@ -200,6 +200,22 @@ class BotTests(unittest.TestCase):
         self.assertEqual(len(self.stored()), 4)
         self.assertTrue(self.bot.repository.get_group_words(make_group_id(CHAT)))
 
+    def test_quoted_bot_name_does_not_trigger_a_reply(self):
+        self.say("Петя написал: «Бубен, ответь ему»", number=1)
+        self.assertEqual(self.api.sent, [])
+        # A forwarded post is read and learned from, but is not an address.
+        forwarded = update("Бубен, посмотри сюда", number=2)
+        forwarded["message"]["forward_origin"] = {
+            "type": "user", "sender_user": {"id": 77, "is_bot": False}
+        }
+        self.bot.handle(forwarded)
+        self.assertEqual(self.api.sent, [])
+        self.assertEqual(len(self.stored()), 2)
+
+    def test_direct_bot_username_mention_triggers_a_reply(self):
+        self.say("@BubenBot, глянь сюда", number=1)
+        self.assertEqual(len(self.api.sent), 1)
+
     def test_bot_answers_when_user_replies_to_its_message_without_waiting(self):
         self.bot.handle(update("Бубен, привет", number=1))
         sent_message = {"message_id": 900, "from": {
