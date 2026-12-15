@@ -116,8 +116,8 @@ class ResponseEngine:
         entry = classify_phrase(query)
         if entry is not None:
             replies = {
-                "greeting.hello": "О, привет 🙂 Что у вас нового?",
-                "greeting.check_in": "Да нормально всё 😄 А у вас как дела?",
+                "greeting.hello": ("О, привет 🙂 Что у вас нового?", "О, здорово, привет! Как сам? 😄", "Привет-привет 🙂 Что происходит?"),
+                "greeting.check_in": ("Да нормально всё 😄 А у вас как дела?", "Всё спокойно, спасибо 🙂 А у тебя?", "Потихоньку, живём 😄 Как сам?"),
                 "question.what_are_you_doing": "Да тут с вами общаюсь, наблюдаю за движухой 😄 А ты чем занят?",
                 "greeting.return": "О, вернулся! А мы тут уже заждались 😄",
                 "complaint.what_is_this": "А что случилось? Расскажи, попробуем разобраться.",
@@ -139,7 +139,8 @@ class ResponseEngine:
                 "reaction.shared_experience": "Да, жизненно 😄",
                 "uncertainty.unknown": "Бывает 😄 Давай вместе прикинем.",
             }
-            return replies.get(entry.intent, "Понял.")
+            response = replies.get(entry.intent, "Понял.")
+            return random.choice(response) if isinstance(response, tuple) else response
 
         trained_reply = choose_reply(query, learned, context=context)
         if trained_reply:
