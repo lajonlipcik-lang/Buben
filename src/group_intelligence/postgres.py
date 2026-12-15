@@ -468,6 +468,7 @@ class PostgresMessageRepository:
         checksum = str(checksum).lower()
         if len(checksum) != 64 or any(ch not in "0123456789abcdef" for ch in checksum):
             raise ValueError("некорректная контрольная сумма TXT")
+        from .training import sanitize_shared_text
         with self._connection() as conn:
             existing = conn.execute(
                 "SELECT id, local_pairs, shared_pairs FROM training_txt_imports "
@@ -551,19 +552,29 @@ class PostgresMessageRepository:
             ).fetchall()
             for prompt, reply, local_n, shared_prompt, shared_reply, shared_n in rows:
                 conn.execute(
+                    "DELETE FROM learned_replies WHERE group_id = %s AND prompt = %s "
+                    "AND reply = %s AND occurrences <= %s",
+                    (group_id, prompt, reply, local_n),
+                )
+                conn.execute(
                     "UPDATE learned_replies SET occurrences = occurrences - %s "
-                    "WHERE group_id = %s AND prompt = %s AND reply = %s",
-                    (local_n, group_id, prompt, reply),
+                    "WHERE group_id = %s AND prompt = %s AND reply = %s AND occurrences > %s",
+                    (local_n, group_id, prompt, reply, local_n),
                 )
                 if shared_n:
                     conn.execute(
+                        "DELETE FROM shared_learned_replies WHERE source_group_key = %s "
+                        "AND contributor_key = %s AND prompt_author_key = %s "
+                        "AND prompt = %s AND reply = %s AND occurrences <= %s",
+                        (group_key, contributor_key, prompt_author_key, shared_prompt, shared_reply, shared_n),
+                    )
+                    conn.execute(
                         "UPDATE shared_learned_replies SET occurrences = occurrences - %s "
                         "WHERE source_group_key = %s AND contributor_key = %s "
-                        "AND prompt_author_key = %s AND prompt = %s AND reply = %s",
-                        (shared_n, group_key, contributor_key, prompt_author_key, shared_prompt, shared_reply),
+                        "AND prompt_author_key = %s AND prompt = %s AND reply = %s AND occurrences > %s",
+                        (shared_n, group_key, contributor_key, prompt_author_key,
+                         shared_prompt, shared_reply, shared_n),
                     )
-            conn.execute("DELETE FROM learned_replies WHERE occurrences <= 0")
-            conn.execute("DELETE FROM shared_learned_replies WHERE occurrences <= 0")
             conn.execute("DELETE FROM training_txt_imports WHERE id = %s", (import_id,))
         return {"local_removed": len(rows), "shared_removed": sum(1 for r in rows if r[5])}
 
