@@ -16,7 +16,7 @@ log = logging.getLogger("group_intelligence.bot")
 def poll(api, bot, offset: int) -> int:
     updates = api.call("getUpdates", {
         "offset": offset, "timeout": 50,
-        "allowed_updates": ["message", "edited_message", "callback_query"]}, timeout=60)
+        "allowed_updates": ["message", "edited_message", "callback_query", "my_chat_member"]}, timeout=60)
     for update in updates:
         offset = update["update_id"] + 1
         try:
@@ -43,6 +43,8 @@ def main() -> None:
     state = State(Path(os.environ.get("STATE_PATH", "state/bot.json")), repository=repository)
     me = api.call("getMe")
     api.call("deleteWebhook")
+    # Clear the global fallback so private-only commands never leak into group menus.
+    api.call("setMyCommands", {"commands": [], "scope": {"type": "default"}})
     api.call("setMyCommands", {
         "commands": [{"command": c, "description": d} for c, d in COMMANDS],
         "scope": {"type": "all_group_chats"},
