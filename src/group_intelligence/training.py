@@ -147,59 +147,58 @@ def _tokens(text: str) -> set[str]:
 
 
 def choose_reply(text: str, examples: list[dict], *, context: str = "") -> str | None:
-    """Choose only a close lexical match or a context-supported short follow-up."""
+    """Choose close prompts; context-tagged examples require matching prior turns."""
     normalized = normalize_phrase(text)
     if not normalized:
         return None
     incoming = _tokens(text)
     context_tokens = _tokens(context)
-    is_followup = bool(_FOLLOWUP.search(text))
-    ranked: list[tuple[float, int, int, str]] = []
+    raw_word_count = len(_TOKEN.findall(text))
+    generic_short = {
+        "привет", "здравствуй", "здравствуйте", "как дела", "нормально",
+        "норм", "ничего", "что", "чего", "ага", "угу", "понятно",
+    }
+    if normalized in generic_short:
+        return None
 
+    ranked: list[tuple[float, str]] = []
     for item in examples:
         prompt = str(item.get("prompt") or "").strip()
         reply = str(item.get("reply") or "").strip()
         if not prompt or not reply:
             continue
+        stored_context, _intent = _decode_context_intent(str(item.get("intent") or ""))
         candidate = normalize_phrase(prompt)
-        count = max(1, int(item.get("occurrences") or 1))
         words = _tokens(prompt)
-        # Very short/generic prompts ("что?", "чего?", "как дела?",
-        # "привет") are ambiguous in a synthetic multi-speaker corpus.
-        # Do not let one arbitrary adjacent reply become a universal answer.
         if len(words) < 2:
             continue
+        if stored_context:
+            expected = _tokens(stored_context)
+            if not context_tokens or not expected:
+                continue
+            context_match = len(expected & context_tokens) / len(expected)
+            if context_match < 0.50:
+                continue
+        else:
+            context_match = 1.0
         if candidate == normalized:
-            ranked.append((2.0, count, len(reply), reply))
+            ranked.append((1.0, reply))
             continue
-
-        if not words:
+        if raw_word_count <= 3 or len(incoming) < 3:
             continue
-
-        # Similarity must come from actual content words. An intent label alone
-        # is deliberately never enough to select a reply. A pronoun-only
-        # follow-up may have no content tokens, so its score starts at zero.
-        score = 0.0
+        if not incoming or not words:
+            continue
         shared = incoming & words
-        if incoming and shared:
-            overlap = len(shared) / max(1, len(incoming | words))
-            coverage = len(shared) / max(1, min(len(incoming), len(words)))
-            lexical_score = 0.65 * overlap + 0.35 * coverage
-            if lexical_score >= 0.62 and len(shared) >= min(2, len(incoming)):
-                score = lexical_score
-
-        if is_followup and context_tokens:
-            context_shared = context_tokens & words
-            # A short pronoun-based follow-up may use one distinctive word from
-            # the recent conversation, but not a generic intent category.
-            contextual_score = len(context_shared) / max(1, len(words))
-            if context_shared and contextual_score >= 0.50:
-                score = max(score, min(0.74, contextual_score))
-
-        if score:
-            ranked.append((score, count, len(reply), reply))
-
+        if len(shared) < 2:
+            continue
+        jaccard = len(shared) / len(incoming | words)
+        incoming_coverage = len(shared) / len(incoming)
+        prompt_coverage = len(shared) / len(words)
+        score = 0.65 * jaccard + 0.35 * min(incoming_coverage, prompt_coverage)
+        if score >= 0.68:
+            ranked.append((score * (0.85 + 0.15 * context_match), reply))
     if not ranked:
         return None
-    score, _, _, reply = max(ranked, key=lambda row: (row[0], row[1], row[2]))
-    return reply if score >= 0.45 else None
+    best = max(score for score, _ in ranked)
+    choices = list(dict.fromkeys(reply for score, reply in ranked if score >= best - 0.04))
+    return random.choice(choices)
