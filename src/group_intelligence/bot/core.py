@@ -149,8 +149,7 @@ class Bot:
             if (prompt and reply and 2 <= len(prompt) <= 500 and 2 <= len(reply) <= 500
                     and not parent_user.get("is_bot")
                     and parent_id not in self.state.opted_out):
-                from ..training import _utterance
-                prompt, reply = _utterance(prompt), _utterance(reply)
+                prompt, reply = " ".join(prompt.split()), " ".join(reply.split())
                 entry = classify_phrase(prompt)
                 examples = [(prompt, reply, entry.intent if entry else "")]
                 group_id = make_group_id(message["chat"]["id"])
