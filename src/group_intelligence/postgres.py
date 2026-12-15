@@ -721,7 +721,11 @@ class PostgresMessageRepository:
                 "DELETE FROM group_word_knowledge WHERE contributor_key = %s",
                 (user_key,),
             )
-            return result.rowcount + words.rowcount
+                queued = conn.execute(
+                "DELETE FROM teacher_message_queue WHERE contributor_key = %s "
+                "OR prompt_author_key = %s", (user_key, user_key)
+            )
+            return result.rowcount + words.rowcount + queued.rowcount
 
     def load_bot_state(self) -> dict[str, Any]:
         with self._connection() as conn:
@@ -1072,7 +1076,8 @@ class PostgresMessageRepository:
 
 
     def enqueue_teacher_message(self, group_id: UUID, telegram_message_id: int,
-                                 contributor_user_id: int, prompt: str, reply: str) -> bool:
+                                 contributor_user_id: int, prompt: str, reply: str,
+                                 prompt_author_user_id: int | None = None) -> bool:
         """Queue a sanitized message for background learning; never blocks bot replies."""
         from .training import sanitize_shared_text
         clean_reply = sanitize_shared_text(reply)[:500]
@@ -1080,12 +1085,16 @@ class PostgresMessageRepository:
         if len(clean_reply) < 2:
             return False
         contributor_key = self._privacy_digest("user", int(contributor_user_id))
+        parent_id = int(prompt_author_user_id or 0)
+        prompt_author_key = self._privacy_digest("user", parent_id) if parent_id else ""
         with self._connection() as conn:
             result = conn.execute(
                 "INSERT INTO teacher_message_queue(group_id, telegram_message_id, "
-                "contributor_key, prompt, reply) VALUES (%s, %s, %s, %s, %s) "
+                "contributor_key, prompt_author_key, prompt, reply) "
+                "VALUES (%s, %s, %s, %s, %s, %s) "
                 "ON CONFLICT (group_id, telegram_message_id) DO NOTHING",
-                (group_id, int(telegram_message_id), contributor_key, clean_prompt, clean_reply),
+                (group_id, int(telegram_message_id), contributor_key, prompt_author_key,
+                 clean_prompt, clean_reply),
             )
         return result.rowcount == 1
 
