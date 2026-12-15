@@ -141,7 +141,10 @@ class ResponseEngine:
                 "продолжай" in parent or "понял тебя" in parent
             ):
                 return "Я неудачно выразился 🙂 Я имел в виду, что слушаю тебя. Что хотел обсудить?"
-            if re.fullmatch(r"(?:как дела|как ты|как сам|как сама)", normalized_query):
+            if (
+                re.search(r"\\bкак дела\\b", normalized_query)
+                and len(normalized_query.split()) <= 6
+            ) or re.fullmatch(r"(?:как ты|как сам|как сама)", normalized_query):
                 return random.choice((
                     "Да нормально всё 😄 А у тебя как дела?",
                     "Всё спокойно, спасибо 🙂 А у тебя?",
