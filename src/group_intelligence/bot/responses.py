@@ -25,6 +25,7 @@ class ResponseEngine:
     def __init__(self, repository):
         self.repository = repository
         self.analyzer = ConversationAnalyzer(repository)
+        self.llm = None
 
     def research_word(self, chat_id: int, raw_word: str) -> str:
         """Explain how a word is categorized and how often it appears in this group."""
@@ -59,7 +60,8 @@ class ResponseEngine:
                 f"Примеры из переписки:\n{samples}")
 
     def respond(self, chat_id: int, text: str, names: list[str], *,
-                reply_to_bot: bool = False, replied_to_text: str = "") -> str:
+                reply_to_bot: bool = False, replied_to_text: str = "",
+                use_llm: bool = True) -> str:
         group_id = make_group_id(chat_id)
         query = _clean_query(text, names)
         learned = self.repository.get_learned_replies(group_id) if hasattr(self.repository, "get_learned_replies") else []
@@ -74,6 +76,34 @@ class ResponseEngine:
         if research_match:
             requested = next((part for part in research_match.groups() if part), "")
             return self.research_word(chat_id, requested)
+        # Exact repository-backed commands remain deterministic; ordinary
+        # conversation is delegated to Groq so wording is not limited to a lexicon.
+        local_data_request = bool(re.search(
+            r"\b(?:сколько|количество)\b.*\b(?:сообщени|сообщений|сообщения)\b|"
+            r"\b(?:кто|какой участник)\b.*\b(?:самый активн|больше всего пишет|чаще пишет)\b|"
+            r"\b(?:найди|поищи|что писали про|кто писал про|последние сообщения|"
+            r"что писали последним|о чем последнее)\b",
+            query, re.I,
+        ))
+        if use_llm and self.llm is not None and not local_data_request:
+            try:
+                observations = (
+                    self.repository.get_teacher_observations(group_id, limit=8)
+                    if hasattr(self.repository, "get_teacher_observations") else []
+                )
+                llm_context = list(previous[-10:])
+                if replied_to_text.strip():
+                    llm_context.append("Последняя реплика Бубена: " + replied_to_text[:500])
+                answer = self.llm.generate_reply(
+                    query,
+                    context=llm_context,
+                    learned_examples=learned[-8:],
+                    observations=observations,
+                )
+                if isinstance(answer, str) and answer.strip():
+                    return answer.strip()
+            except Exception as error:
+                log.warning("Groq conversational responder failed: %s", type(error).__name__)
         if not reply_to_bot and re.search(r"\bкак дела\b", query) and len(query.split()) <= 5:
             return random.choice((
                 "Да нормально всё 😄 А у тебя как дела?",
