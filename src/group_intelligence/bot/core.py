@@ -362,9 +362,7 @@ class Bot:
     def _send_private_start(self, message) -> None:
         self._send(
             message,
-            "Привет! Я Бубен. Добавьте меня в нужную Telegram-группу — я начну работать там автоматически. "
-            "Никаких команд для подключения в группе вводить не нужно.\n\n"
-            "Управление подключёнными группами, импорт истории и проверка TXT доступны только здесь, в личке.",
+            "Привет! Я Бубен. Добавьте меня в группу — буду там общаться.",
             reply_markup={"inline_keyboard": [
                 [{"text": "📂 Мои группы", "callback_data": "buben_show_groups"}],
                 [{"text": "📥 Импорт JSON", "callback_data": "buben_mode:import"},
