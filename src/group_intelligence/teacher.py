@@ -42,8 +42,14 @@ class GroqTeacher:
         request = urllib.request.Request(
             "https://api.groq.com/openai/v1/chat/completions",
             data=payload,
-            headers={"Authorization": f"Bearer {self.api_key}",
-                     "Content-Type": "application/json"},
+            headers={
+                "Authorization": f"Bearer {self.api_key}",
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                # Cloudflare may reject urllib's default Python-urllib/<version>
+                # signature with error 1010 before the request reaches Groq.
+                "User-Agent": "BubenTelegramBot/1.0",
+            },
             method="POST",
         )
         with urllib.request.urlopen(request, timeout=45) as response:
