@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import re
+import base64
+import random
 
 from .analysis.lexicon import classify_phrase, normalize_phrase
 
@@ -65,6 +67,27 @@ def sanitize_shared_text(text: str) -> str:
     value = re.sub(r"(?<!\w)@[A-Za-z0-9_]{3,}", "[имя скрыто]", value)
     value = re.sub(r"(?<!\w)\+?\d[\d\s().-]{7,}\d(?!\w)", "[номер скрыт]", value)
     return re.sub(r"\s+", " ", value).strip()
+
+
+
+def _encode_context_intent(intent: str, context: str) -> str:
+    context = sanitize_shared_text(context)
+    if not context:
+        return intent
+    encoded = base64.urlsafe_b64encode(context.encode("utf-8")).decode("ascii").rstrip("=")
+    return "ctx1:" + encoded + ":" + intent
+
+
+def _decode_context_intent(value: str) -> tuple[str, str]:
+    if not value.startswith("ctx1:"):
+        return "", value
+    try:
+        _, encoded, intent = value.split(":", 2)
+        encoded += "=" * (-len(encoded) % 4)
+        context = base64.urlsafe_b64decode(encoded.encode("ascii")).decode("utf-8")
+        return context, intent
+    except (ValueError, UnicodeError):
+        return "", value
 
 
 def extract_pairs(text: str, *, max_pairs: int = 50000) -> list[tuple[str, str, str]]:
