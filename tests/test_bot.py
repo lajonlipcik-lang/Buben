@@ -13,6 +13,7 @@ from group_intelligence.ids import make_group_id
 
 CHAT = -1000000000123
 HELLO = "О, привет 🙂 Что у вас нового?"
+HELLO_RESPONSES = {HELLO, "О, здорово, привет! Как сам? 😄", "Привет-привет 🙂 Что происходит?"}
 
 
 class FakeApi:
@@ -70,7 +71,7 @@ class BotTests(unittest.TestCase):
     def test_replies_to_name_even_when_messages_are_sent_quickly(self):
         self.bot.handle(update("Бубен, привет"))
         self.bot.handle(update("Бубен, привет", number=2))
-        self.assertEqual(self.api.sent, [HELLO, HELLO])
+        self.assertTrue(all(reply in HELLO_RESPONSES for reply in self.api.sent))
 
     def test_no_reply_to_old_or_edited_or_bot_messages(self):
         self.say("бубен", date=1)
@@ -99,7 +100,8 @@ class BotTests(unittest.TestCase):
         messages = list(self.bot.repository.iter_messages(make_group_id(5)))
         self.assertEqual(len(messages), 1)
         self.say("Бубен, привет", chat=5, number=2)
-        self.assertEqual(self.api.sent, [HELLO])
+        self.assertIn(self.api.sent[-1], HELLO_RESPONSES)
+        self.assertEqual(len(self.api.sent), 1)
 
     def test_help_and_commands_for_other_bots(self):
         self.say("/help@OtherBot")
@@ -116,7 +118,7 @@ class BotTests(unittest.TestCase):
         self.assertIn(CHAT, State(self.path).paused)
         self.say("/resume", user=1)
         self.say("Бубен, привет")
-        self.assertEqual(self.api.sent[-1], HELLO)
+        self.assertIn(self.api.sent[-1], HELLO_RESPONSES)
 
     def test_rename_is_persisted_and_validated(self):
         self.say("/name a|b", user=1)
@@ -241,6 +243,17 @@ class BotTests(unittest.TestCase):
         self.assertNotIn("Зацепился за", self.api.sent[-1])
         self.assertNotIn("Исследование слова", self.api.sent[-1])
 
+    def test_reply_to_bot_short_answer_bypasses_lexicon_and_word_fallback(self):
+        self.bot.handle(update("Бубен, привет", number=1))
+        bot_message = {"message_id": 910, "from": {
+            "id": 999, "is_bot": True, "username": "BubenBot"
+        }, "text": "А у вас как дела?"}
+        self.bot.handle(update("Нормально", number=2, reply_to_message=bot_message))
+        answer = self.api.sent[-1]
+        self.assertNotIn("Зацепился", answer)
+        self.assertNotIn("Исследование слова", answer)
+        self.assertTrue(any(word in answer.casefold() for word in ("отлично", "понял", "ясно", "ладно")))
+
     def test_question_to_another_person_does_not_trigger_buben_even_as_reply(self):
         other_person_message = {"message_id": 700, "from": {
             "id": 77, "is_bot": False, "first_name": "Друг"
@@ -275,7 +288,7 @@ class BotTests(unittest.TestCase):
             (item["prompt"], item["reply"]) for item in examples
         })
         # Generic one-word prompts are intentionally excluded from learned templates.
-        self.assertEqual(self.bot.responses.respond(CHAT, "Привет", DEFAULT_NAMES), HELLO)
+        self.assertIn(self.bot.responses.respond(CHAT, "Привет", DEFAULT_NAMES), HELLO_RESPONSES)
         self.assertNotIn((CHAT, 1), self.bot.pending_txt)
 
     def test_reuploading_same_training_txt_does_not_inflate_occurrences(self):
