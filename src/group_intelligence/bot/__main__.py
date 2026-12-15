@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 from .api import ApiError, BotApi
-from .core import COMMANDS, Bot
+from .core import COMMANDS, PRIVATE_COMMANDS, Bot
 from .state import State
 from ..postgres import PostgresMessageRepository
 
@@ -43,8 +43,14 @@ def main() -> None:
     state = State(Path(os.environ.get("STATE_PATH", "state/bot.json")), repository=repository)
     me = api.call("getMe")
     api.call("deleteWebhook")
-    api.call("setMyCommands", {"commands": [
-        {"command": c, "description": d} for c, d in COMMANDS]})
+    api.call("setMyCommands", {
+        "commands": [{"command": c, "description": d} for c, d in COMMANDS],
+        "scope": {"type": "all_group_chats"},
+    })
+    api.call("setMyCommands", {
+        "commands": [{"command": c, "description": d} for c, d in PRIVATE_COMMANDS],
+        "scope": {"type": "all_private_chats"},
+    })
     bot = Bot(api, state, me["username"], repository=repository)
     # Groq handles explicit conversational turns in real time; the teacher
     # continues learning from the group asynchronously in the background.
