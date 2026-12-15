@@ -261,7 +261,8 @@ class BotTests(unittest.TestCase):
         self.assertEqual(len(messages), 2)
         self.assertEqual(messages[0].text, "Бубен, привет")
         self.assertEqual(messages[1].text, self.api.sent[-1])
-        self.assertEqual(messages[1].author_name, None)
+        self.assertEqual(messages[1].author_name, "")
+        self.assertEqual(messages[1].reply_to_telegram_message_id, 1)
 
     def test_bot_answers_when_user_replies_to_its_message_without_waiting(self):
         self.bot.handle(update("Бубен, привет", number=1))
