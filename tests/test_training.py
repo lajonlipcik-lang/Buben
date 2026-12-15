@@ -1,6 +1,6 @@
 import unittest
 
-from group_intelligence.training import choose_reply, extract_pairs
+from group_intelligence.training import choose_reply, extract_pairs, sanitize_shared_text
 
 
 class TrainingTests(unittest.TestCase):
@@ -9,6 +9,17 @@ class TrainingTests(unittest.TestCase):
         self.assertEqual(len(pairs), 2)
         self.assertEqual(pairs[0][0], "Привет!")
         self.assertEqual(pairs[0][1], "Привет, рад тебя видеть.")
+
+    def test_skips_consecutive_lines_from_same_labeled_speaker(self):
+        pairs = extract_pairs("Аня: первая\nАня: вторая\nБоб: ответ")
+        self.assertEqual(pairs, [("вторая", "ответ", "")])
+
+    def test_shared_text_masks_contact_identifiers(self):
+        cleaned = sanitize_shared_text("Пиши @some_user, mail a@example.com, +7 999 123-45-67 https://t.me/test")
+        self.assertNotIn("@some_user", cleaned)
+        self.assertNotIn("a@example.com", cleaned)
+        self.assertNotIn("+7 999", cleaned)
+        self.assertNotIn("https://t.me/test", cleaned)
 
     def test_choose_reply_prefers_exact_prompt(self):
         examples = [
