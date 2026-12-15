@@ -14,6 +14,7 @@ from .history import TelegramLiveHistory
 from ..telegram_json import TelegramJsonImporter, TelegramJsonParser
 from .responses import ResponseEngine
 from ..analysis.lexicon import classify_phrase
+from ..analysis.vocabulary import extract_word_observations
 from ..training import sanitize_shared_text
 from .state import State
 
@@ -31,6 +32,8 @@ COMMANDS = [
     ("understoodwhat", "что я узнал и что хранится в этой группе"),
     ("testbot", "загрузить TXT с примерами диалогов для обучения ответам"),
     ("search", "поиск: /search слово"),
+    ("word", "исследовать слово: /word слово"),
+    ("words", "словарь слов этой группы: /words"),
     ("import", "админ: импортировать JSON-архив (прикрепите файл)"),
     ("privacy", "что бот хранит"),
     ("forget_me", "удалить мои сообщения"),
@@ -104,12 +107,12 @@ class Bot:
             pending_key = (chat, user_id)
             expires = self.pending_txt.get(pending_key, 0)
             if expires > self.clock():
-                self._store(message, user)
+                self._store(message, user, learn_words=not edited)
                 self._receive_training_txt(message, pending_key)
                 return
         # Сохраняем и сообщения без текста: фото, видео, документы и другие
         # вложения являются частью истории, даже если у них нет подписи.
-        self._store(message, user)
+        self._store(message, user, learn_words=not edited)
         if text and not edited:
             self._react(message, text)
 
@@ -135,11 +138,23 @@ class Bot:
             return "", ""
         return name.casefold(), (argument or "").strip()
 
-    def _store(self, message, user) -> None:
+    def _store(self, message, user, *, learn_words: bool = True) -> None:
         if user.get("id") in self.state.opted_out:
             return
         try:
             self.history.store(message)
+            # Observe words from each new human message. Word memory is isolated
+            # by group and never mixes the raw message history between chats.
+            if learn_words and user.get("id") is not None:
+                text = str(message.get("text") or message.get("caption") or "")
+                observations = extract_word_observations(text)
+                observe = getattr(self.repository, "observe_group_words", None)
+                if callable(observe) and observations:
+                    try:
+                        observe(make_group_id(message["chat"]["id"]), int(user["id"]), observations)
+                    except Exception as error:
+                        # Word indexing must not block ordinary message/reply learning.
+                        log.warning("не удалось обновить словарь группы: %s", type(error).__name__)
             # Learn only explicit human-to-human Telegram reply pairs. We do not
             # publish group history, names, IDs, or unrelated adjacent messages.
             parent = message.get("reply_to_message") or {}
@@ -331,6 +346,37 @@ class Bot:
                 f"{people.get(m.participant_id) or m.author_name or 'Без имени'}: {m.text[:200]}"
                 for m in found
             ) or "Ничего не нашёл в сохранённой истории.")
+        elif name == "word":
+            if not argument:
+                self._send(message, "Напиши так: /word слово")
+                return
+            self._send(message, self.responses.research_word(chat, argument))
+        elif name == "words":
+            # Build the displayed list from the full saved history, including
+            # Telegram archives imported before word-learning was introduced.
+            counts = Counter()
+            categories = {}
+            for stored_message in self.repository.iter_messages(group_id):
+                for observed_word, category in extract_word_observations(stored_message.text):
+                    counts[observed_word] += 1
+                    if category != "прочее":
+                        categories[observed_word] = category
+            found = [
+                {"word": word, "category": categories.get(word, "прочее"),
+                 "occurrences": count}
+                for word, count in counts.most_common(25)
+            ]
+            if not found:
+                get_words = getattr(self.repository, "get_group_words", None)
+                found = get_words(group_id, limit=25) if callable(get_words) else []
+            if not found:
+                self._send(message, "Пока в истории этой группы нет слов для словаря. Я начну собирать их из новых сообщений.")
+                return
+            listing = "\n".join(
+                f"• {item['word']} — {item['category']} ({item['occurrences']} сообщ.)"
+                for item in found
+            )
+            self._send(message, "Слова, которые я заметил в этой группе:\n" + listing)
         elif name == "import":
             self._import_archive(message, chat)
         elif name == "privacy":

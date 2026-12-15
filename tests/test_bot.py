@@ -123,7 +123,7 @@ class BotTests(unittest.TestCase):
         self.assertEqual(self.bot.state.names, {})
         self.say("/name Боб Боба", user=1)
         self.say("боба, ты тут?")
-        self.assertIn("Не совсем понял", self.api.sent[-1])
+        self.assertIn("Да, я здесь", self.api.sent[-1])
         self.assertEqual(State(self.path).names[CHAT], ["Боб", "Боба"])
 
     def test_search_stats_status_follow_edits(self):
@@ -145,6 +145,44 @@ class BotTests(unittest.TestCase):
         self.say("/remember_me", number=4)
         self.say("снова", number=5)
         self.assertEqual(len(self.stored()), 1)
+
+    def test_group_messages_are_copied_into_a_categorized_word_dictionary(self):
+        self.say("Завтра куплю кофе и потом пойду гулять", number=1)
+        words = self.bot.repository.get_group_words(make_group_id(CHAT))
+        categories = {item["word"]: item["category"] for item in words}
+        self.assertEqual(categories["завтра"], "время")
+        self.assertEqual(categories["кофе"], "еда и напитки")
+        self.assertEqual(categories["куплю"], "деньги и покупки")
+
+    def test_forget_me_removes_only_the_users_word_contribution(self):
+        self.say("Завтра кофе", user=2, number=1)
+        self.say("Завтра работа", user=3, number=2)
+        before = self.bot.repository.get_group_words(make_group_id(CHAT), word="завтра")
+        self.assertEqual(before[0]["occurrences"], 2)
+        self.say("/forget_me", user=2, number=3)
+        after = self.bot.repository.get_group_words(make_group_id(CHAT), word="завтра")
+        self.assertEqual(after[0]["occurrences"], 1)
+        self.assertEqual(
+            self.bot.repository.get_group_words(make_group_id(CHAT), word="кофе"),
+            [],
+        )
+
+    def test_word_command_researches_the_current_group_history(self):
+        self.say("Завтра куплю кофе", number=1)
+        self.say("/word кофе", number=2)
+        self.assertIn("Исследование слова «кофе»", self.api.sent[-1])
+        self.assertIn("еда и напитки", self.api.sent[-1])
+        self.assertIn("1 сообщениях", self.api.sent[-1])
+
+    def test_unknown_direct_message_gets_a_word_anchored_reply_not_a_refusal(self):
+        self.say("Бубен, космос", number=1)
+        self.assertIn("космос", self.api.sent[-1])
+        self.assertNotIn("Не совсем понял", self.api.sent[-1])
+        self.assertNotIn("не смогу ответить", self.api.sent[-1].casefold())
+
+    def test_added_everyday_phrase_uses_its_own_intent(self):
+        self.say("Бубен, го гулять", number=1)
+        self.assertIn("Куда двигаемся", self.api.sent[-1])
 
     def test_bot_recognizes_curated_russian_chat_phrases(self):
         self.say("Бубен, че делаешь?")
@@ -247,16 +285,13 @@ class BotTests(unittest.TestCase):
         other_group = CHAT - 100
         # Cross-group examples are stored for shared knowledge, but are not
         # exposed as direct reply templates in another chat.
-        expected = "Не совсем понял, о чём ты 😅 Скажи по-другому, я попробую уловить. "
-        self.assertEqual(
-            self.bot.responses.respond(other_group, "Какая сегодня погода?", DEFAULT_NAMES),
-            expected
-        )
+        first = self.bot.responses.respond(other_group, "Какая сегодня погода?", DEFAULT_NAMES)
+        self.assertIn("погода", first)
+        self.assertNotIn("Здравствуй", first)
         self.bot.history.forget_user(CHAT, 2)
-        self.assertEqual(
-            self.bot.responses.respond(other_group, "Какая сегодня погода?", DEFAULT_NAMES),
-            expected
-        )
+        second = self.bot.responses.respond(other_group, "Какая сегодня погода?", DEFAULT_NAMES)
+        self.assertIn("погода", second)
+        self.assertNotIn("Здравствуй", second)
 
     def test_testbot_does_not_read_non_txt_documents(self):
         self.say("/testbot", user=1)

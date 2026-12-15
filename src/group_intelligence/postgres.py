@@ -384,6 +384,10 @@ class PostgresMessageRepository:
                     "WHERE contributor_key = %s OR prompt_author_key = %s",
                     (contributor_key, contributor_key),
                 )
+                conn.execute(
+                    "DELETE FROM group_word_knowledge WHERE contributor_key = %s",
+                    (contributor_key,),
+                )
             return sum(
                 self.forget_participant_messages(group_id, participant_id, evidence=evidence)
                 for group_id, participant_id in participants
@@ -578,6 +582,59 @@ class PostgresMessageRepository:
             conn.execute("DELETE FROM training_txt_imports WHERE id = %s", (import_id,))
         return {"local_removed": len(rows), "shared_removed": sum(1 for r in rows if r[5])}
 
+    def observe_group_words(self, group_id: UUID, contributor_user_id: int,
+                            words: list[tuple[str, str]]) -> int:
+        """Persist categorized words with a keyed author digest for /forget_me."""
+        if not words:
+            return 0
+        contributor_key = self._privacy_digest("user", int(contributor_user_id))
+        rows = [
+            (group_id, contributor_key,
+             str(word).strip().casefold().replace("ё", "е"),
+             str(category).strip() or "прочее")
+            for word, category in words
+            if len(str(word).strip()) >= 2
+        ]
+        if not rows:
+            return 0
+        with self._connection() as conn:
+            with conn.cursor() as cursor:
+                cursor.executemany(
+                    "INSERT INTO group_word_knowledge(group_id, contributor_key, word, category, occurrences) "
+                    "VALUES (%s, %s, %s, %s, 1) "
+                    "ON CONFLICT (group_id, contributor_key, word) DO UPDATE SET "
+                    "occurrences = group_word_knowledge.occurrences + 1, "
+                    "category = CASE WHEN EXCLUDED.category <> 'прочее' "
+                    "THEN EXCLUDED.category ELSE group_word_knowledge.category END, "
+                    "last_seen = now()",
+                    rows,
+                )
+        return len(rows)
+
+    def get_group_words(self, group_id: UUID, word: str | None = None,
+                        limit: int = 30) -> list[dict[str, Any]]:
+        with self._connection() as conn:
+            if word:
+                rows = conn.execute(
+                    "SELECT word, max(category), sum(occurrences)::bigint, "
+                    "min(first_seen), max(last_seen) FROM group_word_knowledge "
+                    "WHERE group_id = %s AND word = %s GROUP BY word",
+                    (group_id, str(word).casefold().replace("ё", "е")),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT word, max(category), sum(occurrences)::bigint, "
+                    "min(first_seen), max(last_seen) FROM group_word_knowledge "
+                    "WHERE group_id = %s GROUP BY word "
+                    "ORDER BY sum(occurrences) DESC, max(last_seen) DESC, word LIMIT %s",
+                    (group_id, min(max(int(limit), 1), 200)),
+                ).fetchall()
+        return [
+            {"word": row[0], "category": row[1], "occurrences": row[2],
+             "first_seen": row[3], "last_seen": row[4]}
+            for row in rows
+        ]
+
     def add_learned_replies(self, group_id: UUID, examples: list[tuple[str, str, str]]) -> int:
         if not examples:
             return 0
@@ -660,7 +717,11 @@ class PostgresMessageRepository:
                 "WHERE contributor_key = %s OR prompt_author_key = %s",
                 (user_key, user_key),
             )
-            return result.rowcount
+            words = conn.execute(
+                "DELETE FROM group_word_knowledge WHERE contributor_key = %s",
+                (user_key,),
+            )
+            return result.rowcount + words.rowcount
 
     def load_bot_state(self) -> dict[str, Any]:
         with self._connection() as conn:

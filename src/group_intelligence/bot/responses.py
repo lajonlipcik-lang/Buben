@@ -6,6 +6,7 @@ from collections import Counter, deque
 
 from ..analysis import ConversationAnalyzer
 from ..analysis.lexicon import classify_phrase
+from ..analysis.vocabulary import classify_word, extract_word_observations, normalize_word
 from ..training import choose_reply
 from ..ids import make_group_id
 
@@ -24,6 +25,38 @@ class ResponseEngine:
         self.repository = repository
         self.analyzer = ConversationAnalyzer(repository)
 
+    def research_word(self, chat_id: int, raw_word: str) -> str:
+        """Explain how a word is categorized and how often it appears in this group."""
+        group_id = make_group_id(chat_id)
+        candidates = re.findall(r"[^\W_]+", str(raw_word).casefold(), re.UNICODE)
+        if not candidates:
+            return "Напиши одно слово, которое нужно исследовать."
+        word = normalize_word(candidates[0])
+        category = classify_word(word)
+        records = self.repository.get_group_words(group_id, word=word) if hasattr(
+            self.repository, "get_group_words"
+        ) else []
+        messages = list(self.repository.iter_messages(group_id))
+        matching = []
+        for message in messages:
+            tokens = {normalize_word(token) for token in re.findall(r"[^\W_]+", message.text, re.UNICODE)}
+            if word in tokens:
+                matching.append(message)
+        count = len(matching)
+        if records:
+            category = records[0]["category"]
+        if not matching:
+            return (f"Слово «{word}» пока не встречалось в сохранённой истории этой группы. "
+                    f"По моему словарю категория: «{category}». Я продолжу отслеживать его в новых сообщениях.")
+        samples = "\n".join(
+            f"• {message.text[:150].replace(chr(10), ' ')}"
+            for message in matching[-3:]
+        )
+        return (f"Исследование слова «{word}»\n"
+                f"Категория: {category}.\n"
+                f"Встречалось примерно в {count} сообщениях этой группы.\n"
+                f"Примеры из переписки:\n{samples}")
+
     def respond(self, chat_id: int, text: str, names: list[str]) -> str:
         group_id = make_group_id(chat_id)
         query = _clean_query(text, names)
@@ -38,9 +71,14 @@ class ResponseEngine:
         history = list(deque(self.repository.iter_messages(group_id), maxlen=13))
         previous = [message.text for message in history[:-1] if message.text][-12:]
         context = " ".join(previous)
-        trained_reply = choose_reply(query, learned, context=context)
-        if trained_reply:
-            return trained_reply
+        research_match = re.search(
+            r"(?:исследуй|изучи|разбери)\s+(?:это\s+)?(?:слово\s+)?(.+)$|"
+            r"(?:что значит|что за)\s+слово\s+(.+)$",
+            query, re.I,
+        )
+        if research_match:
+            requested = next((part for part in research_match.groups() if part), "")
+            return self.research_word(chat_id, requested)
         entry = classify_phrase(query)
         if entry is not None:
             replies = {
@@ -55,9 +93,23 @@ class ResponseEngine:
                 "disagreement.no": "Ладно, понял тебя.",
                 "confusion.clarification": "Поясни чуть-чуть, а то я не совсем уловил.",
                 "apology.sorry": "Да забей, всё нормально 🙂",
+                "question.where": "Да тут, с вами 😄 А ты где?",
+                "question.presence": "Да, я здесь 🙂 Что хотел?",
+                "invitation.join": "Я за 😄 Куда двигаемся?",
+                "emotion.positive": "Вот это настрой 😄",
+                "emotion.negative": "Похоже, ситуация неприятная. Что случилось?",
+                "support.encouragement": "Верно, не сдавайся 🙂 У тебя получится.",
+                "reaction.surprise": "Ага, бывает неожиданно 😄 Что именно произошло?",
+                "acknowledgement.understood": "Ага, понял тебя.",
+                "reaction.laughter": "Ахах 😄",
+                "reaction.shared_experience": "Да, жизненно 😄",
+                "uncertainty.unknown": "Бывает 😄 Давай вместе прикинем.",
             }
             return replies.get(entry.intent, "Понял.")
 
+        trained_reply = choose_reply(query, learned, context=context)
+        if trained_reply:
+            return trained_reply
         if re.search(r"\b(сколько|количество)\b.*\b(сообщени|сообщений|сообщения)\b", query):
             count = sum(1 for _ in self.repository.iter_messages(group_id))
             return f"В чате уже {count} сообщений."
@@ -102,5 +154,19 @@ class ResponseEngine:
                 f"{m.author_name or 'Без имени'}: {m.text[:180]}" for m in found
             )
 
-        return ("Не совсем понял, о чём ты 😅 Скажи по-другому, я попробую уловить. "
-                "")
+        # Never finish with a dead-end "не понял / не смогу ответить".
+        # Echo a concrete word from the message and, where possible, assign a
+        # transparent category so the user can correct or extend the meaning.
+        observations = extract_word_observations(query)
+        if observations:
+            selected = next(
+                ((word, category) for word, category in observations
+                 if category not in ("прочее", "вопросы", "время", "действия")),
+                max(observations, key=lambda item: len(item[0])),
+            )
+            word, category = selected
+            if category != "прочее":
+                return (f"Зацепился за слово «{word}» — отнёс его к категории «{category}». "
+                        "Ты про это слово или про ситуацию вокруг него?")
+            return f"Зацепился за «{word}». Расскажи чуть подробнее — хочу уловить твою мысль."
+        return "Я на связи 🙂 О чём поговорим?"
