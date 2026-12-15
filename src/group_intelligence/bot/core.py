@@ -239,7 +239,10 @@ class Bot:
         """Use a Telegram first name sparingly, without inventing or persisting it."""
         raw_name = str(user.get("first_name") or "").strip()
         name = "".join(char for char in raw_name if char.isalpha() or char in "-'’")
-        if not name or len(name) > 32 or name.casefold() in reply.casefold():
+        # Ignore synthetic/initial-like Telegram labels such as "U2".
+        if sum(char.isalpha() for char in name) < 2:
+            return reply
+        if len(name) > 32 or name.casefold() in reply.casefold():
             return reply
         if random.random() >= 0.22:
             return reply
