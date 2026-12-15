@@ -295,6 +295,10 @@ class InMemoryMessageRepository:
         ]
         for key in shared_keys:
             del shared[key]
+        word_bucket = getattr(self, "_group_word_knowledge", {})
+        word_keys = [key for key in word_bucket if key[1] == int(user_id)]
+        for key in word_keys:
+            del word_bucket[key]
         return removed_messages
 
     # --- исправления ---
