@@ -192,24 +192,29 @@ class BotTests(unittest.TestCase):
         self.say("Бубен, что за дела?")
         self.assertIn("А что случилось", self.api.sent[-1])
 
-    def test_bot_can_join_conversation_without_name(self):
-        self.say("Привет")
-        self.assertEqual(self.api.sent, [HELLO])
-        self.say("Как дела?")
-        self.assertIn("А у вас как дела", self.api.sent[-1])
+    def test_bot_does_not_interrupt_ordinary_conversation(self):
+        for number, text in enumerate(("Привет", "Как дела?", "как чувства?", "Кто сегодня придёт?"), 1):
+            self.say(text, number=number)
+        self.assertEqual(self.api.sent, [])
+        # Silent observation must still save messages and learn vocabulary.
+        self.assertEqual(len(self.stored()), 4)
+        self.assertTrue(self.bot.repository.get_group_words(make_group_id(CHAT)))
 
     def test_bot_answers_when_user_replies_to_its_message_without_waiting(self):
-        self.bot.handle(update("Привет", number=1))
+        self.bot.handle(update("Бубен, привет", number=1))
         sent_message = {"message_id": 900, "from": {
             "id": 999, "is_bot": True, "username": "BubenBot"
         }}
         self.bot.handle(update("А у тебя?", number=2, reply_to_message=sent_message))
         self.assertEqual(len(self.api.sent), 2)
 
-    def test_unsolicited_natural_prompts_still_obey_cooldown(self):
-        self.bot.handle(update("Привет", number=1))
-        self.bot.handle(update("Как дела?", number=2))
-        self.assertEqual(len(self.api.sent), 1)
+    def test_question_to_another_person_does_not_trigger_buben_even_as_reply(self):
+        other_person_message = {"message_id": 700, "from": {
+            "id": 77, "is_bot": False, "first_name": "Друг"
+        }, "text": "Я сегодня устал"}
+        self.bot.handle(update("Как чувства?", number=1, reply_to_message=other_person_message))
+        self.assertEqual(self.api.sent, [])
+        self.assertEqual(len(self.stored()), 1)
 
     def test_testbot_button_accepts_only_txt_and_learns_group_replies(self):
         self.say("/testbot", user=1)
