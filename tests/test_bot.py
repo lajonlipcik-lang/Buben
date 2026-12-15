@@ -146,6 +146,31 @@ class BotTests(unittest.TestCase):
         self.say("снова", number=5)
         self.assertEqual(len(self.stored()), 1)
 
+    def test_group_messages_are_copied_into_a_categorized_word_dictionary(self):
+        self.say("Завтра куплю кофе и потом пойду гулять", number=1)
+        words = self.bot.repository.get_group_words(make_group_id(CHAT))
+        categories = {item["word"]: item["category"] for item in words}
+        self.assertEqual(categories["завтра"], "время")
+        self.assertEqual(categories["кофе"], "еда и напитки")
+        self.assertEqual(categories["куплю"], "деньги и покупки")
+
+    def test_word_command_researches_the_current_group_history(self):
+        self.say("Завтра куплю кофе", number=1)
+        self.say("/word кофе", number=2)
+        self.assertIn("Исследование слова «кофе»", self.api.sent[-1])
+        self.assertIn("еда и напитки", self.api.sent[-1])
+        self.assertIn("1 сообщениях", self.api.sent[-1])
+
+    def test_unknown_direct_message_gets_a_word_anchored_reply_not_a_refusal(self):
+        self.say("Бубен, космос", number=1)
+        self.assertIn("космос", self.api.sent[-1])
+        self.assertNotIn("Не совсем понял", self.api.sent[-1])
+        self.assertNotIn("не смогу ответить", self.api.sent[-1].casefold())
+
+    def test_added_everyday_phrase_uses_its_own_intent(self):
+        self.say("Бубен, го гулять", number=1)
+        self.assertIn("Куда двигаемся", self.api.sent[-1])
+
     def test_bot_recognizes_curated_russian_chat_phrases(self):
         self.say("Бубен, че делаешь?")
         self.assertIn("общаюсь, наблюдаю за движухой", self.api.sent[-1])
