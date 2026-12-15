@@ -254,7 +254,31 @@ class Bot:
         )
         user = message.get("from") or {}
         reply = self._occasionally_address_by_name(reply, user)
-        self._send(message, reply)
+        sent = self._send(message, reply)
+        # Persist the delivered assistant turn and queue it with its human prompt.
+        # This keeps the transcript complete and lets the background teacher study
+        # both sides of real conversations without delaying the Telegram reply.
+        if (isinstance(sent, dict) and sent.get("message_id") is not None
+                and user.get("id") not in self.state.opted_out):
+            try:
+                bot_message = dict(sent)
+                bot_message.setdefault("chat", message["chat"])
+                bot_message.setdefault("text", reply)
+                bot_message.setdefault("date", int(self.now()))
+                bot_message.setdefault("reply_to_message", message)
+                self.history.store(bot_message)
+                bot_author = bot_message.get("from") or {}
+                enqueue_teacher = getattr(self.repository, "enqueue_teacher_message", None)
+                if callable(enqueue_teacher) and bot_author.get("id") is not None:
+                    enqueue_teacher(
+                        make_group_id(chat), int(bot_message["message_id"]),
+                        int(bot_author["id"]),
+                        str(message.get("text") or message.get("caption") or ""),
+                        reply, prompt_author_user_id=int(user["id"]),
+                    )
+            except Exception as error:
+                log.warning("не удалось сохранить ответ Бубена для обучения: %s",
+                            type(error).__name__)
 
     @staticmethod
     def _occasionally_address_by_name(reply: str, user: dict) -> str:
@@ -628,6 +652,7 @@ class Bot:
                                      "allow_sending_without_reply": True}}
             if reply_markup:
                 params["reply_markup"] = reply_markup
-            self.api.call("sendMessage", params)
+            return self.api.call("sendMessage", params)
         except ApiError as error:
             log.warning("%s", error)
+            return None

@@ -30,6 +30,13 @@ class FakeApi:
         if method == "sendMessage":
             self.sent.append(params["text"])
             self.sent_params.append(params)
+            return {
+                "message_id": 800 + len(self.sent),
+                "date": 1000,
+                "chat": {"id": params["chat_id"], "type": "supergroup"},
+                "from": {"id": 999, "is_bot": True, "username": "BubenBot"},
+                "text": params["text"],
+            }
         if method == "getChatMember":
             status = "administrator" if params["user_id"] in self.admins else "member"
             return {"status": status}
@@ -247,6 +254,15 @@ class BotTests(unittest.TestCase):
         with patch("group_intelligence.bot.core.random.random", return_value=0.0):
             self.bot.handle(incoming)
         self.assertFalse(self.api.sent[-1].startswith(", "))
+
+    def test_delivered_bot_reply_is_saved_in_history(self):
+        self.say("Бубен, привет", number=1)
+        messages = self.stored()
+        self.assertEqual(len(messages), 2)
+        self.assertEqual(messages[0].text, "Бубен, привет")
+        self.assertEqual(messages[1].text, self.api.sent[-1])
+        self.assertEqual(messages[1].author_name, "")
+        self.assertEqual(messages[1].reply_to_telegram_message_id, 1)
 
     def test_bot_answers_when_user_replies_to_its_message_without_waiting(self):
         self.bot.handle(update("Бубен, привет", number=1))

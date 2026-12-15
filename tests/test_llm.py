@@ -63,6 +63,21 @@ class GroqResponderTests(unittest.TestCase):
             {"prompt": "Как дела?", "reply": "Нормально!"}
         ])
 
+    def test_insults_receive_a_sharp_personal_comeback(self):
+        engine = ResponseEngine(InMemoryMessageRepository())
+        answer = engine.respond(12345, "Бубен, ты даун?", ["бубен"])
+        self.assertIn(answer, (
+            "Сам ты мудак, блядь. Я тебе что сделал, чтобы ты сразу бычить начал?",
+            "Чё ты сразу бычишь, придурок? Слова закончились или мозгов не хватило?",
+            "О, аргументы закончились, пошли оскорбления? Давай, попробуй ещё раз, но уже с мыслью.",
+        ))
+
+    def test_insult_comeback_does_not_use_homophobic_or_identity_slurs(self):
+        engine = ResponseEngine(InMemoryMessageRepository())
+        answer = engine.respond(12345, "Бубен, ты мудак", ["бубен"])
+        self.assertNotIn("пидор", answer.casefold())
+        self.assertNotIn("гом", answer.casefold())
+
     def test_response_engine_fallback_answers_how_are_you_variation(self):
         engine = ResponseEngine(InMemoryMessageRepository())
         answer = engine.respond(
