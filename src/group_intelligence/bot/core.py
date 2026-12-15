@@ -51,7 +51,7 @@ def normalize(text: str) -> str:
 
 def mentions_name(text: str, names: list[str]) -> bool:
     forms = "|".join(re.escape(normalize(n)) for n in names)
-    return re.search(rf"(?<!\\w)(?:{forms})(?!\\w)", normalize(text)) is not None
+    return re.search(rf"(?<!\w)(?:{forms})(?!\w)", normalize(text)) is not None
 
 
 def remove_quoted_text(message: dict, text: str) -> str:
@@ -62,7 +62,7 @@ def remove_quoted_text(message: dict, text: str) -> str:
     if isinstance(quoted, str) and quoted.strip() and quoted in value:
         value = value.replace(quoted, " ", 1)
     value = re.sub(r"«[^»]*»|“[^”]*”|„[^“]*“|\"[^\"]*\"|`[^`]*`", " ", value)
-    value = re.sub(r"(?m)^\\s*>.*$", " ", value)
+    value = re.sub(r"(?m)^\s*>.*$", " ", value)
     return value
 
 
@@ -70,7 +70,7 @@ def mentions_username(text: str, username: str) -> bool:
     username = username.lstrip("@").strip()
     if not username:
         return False
-    return re.search(rf"(?<![\\w@])@{re.escape(username)}(?!\\w)", text, re.IGNORECASE) is not None
+    return re.search(rf"(?<![\w@])@{re.escape(username)}(?!\w)", text, re.IGNORECASE) is not None
 
 
 class Bot:
