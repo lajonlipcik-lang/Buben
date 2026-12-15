@@ -150,7 +150,7 @@ class Bot:
                 observations = extract_word_observations(text)
                 observe = getattr(self.repository, "observe_group_words", None)
                 if callable(observe) and observations:
-                    observe(make_group_id(message["chat"]["id"]), observations)
+                    observe(make_group_id(message["chat"]["id"]), int(user["id"]), observations)
             # Learn only explicit human-to-human Telegram reply pairs. We do not
             # publish group history, names, IDs, or unrelated adjacent messages.
             parent = message.get("reply_to_message") or {}
