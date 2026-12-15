@@ -141,8 +141,9 @@ class BotTests(unittest.TestCase):
         self.assertEqual(markup["inline_keyboard"][2][1]["text"], "🧪 Проверить TXT")
         self.private_say("/bindgroup", user=1, number=2)
         self.assertIn("startgroup=bind_", self.api.sent_params[-1]["reply_markup"]["inline_keyboard"][0][0]["url"])
+        sent_before_plain_dm = len(self.api.sent)
         self.bot.handle(update("просто личное сообщение", chat=5))
-        self.assertEqual(len(self.api.sent), 1)
+        self.assertEqual(len(self.api.sent), sent_before_plain_dm)
         self.assertEqual(self.stored(), [])
 
     def test_any_group_is_accepted_without_allowlist(self):
@@ -167,6 +168,7 @@ class BotTests(unittest.TestCase):
         self.assertNotIn("bindgroup", commands)
         from group_intelligence.bot.core import PRIVATE_COMMANDS
         self.assertIn("bindgroup", {command for command, _ in PRIVATE_COMMANDS})
+        self.assertNotIn("bindgroup", commands)
         self.assertIn("groups", {command for command, _ in PRIVATE_COMMANDS})
         self.assertIn("import", {command for command, _ in PRIVATE_COMMANDS})
         self.assertIn("testbot", {command for command, _ in PRIVATE_COMMANDS})
