@@ -122,13 +122,17 @@ def extract_pairs(text: str, *, max_pairs: int = 50000) -> list[tuple[str, str, 
 
     pairs: list[tuple[str, str, str]] = []
     for lines in segments:
-        for (prompt_speaker, prompt), (reply_speaker, reply) in zip(lines, lines[1:]):
+        for index in range(len(lines) - 1):
+            prompt_speaker, prompt = lines[index]
+            reply_speaker, reply = lines[index + 1]
             if prompt_speaker and reply_speaker and prompt_speaker == reply_speaker:
                 continue
             if normalize_phrase(prompt) == normalize_phrase(reply):
                 continue
+            previous_context = lines[index - 1][1] if index > 0 else ""
             entry = classify_phrase(prompt)
-            pairs.append((prompt, reply, entry.intent if entry else ""))
+            intent = _encode_context_intent(entry.intent if entry else "", previous_context)
+            pairs.append((prompt, reply, intent))
             if len(pairs) >= max_pairs:
                 return pairs
     return pairs
