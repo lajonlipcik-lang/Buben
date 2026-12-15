@@ -380,6 +380,12 @@ class BotTests(unittest.TestCase):
         self.assertEqual(self.bot.repository.get_learned_replies(make_group_id(CHAT)), [])
         self.assertEqual(self.stored(), [])
 
+    def test_only_telegram_group_creator_can_bind_group(self):
+        self.say("/bindgroup", user=2, number=902)
+        self.assertIn("только её создатель", self.api.sent[-1])
+        self.assertEqual(self.bot._list_owned_groups(2), [])
+        self.assertEqual(self.bot._list_owned_groups(1), [])
+
     def test_testbot_requires_owner_bound_group_and_txt(self):
         self.private_say("/testbot", user=2)
         self.assertIn("Сначала выберите группу", self.api.sent[-2])
