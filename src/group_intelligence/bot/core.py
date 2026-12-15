@@ -40,11 +40,8 @@ COMMANDS = [
     ("privacy", "что бот хранит"),
     ("forget_me", "удалить мои сообщения"),
     ("remember_me", "снова сохранять мои сообщения"),
-    ("pause", "админ: не отзываться на имя"),
-    ("resume", "админ: снова отзываться"),
-    ("name", "админ: сменить имя: /name имя формы"),
 ]
-ADMIN_COMMANDS = {"pause", "resume", "name", "import", "testbot", "teacherstatus"}
+ADMIN_COMMANDS = {"import", "testbot", "teacherstatus"}
 
 
 def normalize(text: str) -> str:
@@ -504,19 +501,6 @@ class Bot:
                        "/remember_me снова разрешает сохранять новые сообщения.")
         elif name in ("forget_me", "remember_me"):
             self._consent(message, name == "forget_me")
-        elif name in ("pause", "resume"):
-            (self.state.paused.add if name == "pause" else self.state.paused.discard)(chat)
-            self.state.save()
-            self._send(message, "Молчу." if name == "pause" else "Снова отвечаю.")
-        elif name == "name":
-            forms = argument.split()
-            if not 1 <= len(forms) <= 10 or not all(
-                    2 <= len(f) <= 32 and f.isalpha() for f in forms):
-                self._send(message, "Так: /name бубен бубна бубну (только буквы).")
-                return
-            self.state.names[chat] = forms
-            self.state.save()
-            self._send(message, f"Теперь отзываюсь на: {', '.join(forms)}")
 
     def _handle_callback(self, query: dict) -> None:
         data = query.get("data")

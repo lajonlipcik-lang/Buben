@@ -7,7 +7,7 @@ from urllib.error import HTTPError
 
 from group_intelligence.bot.__main__ import poll
 from group_intelligence.bot.api import ApiError, BotApi
-from group_intelligence.bot.core import DEFAULT_NAMES, Bot, mentions_name
+from group_intelligence.bot.core import COMMANDS, DEFAULT_NAMES, Bot, mentions_name
 from group_intelligence.bot.state import State
 from group_intelligence.ids import make_group_id
 
@@ -119,24 +119,22 @@ class BotTests(unittest.TestCase):
         self.say("/help@BubenBot")
         self.assertIn("/forget_me", self.api.sent[0])
 
-    def test_admin_commands(self):
-        self.say("/pause")
-        self.assertNotIn(CHAT, self.bot.state.paused)
+    def test_start_and_help_remain_and_unused_commands_are_removed(self):
+        commands = {command for command, _ in COMMANDS}
+        self.assertIn("start", commands)
+        self.assertIn("help", commands)
+        self.assertTrue({"pause", "resume", "name"}.isdisjoint(commands))
         self.say("/pause", user=1)
-        self.say("Бубен, привет")
-        self.assertNotIn(HELLO, self.api.sent)
-        self.assertIn(CHAT, State(self.path).paused)
         self.say("/resume", user=1)
-        self.say("Бубен, привет")
-        self.assertIn(self.api.sent[-1], HELLO_RESPONSES)
-
-    def test_rename_is_persisted_and_validated(self):
-        self.say("/name a|b", user=1)
-        self.assertEqual(self.bot.state.names, {})
         self.say("/name Боб Боба", user=1)
-        self.say("боба, ты тут?")
-        self.assertIn("Да, я здесь", self.api.sent[-1])
-        self.assertEqual(State(self.path).names[CHAT], ["Боб", "Боба"])
+        self.assertEqual(self.api.sent, [])
+        self.assertNotIn(CHAT, self.bot.state.paused)
+        self.assertEqual(self.bot.state.names, {})
+        self.say("/start", number=4)
+        self.assertIn("/help", self.api.sent[-1])
+        self.assertNotIn("/pause", self.api.sent[-1])
+        self.assertNotIn("/resume", self.api.sent[-1])
+        self.assertNotIn("/name", self.api.sent[-1])
 
     def test_search_stats_status_follow_edits(self):
         self.say("старое слово", number=1)
