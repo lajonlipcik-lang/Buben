@@ -114,18 +114,20 @@ def choose_reply(text: str, examples: list[dict], *, context: str = "") -> str |
             continue
 
         words = _tokens(prompt)
-        if not incoming or not words:
-            continue
-        shared = incoming & words
-        if not shared:
+        if not words:
             continue
 
         # Similarity must come from actual content words. An intent label alone
-        # is deliberately never enough to select a reply.
-        overlap = len(shared) / max(1, len(incoming | words))
-        coverage = len(shared) / max(1, min(len(incoming), len(words)))
-        lexical_score = 0.65 * overlap + 0.35 * coverage
-        score = lexical_score if lexical_score >= 0.62 and len(shared) >= min(2, len(incoming)) else 0.0
+        # is deliberately never enough to select a reply. A pronoun-only
+        # follow-up may have no content tokens, so its score starts at zero.
+        score = 0.0
+        shared = incoming & words
+        if incoming and shared:
+            overlap = len(shared) / max(1, len(incoming | words))
+            coverage = len(shared) / max(1, min(len(incoming), len(words)))
+            lexical_score = 0.65 * overlap + 0.35 * coverage
+            if lexical_score >= 0.62 and len(shared) >= min(2, len(incoming)):
+                score = lexical_score
 
         if is_followup and context_tokens:
             context_shared = context_tokens & words
