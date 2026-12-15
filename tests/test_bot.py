@@ -224,6 +224,23 @@ class BotTests(unittest.TestCase):
         self.bot.handle(update("А у тебя?", number=2, reply_to_message=sent_message))
         self.assertEqual(len(self.api.sent), 2)
 
+    def test_reply_to_bot_uses_followup_context_instead_of_word_research(self):
+        self.bot.handle(update("Бубен, привет", number=1))
+        bot_message = {"message_id": 900, "from": {
+            "id": 999, "is_bot": True, "username": "BubenBot"
+        }, "text": "Да нормально всё 😁 А у вас как дела?"}
+        self.bot.handle(update("Нормально", number=2, reply_to_message=bot_message))
+        self.assertIn("Рад, что всё нормально", self.api.sent[-1])
+        self.assertNotIn("Зацепился за", self.api.sent[-1])
+        self.assertNotIn("Исследование слова", self.api.sent[-1])
+
+        followup = {"message_id": 901, "from": {
+            "id": 999, "is_bot": True, "username": "BubenBot"
+        }, "text": "Зацепился за слово. Расскажи подробнее"}
+        self.bot.handle(update("Нормально дела", number=3, reply_to_message=followup))
+        self.assertNotIn("Зацепился за", self.api.sent[-1])
+        self.assertNotIn("Исследование слова", self.api.sent[-1])
+
     def test_question_to_another_person_does_not_trigger_buben_even_as_reply(self):
         other_person_message = {"message_id": 700, "from": {
             "id": 77, "is_bot": False, "first_name": "Друг"
