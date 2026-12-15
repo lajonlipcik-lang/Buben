@@ -10,22 +10,39 @@ _TOKEN = re.compile(r"[a-zа-яё0-9]+", re.IGNORECASE)
 _SPEAKER = re.compile(r"^\s*[^:]{1,48}:\s*(.*)$")
 
 
-def _utterance(line: str) -> str:
+def _speaker_and_utterance(line: str) -> tuple[str | None, str]:
     line = line.strip()
     match = _SPEAKER.match(line)
+    speaker = match.group(0).split(":", 1)[0].strip().casefold() if match else None
     if match:
         line = match.group(1).strip()
-    return re.sub(r"\s+", " ", line).strip(" \t-–—")
+    return speaker, re.sub(r"\s+", " ", line).strip(" \t-–—")
+
+
+def _utterance(line: str) -> str:
+    return _speaker_and_utterance(line)[1]
+
+
+def sanitize_shared_text(text: str) -> str:
+    """Remove common direct contact identifiers before text enters the shared corpus."""
+    value = re.sub(r"https?://\S+|www\.\S+|t\.me/\S+", "[ссылка скрыта]", text, flags=re.I)
+    value = re.sub(r"(?<![\w.+-])[\w.+-]+@[\w.-]+\.[A-Za-zА-Яа-я]{2,}", "[почта скрыта]", value)
+    value = re.sub(r"(?<!\w)@[A-Za-z0-9_]{3,}", "[имя скрыто]", value)
+    value = re.sub(r"(?<!\w)\+?\d[\d\s().-]{7,}\d(?!\w)", "[номер скрыт]", value)
+    return re.sub(r"\s+", " ", value).strip()
 
 
 def extract_pairs(text: str, *, max_pairs: int = 5000) -> list[tuple[str, str, str]]:
-    """Treat consecutive non-empty lines as alternating conversational turns."""
-    lines = [_utterance(line) for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
-    lines = [line for line in lines if 2 <= len(line) <= 500]
+    """Pair adjacent turns, skipping consecutive lines from the same labeled speaker."""
+    lines = [
+        _speaker_and_utterance(line)
+        for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    ]
+    lines = [(speaker, line) for speaker, line in lines if 2 <= len(line) <= 500]
     pairs = []
-    # Pair every adjacent turn, not fixed even/odd lines: real chats do not
-    # guarantee that a transcript starts on the same speaker or has two-line blocks.
-    for prompt, reply in zip(lines, lines[1:]):
+    for (prompt_speaker, prompt), (reply_speaker, reply) in zip(lines, lines[1:]):
+        if prompt_speaker and reply_speaker and prompt_speaker == reply_speaker:
+            continue
         if normalize_phrase(prompt) == normalize_phrase(reply):
             continue
         intent = ""
