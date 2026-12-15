@@ -67,7 +67,7 @@ def sanitize_shared_text(text: str) -> str:
     return re.sub(r"\s+", " ", value).strip()
 
 
-def extract_pairs(text: str, *, max_pairs: int = 5000) -> list[tuple[str, str, str]]:
+def extract_pairs(text: str, *, max_pairs: int = 50000) -> list[tuple[str, str, str]]:
     """Extract adjacent turns; skip metadata, repeated same-speaker turns and bad limits."""
     if max_pairs < 1:
         raise ValueError("max_pairs должен быть не меньше 1")
