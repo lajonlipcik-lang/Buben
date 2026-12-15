@@ -159,7 +159,7 @@ class Bot:
                 if callable(local_add):
                     local_add(group_id, examples)
                 if callable(shared_add):
-                    shared_add(examples)
+                    shared_add(group_id, int(user['id']), examples)
         except Exception as error:
             log.error("не удалось сохранить сообщение/пример %s: %s",
                       message.get("message_id"), type(error).__name__)
@@ -389,7 +389,7 @@ class Bot:
             group_id = make_group_id(message["chat"]["id"])
             count = add(group_id, examples)
             shared_add = getattr(self.repository, "add_shared_learned_replies", None)
-            shared_count = shared_add(examples) if callable(shared_add) else 0
+            shared_count = shared_add(group_id, int(pending_key[1]), examples) if callable(shared_add) else 0
             self.pending_txt.pop(pending_key, None)
             self._send(message, f"Готово! Добавил {count} пар в память этой группы и "
                        f"{shared_count} пар в общую базу знаний. Теперь эти примеры "
