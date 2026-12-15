@@ -145,12 +145,16 @@ class Bot:
             self.history.store(message)
             # Observe words from each new human message. Word memory is isolated
             # by group and never mixes the raw message history between chats.
-            if learn_words:
+            if learn_words and user.get("id") is not None:
                 text = str(message.get("text") or message.get("caption") or "")
                 observations = extract_word_observations(text)
                 observe = getattr(self.repository, "observe_group_words", None)
-                if callable(observe) and observations and user.get("id") is not None:
-                    observe(make_group_id(message["chat"]["id"]), int(user["id"]), observations)
+                if callable(observe) and observations:
+                    try:
+                        observe(make_group_id(message["chat"]["id"]), int(user["id"]), observations)
+                    except Exception as error:
+                        # Word indexing must not block ordinary message/reply learning.
+                        log.warning("не удалось обновить словарь группы: %s", type(error).__name__)
             # Learn only explicit human-to-human Telegram reply pairs. We do not
             # publish group history, names, IDs, or unrelated adjacent messages.
             parent = message.get("reply_to_message") or {}
