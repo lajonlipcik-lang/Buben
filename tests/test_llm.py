@@ -63,7 +63,7 @@ class GroqResponderTests(unittest.TestCase):
             {"prompt": "Как дела?", "reply": "Нормально!"}
         ])
 
-    def test_insults_receive_a_sharp_personal_comeback(self):
+    def test_insults_receive_a_sharp_personal_comeback_when_llm_is_unavailable(self):
         engine = ResponseEngine(InMemoryMessageRepository())
         answer = engine.respond(12345, "Бубен, ты даун?", ["бубен"])
         self.assertIn(answer, (
@@ -71,6 +71,33 @@ class GroqResponderTests(unittest.TestCase):
             "Чё ты сразу бычишь, придурок? Слова закончились или мозгов не хватило?",
             "О, аргументы закончились, пошли оскорбления? Давай, попробуй ещё раз, но уже с мыслью.",
         ))
+
+    def test_direct_insult_is_sent_to_groq_with_teacher_context(self):
+        engine = ResponseEngine(InMemoryMessageRepository())
+
+        class FakeLLM:
+            def __init__(self):
+                self.kwargs = None
+
+            def generate_reply(self, query, **kwargs):
+                self.kwargs = kwargs
+                return "Сам на себя посмотри, умник"
+
+        fake = FakeLLM()
+        engine.llm = fake
+        answer = engine.respond(
+            12345, "Бубен, ты даун?", ["бубен"], reply_to_bot=True,
+            replied_to_text="Да тут с вами общаюсь",
+        )
+        self.assertEqual(answer, "Сам на себя посмотри, умник")
+        self.assertIn("прямо оскорбляет", fake.kwargs["interaction_hint"])
+        self.assertIn("Последняя реплика Бубена", fake.kwargs["context"][-1])
+
+    def test_insult_detector_handles_colloquial_variants(self):
+        engine = ResponseEngine(InMemoryMessageRepository())
+        for message in ("Бубен, ты дурак?", "Бубен, ты конченый", "Бубен, ты мразь"):
+            with self.subTest(message=message):
+                self.assertIsNotNone(engine._insult_word(message))
 
     def test_insult_comeback_does_not_use_homophobic_or_identity_slurs(self):
         engine = ResponseEngine(InMemoryMessageRepository())
