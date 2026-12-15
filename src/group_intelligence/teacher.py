@@ -114,6 +114,19 @@ class GroqTeacher:
                     self.repository.add_teacher_learned_replies(group_id, accepted)
                 self.repository.finish_teacher_jobs([job["id"] for job in batch])
                 completed += len(batch)
+            except urllib.error.HTTPError as error:
+                try:
+                    detail = error.read(1000).decode("utf-8", errors="replace")
+                except Exception:
+                    detail = ""
+                # Provider error bodies contain diagnostics, never authorization headers.
+                log.warning(
+                    "Groq teacher HTTP failure: status=%s reason=%s body=%s",
+                    error.code, str(error.reason)[:160], detail[:700],
+                )
+                self.repository.fail_teacher_jobs(
+                    [job["id"] for job in batch], f"HTTP {error.code}"
+                )
             except Exception as error:
                 log.warning("Groq teacher batch failed (%s)", type(error).__name__)
                 self.repository.fail_teacher_jobs([job["id"] for job in batch],
