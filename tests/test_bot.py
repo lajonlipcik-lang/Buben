@@ -84,18 +84,13 @@ class BotTests(unittest.TestCase):
         self.bot.handle({"update_id": number, "message": message})
 
     def bind_owner_group(self, owner=1):
-        self.private_say("/bindgroup", user=owner, number=901)
-        url = self.api.sent_params[-1]["reply_markup"]["inline_keyboard"][0][0]["url"]
-        token = url.split("startgroup=bind_", 1)[1]
-        payload = update(f"/start@BubenBot bind_{token}", user=owner, number=902)
-        payload["message"]["chat"]["title"] = "Test group"
-        self.bot.handle(payload)
-        self.bot.handle({"update_id": 903, "callback_query": {
-            "id": "confirm-903", "data": "buben_confirm_bind:" + token,
+        self.bot.handle({"update_id": 901, "my_chat_member": {
+            "chat": {"id": CHAT, "type": "supergroup", "title": "Test group"},
+            "old_chat_member": {"status": "left", "user": {"id": 999, "is_bot": True}},
+            "new_chat_member": {"status": "member", "user": {"id": 999, "is_bot": True}},
             "from": {"id": owner, "is_bot": False},
-            "message": {"message_id": 903, "chat": {"id": owner, "type": "private"}}
         }})
-        return self.bot._list_owned_groups(owner)[0]
+        return self.bot._list_owned_groups(1)[0]
 
     def select_owner_group(self, group, owner=1, number=905):
         self.bot.handle({"update_id": number, "callback_query": {
@@ -129,18 +124,14 @@ class BotTests(unittest.TestCase):
             "from": {"id": 9, "is_bot": True}}})
         self.assertEqual(self.api.sent, [])
 
-    def test_private_start_shows_add_to_group_button_but_private_chat_is_not_analyzed(self):
+    def test_private_start_explains_add_to_group_and_only_shows_private_controls(self):
         incoming = update("/start", number=1)
         incoming["message"]["chat"]["type"] = "private"
         self.bot.handle(incoming)
-        self.assertIn("в группе ничего вводить", self.api.sent[0].lower())
+        self.assertIn("добавьте меня", self.api.sent[0].lower())
         markup = self.api.sent_params[0]["reply_markup"]
-        self.assertEqual(markup["inline_keyboard"][0][0]["text"], "➕ Подключить группу")
-        self.assertEqual(markup["inline_keyboard"][1][0]["text"], "📂 Мои группы")
-        self.assertEqual(markup["inline_keyboard"][2][0]["text"], "📥 Импорт JSON")
-        self.assertEqual(markup["inline_keyboard"][2][1]["text"], "🧪 Проверить TXT")
-        self.private_say("/bindgroup", user=1, number=2)
-        self.assertIn("startgroup=bind_", self.api.sent_params[-1]["reply_markup"]["inline_keyboard"][0][0]["url"])
+        labels = [button["text"] for row in markup["inline_keyboard"] for button in row]
+        self.assertEqual(labels, ["📂 Мои группы", "📥 Импорт JSON", "🧪 Проверить TXT"])
         sent_before_plain_dm = len(self.api.sent)
         self.bot.handle(update("просто личное сообщение", chat=5))
         self.assertEqual(len(self.api.sent), sent_before_plain_dm)
@@ -167,8 +158,8 @@ class BotTests(unittest.TestCase):
         self.assertIn("help", commands)
         self.assertNotIn("bindgroup", commands)
         from group_intelligence.bot.core import PRIVATE_COMMANDS
-        self.assertIn("bindgroup", {command for command, _ in PRIVATE_COMMANDS})
-        self.assertNotIn("bindgroup", commands)
+        self.assertNotIn("bindgroup", {command for command, _ in PRIVATE_COMMANDS})
+        self.assertIn("groups", {command for command, _ in PRIVATE_COMMANDS})
         self.assertIn("groups", {command for command, _ in PRIVATE_COMMANDS})
         self.assertIn("import", {command for command, _ in PRIVATE_COMMANDS})
         self.assertIn("testbot", {command for command, _ in PRIVATE_COMMANDS})
@@ -181,8 +172,12 @@ class BotTests(unittest.TestCase):
         self.assertNotIn(CHAT, self.bot.state.paused)
         self.assertEqual(self.bot.state.names, {})
         self.say("/start", number=4)
-        self.assertIn("/help", self.api.sent[-1])
-        self.assertNotIn("/pause", self.api.sent[-1])
+        start_text = self.api.sent[-1]
+        self.say("/help", number=5)
+        help_text = self.api.sent[-1]
+        self.assertNotEqual(start_text, help_text)
+        self.assertIn("/help", help_text)
+        self.assertNotIn("/pause", help_text)
         self.assertNotIn("/resume", self.api.sent[-1])
         self.assertNotIn("/name", self.api.sent[-1])
 
@@ -396,16 +391,11 @@ class BotTests(unittest.TestCase):
         self.assertEqual(self.bot.repository.get_learned_replies(make_group_id(CHAT)), [])
         self.assertEqual(self.stored(), [])
 
-    def test_only_creator_can_confirm_private_group_binding(self):
-        self.private_say("/bindgroup", user=2, number=910)
-        url = self.api.sent_params[-1]["reply_markup"]["inline_keyboard"][0][0]["url"]
-        token = url.split("startgroup=bind_", 1)[1]
-        payload = update(f"/start@BubenBot bind_{token}", user=2, number=911)
-        payload["message"]["chat"]["title"] = "Not owned group"
-        self.bot.handle(payload)
+    def test_group_is_registered_automatically_to_telegram_creator(self):
+        group = self.bind_owner_group(owner=2)
+        self.assertEqual(group["owner_user_id"], 1)
+        self.assertEqual(group["title"], "Test group")
         self.assertEqual(self.bot._list_owned_groups(2), [])
-        self.assertEqual(self.bot._list_owned_groups(1), [])
-        self.assertIn("не создатель", self.api.sent[-1])
 
     def test_testbot_requires_owner_bound_group_and_txt(self):
         self.private_say("/testbot", user=2)
