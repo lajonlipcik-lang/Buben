@@ -209,7 +209,7 @@ class BotTests(unittest.TestCase):
             "from": {"id": 1, "is_bot": False},
             "message": {"message_id": 40, "chat": {"id": CHAT, "type": "supergroup"}}
         }})
-        self.api.file_content = b"Prompt with detail\\nA useful reply\\n"
+        self.api.file_content = b"Prompt with detail" + bytes([10]) + b"A useful reply" + bytes([10])
         incoming = update("", user=1, number=41)
         incoming["message"].pop("text")
         incoming["message"]["document"] = {
