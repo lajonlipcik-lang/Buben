@@ -883,7 +883,19 @@ class Bot:
             mode = data.split(":", 1)[1]
             group_key = self.selected_groups.get(int(owner_id))
             group = self._get_owned_group(int(owner_id), group_key) if group_key else None
-            if mode not in ("import", "testbot", "status") or not group or not self._verify_group_access(group):
+            if mode not in ("import", "testbot", "status"):
+                self.api.call("answerCallbackQuery", {
+                    "callback_query_id": query.get("id", ""),
+                    "text": "Неизвестное действие.",
+                    "show_alert": True,
+                })
+                return
+            if not group:
+                self.api.call("answerCallbackQuery", {"callback_query_id": query.get("id", ""),
+                    "text": "Сначала выберите группу.", "show_alert": True})
+                self._show_owned_groups(message, int(owner_id))
+                return
+            if not self._verify_group_access(group):
                 self.api.call("answerCallbackQuery", {
                     "callback_query_id": query.get("id", ""),
                     "text": "Не удалось подтвердить привязку или присутствие Бубена в группе.",
