@@ -42,7 +42,7 @@ class ResponseEngine:
             tokens = {normalize_word(token) for token in re.findall(r"[^\W_]+", message.text, re.UNICODE)}
             if word in tokens:
                 matching.append(message)
-        count = records[0]["occurrences"] if records else len(matching)
+        count = len(matching)
         if records:
             category = records[0]["category"]
         if not matching:
