@@ -578,6 +578,50 @@ class PostgresMessageRepository:
             conn.execute("DELETE FROM training_txt_imports WHERE id = %s", (import_id,))
         return {"local_removed": len(rows), "shared_removed": sum(1 for r in rows if r[5])}
 
+    def observe_group_words(self, group_id: UUID, words: list[tuple[str, str]]) -> int:
+        """Persist newly observed words and their best-known category for this group."""
+        if not words:
+            return 0
+        with self._connection() as conn:
+            for word, category in words:
+                word = str(word).strip().casefold().replace("ё", "е")
+                category = str(category).strip() or "прочее"
+                if len(word) < 2:
+                    continue
+                conn.execute(
+                    "INSERT INTO group_word_knowledge(group_id, word, category, occurrences) "
+                    "VALUES (%s, %s, %s, 1) "
+                    "ON CONFLICT (group_id, word) DO UPDATE SET "
+                    "occurrences = group_word_knowledge.occurrences + 1, "
+                    "category = CASE WHEN EXCLUDED.category <> 'прочее' "
+                    "THEN EXCLUDED.category ELSE group_word_knowledge.category END, "
+                    "last_seen = now()",
+                    (group_id, word, category),
+                )
+        return len(words)
+
+    def get_group_words(self, group_id: UUID, word: str | None = None,
+                        limit: int = 30) -> list[dict[str, Any]]:
+        with self._connection() as conn:
+            if word:
+                rows = conn.execute(
+                    "SELECT word, category, occurrences, first_seen, last_seen "
+                    "FROM group_word_knowledge WHERE group_id = %s AND word = %s",
+                    (group_id, str(word).casefold().replace("ё", "е")),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT word, category, occurrences, first_seen, last_seen "
+                    "FROM group_word_knowledge WHERE group_id = %s "
+                    "ORDER BY occurrences DESC, last_seen DESC, word LIMIT %s",
+                    (group_id, min(max(int(limit), 1), 200)),
+                ).fetchall()
+        return [
+            {"word": row[0], "category": row[1], "occurrences": row[2],
+             "first_seen": row[3], "last_seen": row[4]}
+            for row in rows
+        ]
+
     def add_learned_replies(self, group_id: UUID, examples: list[tuple[str, str, str]]) -> int:
         if not examples:
             return 0
