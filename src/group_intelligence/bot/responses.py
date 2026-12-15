@@ -33,7 +33,12 @@ class ResponseEngine:
         ) else []
         # Group-specific examples are included first; the shared corpus extends them
         # without exposing other groups' raw history or participant identities.
-        # The incoming message is already stored by the Telegram handler. Exclude it\n        # and use the previous 12 messages from this group as bounded context.\n        history = list(self.repository.iter_messages(group_id))\n        previous = [message.text for message in history[:-1] if message.text][-12:]\n        context = " ".join(previous)\n        trained_reply = choose_reply(query, learned + shared, context=context)
+        # The incoming message is already stored by the Telegram handler. Exclude it
+        # and use the previous 12 messages from this group as bounded context.
+        history = list(self.repository.iter_messages(group_id))
+        previous = [message.text for message in history[:-1] if message.text][-12:]
+        context = " ".join(previous)
+        trained_reply = choose_reply(query, learned + shared, context=context)
         if trained_reply:
             return trained_reply
         entry = classify_phrase(query)
