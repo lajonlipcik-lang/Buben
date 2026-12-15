@@ -154,11 +154,12 @@ class PostgresMessageRepository:
     def list_owned_groups(self, owner_user_id: int) -> list[dict[str, Any]]:
         with self._connection() as conn:
             rows = conn.execute(
-                "SELECT group_id::text, telegram_chat_id, title "
+                "SELECT group_id::text, telegram_chat_id, title, owner_user_id "
                 "FROM bot_group_owners WHERE owner_user_id = %s ORDER BY title, telegram_chat_id",
                 (int(owner_user_id),),
             ).fetchall()
-        return [{"group_id": row[0], "chat_id": int(row[1]), "title": row[2]} for row in rows]
+        return [{"group_id": row[0], "chat_id": int(row[1]), "title": row[2],
+                 "owner_user_id": int(row[3])} for row in rows]
 
     def get_owned_group(self, owner_user_id: int, group_id: str) -> dict[str, Any] | None:
         try:
@@ -167,13 +168,14 @@ class PostgresMessageRepository:
             return None
         with self._connection() as conn:
             row = conn.execute(
-                "SELECT group_id::text, telegram_chat_id, title "
+                "SELECT group_id::text, telegram_chat_id, title, owner_user_id "
                 "FROM bot_group_owners WHERE owner_user_id = %s AND group_id = %s",
                 (int(owner_user_id), key),
             ).fetchone()
         if row is None:
             return None
-        return {"group_id": row[0], "chat_id": int(row[1]), "title": row[2]}
+        return {"group_id": row[0], "chat_id": int(row[1]), "title": row[2],
+                "owner_user_id": int(row[3])}
 
     def register_import(self, info: ImportInfo) -> None:
         with self._connection() as conn:
