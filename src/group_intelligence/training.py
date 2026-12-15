@@ -171,7 +171,7 @@ def choose_reply(text: str, examples: list[dict], *, context: str = "") -> str |
         stored_context, _intent = _decode_context_intent(str(item.get("intent") or ""))
         candidate = normalize_phrase(prompt)
         words = _tokens(prompt)
-        if len(words) < 2:
+        if len(words) < 2 and not stored_context:
             continue
         if stored_context:
             expected = _tokens(stored_context)
@@ -185,6 +185,10 @@ def choose_reply(text: str, examples: list[dict], *, context: str = "") -> str |
         if candidate == normalized:
             ranked.append((1.0, reply))
             continue
+        if is_followup and context_tokens:
+            contextual_score = len(context_tokens & words) / max(1, len(words))
+            if contextual_score >= 0.50:
+                ranked.append((min(0.74, contextual_score), reply))
         if raw_word_count <= 3 or len(incoming) < 3:
             continue
         if not incoming or not words:
@@ -198,10 +202,6 @@ def choose_reply(text: str, examples: list[dict], *, context: str = "") -> str |
         score = 0.65 * jaccard + 0.35 * min(incoming_coverage, prompt_coverage)
         if score >= 0.68:
             ranked.append((score * (0.85 + 0.15 * context_match), reply))
-        if is_followup and context_tokens:
-            contextual_score = len(context_tokens & words) / max(1, len(words))
-            if contextual_score >= 0.50:
-                ranked.append((min(0.74, contextual_score), reply))
     if not ranked:
         return None
     best = max(score for score, _ in ranked)
