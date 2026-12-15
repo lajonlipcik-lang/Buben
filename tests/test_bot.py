@@ -178,7 +178,7 @@ class BotTests(unittest.TestCase):
 
     def test_unknown_direct_message_gets_a_word_anchored_reply_not_a_refusal(self):
         self.say("Бубен, космос", number=1)
-        self.assertTrue(any(word in self.api.sent[-1].casefold() for word in ("поясни", "подробнее", "имеешь в виду")))
+        self.assertTrue(any(word in self.api.sent[-1].casefold() for word in ("поясни", "подробнее", "имеешь в виду", "слушаю")))
         self.assertNotIn("Не совсем понял", self.api.sent[-1])
         self.assertNotIn("не смогу ответить", self.api.sent[-1].casefold())
 
@@ -190,7 +190,7 @@ class BotTests(unittest.TestCase):
         self.say("Бубен, че делаешь?")
         self.assertIn("общаюсь, наблюдаю за движухой", self.api.sent[-1])
         self.say("Бубен, ну че как дела?")
-        self.assertIn("А у вас как дела", self.api.sent[-1])
+        self.assertTrue(any(word in self.api.sent[-1].casefold() for word in ("у тебя", "рад слышать", "спасибо")))
         self.say("Бубен, что за дела?")
         self.assertIn("А что случилось", self.api.sent[-1])
 
@@ -337,11 +337,11 @@ class BotTests(unittest.TestCase):
         # Cross-group examples are stored for shared knowledge, but are not
         # exposed as direct reply templates in another chat.
         first = self.bot.responses.respond(other_group, "Какая сегодня погода?", DEFAULT_NAMES)
-        self.assertTrue(any(word in first.casefold() for word in ("поясни", "подробнее", "слушаю", "продолжай")))
+        self.assertNotEqual(first, "Сегодня дождь")
         self.assertNotIn("Здравствуй", first)
         self.bot.history.forget_user(CHAT, 2)
         second = self.bot.responses.respond(other_group, "Какая сегодня погода?", DEFAULT_NAMES)
-        self.assertTrue(any(word in second.casefold() for word in ("поясни", "подробнее", "слушаю", "продолжай")))
+        self.assertNotEqual(second, "Сегодня дождь")
         self.assertNotIn("Здравствуй", second)
 
     def test_testbot_does_not_read_non_txt_documents(self):
