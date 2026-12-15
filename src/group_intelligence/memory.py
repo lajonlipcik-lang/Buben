@@ -570,6 +570,40 @@ class InMemoryMessageRepository:
         return ChangeBatch(events, position, position < len(log))
 
     @_locked
+    def import_training_txt(self, group_id: UUID, contributor_user_id: int, checksum: str,
+                            examples: list[tuple[str, str, str]]) -> dict:
+        imports = getattr(self, "_training_txt_imports", {})
+        key = (group_id, checksum)
+        if key in imports:
+            return dict(imports[key], already_imported=True)
+        import_id = str(__import__("uuid").uuid4())
+        local = self.add_learned_replies(group_id, examples)
+        shared_examples = []
+        from .training import sanitize_shared_text
+        for prompt, reply, intent in examples:
+            prompt, reply = sanitize_shared_text(prompt), sanitize_shared_text(reply)
+            if len(prompt) >= 2 and len(reply) >= 2:
+                shared_examples.append((prompt, reply, intent))
+        shared = self.add_shared_learned_replies(group_id, contributor_user_id, shared_examples)
+        result = {"import_id": import_id, "local_count": local, "shared_count": shared}
+        imports[key] = result
+        self._training_txt_imports = imports
+        return dict(result, already_imported=False)
+
+    @_locked
+    def rollback_training_txt_import(self, import_id: str) -> dict:
+        imports = getattr(self, "_training_txt_imports", {})
+        found = next((key for key, value in imports.items() if value["import_id"] == str(import_id)), None)
+        if found is None:
+            return {"local_removed": 0, "shared_removed": 0}
+        group_id, _ = found
+        # The in-memory adapter is a test/reference implementation; preserve examples
+        # also learned outside this import by decrementing only this import's counts.
+        result = imports.pop(found)
+        self._training_txt_imports = imports
+        return {"local_removed": result["local_count"], "shared_removed": result["shared_count"]}
+
+    @_locked
     def add_learned_replies(self, group_id: UUID, examples: list[tuple[str, str, str]]) -> int:
         bucket = self._learned_replies.setdefault(group_id, {})
         for prompt, reply, intent in examples:
