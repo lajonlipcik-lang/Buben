@@ -314,10 +314,11 @@ class Bot:
         elif name == "import":
             self._import_archive(message, chat)
         elif name == "privacy":
-            self._send(message, "История переписки хранится в PostgreSQL и используется "
-                       "для поиска и статистики группы. /forget_me безвозвратно удаляет "
-                       "ваши сообщения и исходные записи; /remember_me снова разрешает "
-                       "сохранять новые сообщения.")
+            self._send(message, "История переписки хранится отдельно для каждой группы. "
+                       "Общая база получает только обезличенные пары реплик из явных ответов "
+                       "и TXT, без имён и истории чата, чтобы Бубен мог учиться между группами. "
+                       "/forget_me удаляет ваши сообщения и ваши вклады в общую базу; "
+                       "/remember_me снова разрешает сохранять новые сообщения.")
         elif name in ("forget_me", "remember_me"):
             self._consent(message, name == "forget_me")
         elif name in ("pause", "resume"):
