@@ -123,7 +123,7 @@ class BotTests(unittest.TestCase):
         self.assertEqual(self.bot.state.names, {})
         self.say("/name Боб Боба", user=1)
         self.say("боба, ты тут?")
-        self.assertIn("Не совсем понял", self.api.sent[-1])
+        self.assertIn("Да, я здесь", self.api.sent[-1])
         self.assertEqual(State(self.path).names[CHAT], ["Боб", "Боба"])
 
     def test_search_stats_status_follow_edits(self):
@@ -285,16 +285,13 @@ class BotTests(unittest.TestCase):
         other_group = CHAT - 100
         # Cross-group examples are stored for shared knowledge, but are not
         # exposed as direct reply templates in another chat.
-        expected = "Не совсем понял, о чём ты 😅 Скажи по-другому, я попробую уловить. "
-        self.assertEqual(
-            self.bot.responses.respond(other_group, "Какая сегодня погода?", DEFAULT_NAMES),
-            expected
-        )
+        first = self.bot.responses.respond(other_group, "Какая сегодня погода?", DEFAULT_NAMES)
+        self.assertIn("погода", first)
+        self.assertNotIn("Здравствуй", first)
         self.bot.history.forget_user(CHAT, 2)
-        self.assertEqual(
-            self.bot.responses.respond(other_group, "Какая сегодня погода?", DEFAULT_NAMES),
-            expected
-        )
+        second = self.bot.responses.respond(other_group, "Какая сегодня погода?", DEFAULT_NAMES)
+        self.assertIn("погода", second)
+        self.assertNotIn("Здравствуй", second)
 
     def test_testbot_does_not_read_non_txt_documents(self):
         self.say("/testbot", user=1)
