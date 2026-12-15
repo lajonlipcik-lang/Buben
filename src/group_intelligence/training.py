@@ -132,7 +132,7 @@ def choose_reply(text: str, examples: list[dict], *, context: str = "") -> str |
             # A short pronoun-based follow-up may use one distinctive word from
             # the recent conversation, but not a generic intent category.
             contextual_score = len(context_shared) / max(1, len(words))
-            if context_shared and contextual_score >= 0.30:
+            if context_shared and contextual_score >= 0.50:
                 score = max(score, min(0.74, contextual_score))
 
         if score:
