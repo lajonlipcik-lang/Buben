@@ -17,6 +17,16 @@ class TrainingTests(unittest.TestCase):
         ]
         self.assertEqual(choose_reply("привет", examples), "Здравствуй!")
 
+    def test_short_followup_uses_recent_conversation_context(self):
+        examples = [
+            {"prompt": "Какой фильм посмотреть", "reply": "Посмотри Интерстеллар", "occurrences": 1},
+            {"prompt": "Где купить свежий хлеб", "reply": "В пекарне", "occurrences": 1},
+        ]
+        self.assertEqual(
+            choose_reply("а этот?", examples, context="Мы обсуждали фильм и кино."),
+            "Посмотри Интерстеллар",
+        )
+
     def test_does_not_guess_when_no_close_match(self):
         examples = [{"prompt": "Где купить хлеб", "reply": "В магазине", "occurrences": 1}]
         self.assertIsNone(choose_reply("Расскажи анекдот", examples))
