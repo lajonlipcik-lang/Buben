@@ -138,6 +138,54 @@ class PostgresMessageRepository:
             )
             return SaveOutcome.UNCHANGED if group.title == old_title else SaveOutcome.UPDATED
 
+    def save_group_owner(self, group_id: UUID, telegram_chat_id: int,
+                         owner_user_id: int, title: str) -> None:
+        """Persist a Telegram-verified group creator and the group it owns."""
+        with self._connection() as conn:
+            conn.execute(
+                "INSERT INTO bot_group_owners(group_id, telegram_chat_id, owner_user_id, title, verified_at) "
+                "VALUES (%s, %s, %s, %s, now()) "
+                "ON CONFLICT (group_id) DO UPDATE SET "
+                "telegram_chat_id = EXCLUDED.telegram_chat_id, "
+                "owner_user_id = EXCLUDED.owner_user_id, title = EXCLUDED.title, verified_at = now()",
+                (group_id, int(telegram_chat_id), int(owner_user_id), str(title)[:255]),
+            )
+
+    def list_owned_groups(self, owner_user_id: int) -> list[dict[str, Any]]:
+        with self._connection() as conn:
+            rows = conn.execute(
+                "SELECT group_id::text, telegram_chat_id, title, owner_user_id "
+                "FROM bot_group_owners WHERE owner_user_id = %s ORDER BY title, telegram_chat_id",
+                (int(owner_user_id),),
+            ).fetchall()
+        return [{"group_id": row[0], "chat_id": int(row[1]), "title": row[2],
+                 "owner_user_id": int(row[3])} for row in rows]
+
+    def get_owned_group(self, owner_user_id: int, group_id: str) -> dict[str, Any] | None:
+        try:
+            key = UUID(str(group_id))
+        except (TypeError, ValueError):
+            return None
+        with self._connection() as conn:
+            row = conn.execute(
+                "SELECT group_id::text, telegram_chat_id, title, owner_user_id "
+                "FROM bot_group_owners WHERE owner_user_id = %s AND group_id = %s",
+                (int(owner_user_id), key),
+            ).fetchone()
+        if row is None:
+            return None
+        return {"group_id": row[0], "chat_id": int(row[1]), "title": row[2],
+                "owner_user_id": int(row[3])}
+
+    def get_group_import_sources(self, group_id: UUID) -> list[dict[str, Any]]:
+        with self._connection() as conn:
+            rows = conn.execute(
+                "SELECT source_format, snapshot_at FROM imports "
+                "WHERE group_id = %s ORDER BY snapshot_at DESC LIMIT 20",
+                (group_id,),
+            ).fetchall()
+        return [{"source_format": row[0], "snapshot_at": row[1]} for row in rows]
+
     def register_import(self, info: ImportInfo) -> None:
         with self._connection() as conn:
             row = conn.execute(

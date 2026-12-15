@@ -27,21 +27,27 @@ STALE_SECONDS = 300
 COMMANDS = [
     ("start", "инструкция по добавлению в группу"),
     ("help", "список команд"),
+    ("bindgroup", "привязать группу к её владельцу"),
     ("status", "состояние бота"),
     ("stats", "активность группы"),
     ("analyze", "темы и активность переписки"),
     ("understoodwhat", "что я узнал и что хранится в этой группе"),
     ("teacherstatus", "статус фонового обучения Teacher"),
-    ("testbot", "загрузить TXT с примерами диалогов для обучения ответам"),
     ("search", "поиск: /search слово"),
     ("word", "исследовать слово: /word слово"),
     ("words", "словарь слов этой группы: /words"),
-    ("import", "админ: импортировать JSON-архив (прикрепите файл)"),
     ("privacy", "что бот хранит"),
     ("forget_me", "удалить мои сообщения"),
     ("remember_me", "снова сохранять мои сообщения"),
 ]
-ADMIN_COMMANDS = {"import", "testbot", "teacherstatus"}
+PRIVATE_COMMANDS = [
+    ("start", "управление Бубеном"),
+    ("help", "список команд"),
+    ("groups", "мои подключённые группы"),
+    ("import", "импорт истории выбранной группы"),
+    ("testbot", "проверить TXT без сохранения в базу"),
+]
+ADMIN_COMMANDS = {"teacherstatus"}
 
 
 def normalize(text: str) -> str:
@@ -86,6 +92,9 @@ class Bot:
         self.responses = ResponseEngine(self.repository)
         self.last_reply: dict[int, float] = {}
         self.pending_txt: dict[tuple[int, int], float] = {}
+        self.pending_private_upload: dict[int, tuple[str, str, float]] = {}
+        self.selected_groups: dict[int, str] = {}
+        self._owner_groups: dict[int, dict[str, dict]] = {}
 
     def handle(self, update: dict) -> None:
         if "callback_query" in update:
@@ -101,10 +110,16 @@ class Bot:
         chat_type = chat_info.get("type")
         text = message.get("text") or message.get("caption") or ""
         command = self._command(text)
-        # В личке доступна только стартовая инструкция с кнопкой добавления.
+        # В личке доступны только команды управления собственными группами.
         if chat_type == "private":
-            if command and command[0] == "start" and not edited:
-                self._send_private_start(message)
+            user = message.get("from") or {}
+            owner_id = user.get("id")
+            if not owner_id or user.get("is_bot"):
+                return
+            if command and not edited:
+                self._run_private(message, *command)
+            if message.get("document") and not edited:
+                self._receive_private_upload(message, int(owner_id))
             return
         if chat_type not in ("group", "supergroup"):
             return
@@ -121,29 +136,230 @@ class Bot:
                 self._run(message, *command, anonymous_admin)
             return
         if message.get("document") and not edited:
-            user_id = user.get("id")
-            pending_key = (chat, user_id)
-            expires = self.pending_txt.get(pending_key, 0)
-            if expires > self.clock():
-                self._store(message, user, learn_words=not edited)
-                self._receive_training_txt(message, pending_key)
-                return
+            # Documents in groups remain ordinary chat history; training imports are private-only.
+            pass
         # Сохраняем и сообщения без текста: фото, видео, документы и другие
         # вложения являются частью истории, даже если у них нет подписи.
         self._store(message, user, learn_words=not edited)
         if text and not edited:
             self._react(message, text)
 
+    def _run_private(self, message, name: str, argument: str = "") -> None:
+        if name == "":
+            return
+        if name == "start":
+            self._send_private_start(message)
+            return
+        if name == "help":
+            self._send(message,
+                "Управление Бубеном:\n"
+                "/groups — показать группы, владельцем которых вы являетесь\n"
+                "/import — импортировать JSON-архив выбранной группы\n"
+                "/testbot — проверить TXT без записи в постоянную базу\n\n"
+                "Чтобы привязать группу, добавьте Бубена и выполните в ней /bindgroup от имени владельца группы.")
+            return
+        if name == "groups":
+            self._show_owned_groups(message, int(message["from"]["id"]))
+            return
+        if name in ("import", "testbot"):
+            owner_id = int(message["from"]["id"])
+            group_key = self.selected_groups.get(owner_id)
+            group = self._get_owned_group(owner_id, group_key) if group_key else None
+            if not group:
+                self._send(message, "Сначала выберите группу командой /groups.")
+                self._show_owned_groups(message, owner_id)
+                return
+            if not self._verify_group_access(group):
+                self._send(message, "Бубен больше не состоит в этой группе. Добавьте его обратно и повторите.")
+                return
+            self.pending_private_upload[owner_id] = (group_key, name, self.clock() + 600)
+            self._send(message,
+                "Прикрепите Telegram Desktop JSON-архив выбранной группы."
+                if name == "import" else
+                "Прикрепите TXT для проверки. Файл не будет сохранён в постоянную базу.")
+            return
+        self._send(message, "Неизвестная команда. Напишите /help.")
+
+    def _show_owned_groups(self, message, owner_id: int) -> None:
+        groups = self._list_owned_groups(owner_id)
+        if not groups:
+            self._send(message,
+                "Пока нет привязанных групп. Добавьте Бубена в группу и выполните там /bindgroup. "
+                "Привязать группу может только её создатель.")
+            return
+        keyboard = [[{"text": str(item.get("title") or item["chat_id"])[:60],
+                      "callback_data": "buben_pick:" + str(item["group_id"])}]
+                    for item in groups[:30]]
+        self._send(message, "Ваши группы. Выберите, с какой работать:", {"inline_keyboard": keyboard})
+
+    def _show_private_group_status(self, message, group: dict) -> None:
+        group_id = make_group_id(int(group["chat_id"]))
+        messages = list(self.repository.iter_messages(group_id))
+        participants = list(self.repository.iter_participants(group_id))
+        local_examples = self.repository.get_learned_replies(group_id) if hasattr(
+            self.repository, "get_learned_replies") else []
+        shared_examples = self.repository.get_shared_learned_replies() if hasattr(
+            self.repository, "get_shared_learned_replies") else []
+        get_sources = getattr(self.repository, "get_group_import_sources", None)
+        imported = get_sources(group_id) if callable(get_sources) else []
+        get_teacher = getattr(self.repository, "get_teacher_status", None)
+        teacher = get_teacher(group_id) if callable(get_teacher) else None
+        source_lines = ["• Новые сообщения из подключённой Telegram-группы (живая история)."]
+        for source in imported[:8]:
+            source_lines.append(
+                f"• Архив Telegram Desktop: {source['source_format']}, снимок "
+                f"{source['snapshot_at']:%d.%m.%Y %H:%M} UTC."
+            )
+        if not imported:
+            source_lines.append("• Импортированных архивов в журнале пока нет.")
+        teacher_line = (
+            f"Teacher: обработано {teacher['processed_jobs']}, ожидает {teacher['pending_jobs']}, "
+            f"ошибок/застрявших {teacher['jobs_with_errors']}/{teacher['stalled_jobs']}."
+            if teacher else "Teacher: статистика недоступна."
+        )
+        self._send(message,
+            f"Состояние синхронизации: {group.get('title') or group['chat_id']}\n"
+            "• Владелец группы подтверждён через Telegram.\n"
+            "• Бубен сейчас состоит в группе.\n"
+            f"• В истории: {len(messages)} сообщений, участников: {len(participants)}.\n"
+            f"• Примеров ответов этой группы: {len(local_examples)}.\n"
+            f"• Общих примеров знаний: {len(shared_examples)}.\n"
+            f"• {teacher_line}\n\n"
+            "Источники синхронизации:\n" + "\n".join(source_lines) +
+            "\n\nTXT через /testbot проверяется временно и в эти счётчики не добавляется."
+        )
+
+    def _bind_group_owner(self, message) -> None:
+        chat = message["chat"]
+        user = message.get("from") or {}
+        if user.get("is_bot") or not user.get("id"):
+            self._send(message, "Для привязки нужно выполнить команду лично от имени создателя группы.")
+            return
+        try:
+            admins = self.api.call("getChatAdministrators", {"chat_id": chat["id"]})
+        except ApiError as error:
+            log.warning("не удалось проверить создателя группы: %s", error)
+            self._send(message, "Не удалось проверить владельца. Убедитесь, что Бубен имеет доступ к списку администраторов.")
+            return
+        creator = next((item.get("user", {}) for item in admins
+                        if item.get("status") == "creator"), None)
+        if not creator or creator.get("id") != user.get("id"):
+            self._send(message, "Привязать группу может только её создатель Telegram, не обычный администратор.")
+            return
+        group_id = make_group_id(chat["id"])
+        record = {"group_id": str(group_id), "chat_id": int(chat["id"]),
+                  "owner_user_id": int(user["id"]), "title": str(chat.get("title") or chat["id"])}
+        save = getattr(self.repository, "save_group_owner", None)
+        if callable(save):
+            save(group_id, int(chat["id"]), int(user["id"]), record["title"])
+        else:
+            self._owner_groups.setdefault(int(user["id"]), {})[record["group_id"]] = record
+        self._send(message,
+            f"Группа «{record['title']}» привязана к вашему аккаунту. "
+            "Теперь откройте личный чат с Бубеном и используйте /groups.")
+
+    def _list_owned_groups(self, owner_id: int) -> list[dict]:
+        load = getattr(self.repository, "list_owned_groups", None)
+        if callable(load):
+            return load(owner_id)
+        return list(self._owner_groups.get(owner_id, {}).values())
+
+    def _get_owned_group(self, owner_id: int, group_key: str | None) -> dict | None:
+        if not group_key:
+            return None
+        load = getattr(self.repository, "get_owned_group", None)
+        if callable(load):
+            return load(owner_id, group_key)
+        return self._owner_groups.get(owner_id, {}).get(group_key)
+
+    def _verify_bot_in_group(self, chat_id: int) -> bool:
+        try:
+            member = self.api.call("getChatMember", {
+                "chat_id": chat_id, "user_id": self.api.call("getMe").get("id")})
+        except (ApiError, AttributeError, TypeError):
+            return False
+        return member.get("status") in ("administrator", "member", "creator")
+
+    def _verify_group_access(self, group: dict) -> bool:
+        try:
+            admins = self.api.call("getChatAdministrators", {"chat_id": group["chat_id"]})
+        except ApiError as error:
+            log.warning("не удалось перепроверить владельца группы: %s", error)
+            return False
+        creator = next((item.get("user", {}) for item in admins
+                        if item.get("status") == "creator"), None)
+        return bool(creator and creator.get("id") == group.get("owner_user_id")
+                    and self._verify_bot_in_group(int(group["chat_id"])))
+
+    def _receive_private_upload(self, message: dict, owner_id: int) -> None:
+        pending = self.pending_private_upload.get(owner_id)
+        if not pending or pending[2] <= self.clock():
+            self.pending_private_upload.pop(owner_id, None)
+            self._send(message, "Сначала выберите группу и действие через /groups.")
+            return
+        group_key, mode, _expires = pending
+        group = self._get_owned_group(owner_id, group_key)
+        if not group or not self._verify_group_access(group):
+            self.pending_private_upload.pop(owner_id, None)
+            self._send(message, "Не удалось подтвердить владельца или присутствие Бубена в группе.")
+            return
+        if mode == "import":
+            document = message.get("document") or {}
+            if not str(document.get("file_name") or "").casefold().endswith(".json"):
+                self._send(message, "Для импорта нужен Telegram Desktop JSON-архив.")
+                return
+            self.pending_private_upload.pop(owner_id, None)
+            self._import_archive(message, int(group["chat_id"]))
+            return
+        if mode == "testbot":
+            self.pending_private_upload.pop(owner_id, None)
+            self._preview_training_txt(message, int(group["chat_id"]))
+            return
+
+    def _preview_training_txt(self, message: dict, chat_id: int) -> None:
+        document = message.get("document") or {}
+        filename = str(document.get("file_name") or "")
+        file_id = document.get("file_id")
+        size = document.get("file_size")
+        if not filename.casefold().endswith(".txt"):
+            self._send(message, "Для тестирования нужен файл .txt.")
+            return
+        if not file_id or (isinstance(size, int) and size > 5 * 1024 * 1024):
+            self._send(message, "Файл пустой или превышает 5 МБ.")
+            return
+        try:
+            raw = self.api.download_file(file_id, max_bytes=5 * 1024 * 1024)
+            if b"\x00" in raw:
+                raise ValueError("Файл не похож на текстовый TXT.")
+            try:
+                content = raw.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                content = raw.decode("cp1251")
+            from ..training import extract_pairs
+            examples = extract_pairs(content, max_pairs=50000)
+            if not examples:
+                self._send(message, "Не нашёл пар реплик. Нужен диалог построчно: вопрос, следующая строка — ответ.")
+                return
+            preview = []
+            for prompt, expected, _intent in examples[:3]:
+                actual = self.responses.respond(chat_id, prompt, DEFAULT_NAMES, use_llm=True)
+                preview.append(f"Вопрос: {prompt[:180]}\nОжидаемый ответ: {expected[:180]}\nОтвет Бубена: {actual[:240]}")
+            self._send(message,
+                f"Проверка завершена. В TXT найдено {len(examples)} пар. Показаны первые {min(3, len(examples))} теста:\n\n"
+                + "\n\n".join(preview)
+                + "\n\nТестовый файл не сохранён. Он не изменил историю группы, общую базу знаний, словари или очередь Teacher.")
+        except Exception as error:
+            log.exception("не удалось проверить тестовый TXT")
+            self._send(message, f"Не получилось проверить TXT: {type(error).__name__}.")
+
     def _send_private_start(self, message) -> None:
         username = self.username.lstrip("@")
         url = f"https://t.me/{username}?startgroup=true"
         self._send(
             message,
-            "Привет! Я Бубен. Меня можно добавить в любую группу Telegram.\n\n"
-            "В группе я буду сохранять историю переписки и анализировать её. "
-            "Если подключён Groq, текст обращения и недавний контекст группы могут отправляться внешнему ИИ Groq для подготовки ответа и обучения. Telegram ID и имена пользователей в запрос не включаются. "
-            "Я отвечаю, когда ко мне обращаются по имени или отвечают на моё сообщение. "
-            "Обычные разговоры участников не перебиваю. В личных сообщениях я не веду диалог.",
+            "Привет! Я Бубен. Добавьте меня в группу, а затем выполните там /bindgroup от имени её создателя.\n\n"
+            "После привязки в личном чате доступны /groups, /import и /testbot. "
+            "Импорт сохраняет Telegram JSON-историю в выбранную группу. Тест TXT проверяет ответы, не изменяя постоянную базу.",
             reply_markup={"inline_keyboard": [[{
                 "text": "Добавить Бубена в группу", "url": url
             }]]},
@@ -317,6 +533,9 @@ class Bot:
         if name not in {c for c, _ in COMMANDS} | {"start"}:
             return
         chat = message["chat"]["id"]
+        if name == "bindgroup":
+            self._bind_group_owner(message)
+            return
         if name in ADMIN_COMMANDS and not self._is_admin(message, anonymous_admin):
             self._send(message, "Эта команда только для админов.")
             return
@@ -326,18 +545,6 @@ class Bot:
             names = self.state.names.get(chat, DEFAULT_NAMES)
             listing = "\n".join(f"/{c} — {d}" for c, d in COMMANDS)
             self._send(message, f"Напишите «{names[0]}», и я отвечу.\n\n{listing}")
-        elif name == "testbot":
-            self.pending_txt.pop((chat, (message.get("from") or {}).get("id")), None)
-            self._send(
-                message,
-                "🧩 Обучение ответам Бубена\n\n"
-                "Пришли TXT-файл с примерами диалогов. Я прочитаю только файлы с расширением .txt, "
-                "разделю текст на реплики, сохраню предыдущую реплику как контекст и соберу пары «контекст + сообщение → ответ».\n\n"
-                "Загружу до 50 000 пар из файла в пределах лимита размера TXT. Ответы буду подбирать по совпадению фразы и контекста.",
-                reply_markup={"inline_keyboard": [[{
-                    "text": "📎 Прикрепить TXT", "callback_data": "buben_testbot_upload"
-                }]]},
-            )
         elif name == "status":
             here = list(self.repository.iter_messages(group_id))
             since = (f" с {min(m.timestamp for m in here):%d.%m.%Y %H:%M} UTC"
@@ -491,8 +698,6 @@ class Bot:
                 for item in found
             )
             self._send(message, "Слова, которые я заметил в этой группе:\n" + listing)
-        elif name == "import":
-            self._import_archive(message, chat)
         elif name == "privacy":
             self._send(message, "История переписки хранится отдельно для каждой группы. "
                        "Если подключён GROQ_API_KEY, фрагменты сообщений этой группы отправляются Groq для фонового анализа; Telegram ID и имена пользователей не передаются. "
@@ -503,95 +708,68 @@ class Bot:
             self._consent(message, name == "forget_me")
 
     def _handle_callback(self, query: dict) -> None:
-        data = query.get("data")
+        data = str(query.get("data") or "")
         message = query.get("message") or {}
         user = query.get("from") or {}
+        chat_info = message.get("chat") or {}
+        if data.startswith(("buben_pick:", "buben_mode:")):
+            owner_id = user.get("id")
+            if chat_info.get("type") != "private" or not owner_id or chat_info.get("id") != owner_id:
+                self.api.call("answerCallbackQuery", {
+                    "callback_query_id": query.get("id", ""),
+                    "text": "Управление доступно только в личном чате владельца.",
+                    "show_alert": True,
+                })
+                return
+            if data.startswith("buben_pick:"):
+                group_key = data.split(":", 1)[1]
+                group = self._get_owned_group(int(owner_id), group_key)
+                if not group:
+                    self.api.call("answerCallbackQuery", {
+                        "callback_query_id": query.get("id", ""),
+                        "text": "Группа не найдена среди ваших групп.",
+                        "show_alert": True,
+                    })
+                    return
+                self.selected_groups[int(owner_id)] = group_key
+                self.api.call("answerCallbackQuery", {"callback_query_id": query.get("id", "")})
+                self._send(message,
+                    f"Выбрана группа: {group.get('title') or group['chat_id']}\n"
+                    "Выберите действие. Перед загрузкой я повторно проверю, что Бубен состоит в группе.",
+                    reply_markup={"inline_keyboard": [
+                        [{"text": "📊 Состояние и источники", "callback_data": "buben_mode:status"}],
+                        [
+                            {"text": "📥 Импорт истории JSON", "callback_data": "buben_mode:import"},
+                            {"text": "🧪 Проверить TXT", "callback_data": "buben_mode:testbot"},
+                        ],
+                    ]})
+                return
+            mode = data.split(":", 1)[1]
+            group_key = self.selected_groups.get(int(owner_id))
+            group = self._get_owned_group(int(owner_id), group_key) if group_key else None
+            if mode not in ("import", "testbot", "status") or not group or not self._verify_group_access(group):
+                self.api.call("answerCallbackQuery", {
+                    "callback_query_id": query.get("id", ""),
+                    "text": "Не удалось подтвердить привязку или присутствие Бубена в группе.",
+                    "show_alert": True,
+                })
+                return
+            self.api.call("answerCallbackQuery", {"callback_query_id": query.get("id", "")})
+            if mode == "status":
+                self._show_private_group_status(message, group)
+                return
+            self.pending_private_upload[int(owner_id)] = (group_key, mode, self.clock() + 600)
+            instruction = ("Прикрепите Telegram Desktop JSON-архив этой группы. "
+                           "Импорт будет записан в историю выбранной группы."
+                           if mode == "import" else
+                           "Прикрепите TXT. Я проверю до 3 примеров ответов на текущем Бубене. "
+                           "Файл и тестовые пары не будут сохранены в историю, словари или Teacher.")
+            self._send(message, instruction)
+            return
         if data != "buben_testbot_upload" or not message.get("chat"):
             self.api.call("answerCallbackQuery", {"callback_query_id": query.get("id", "")})
             return
-        chat = message["chat"].get("id")
-        if message["chat"].get("type") not in ("group", "supergroup"):
-            self.api.call("answerCallbackQuery", {
-                "callback_query_id": query.get("id", ""), "text": "Открой команду в группе."
-            })
-            return
-        if not self._is_admin(message | {"from": user}, False):
-            self.api.call("answerCallbackQuery", {
-                "callback_query_id": query.get("id", ""), "text": "Только для администраторов.",
-                "show_alert": True
-            })
-            return
-        self.pending_txt[(chat, user.get("id"))] = self.clock() + 600
         self.api.call("answerCallbackQuery", {"callback_query_id": query.get("id", "")})
-        self._send(message, "Теперь прикрепи сюда файл .txt обычным документом. Другие форматы я не открываю.")
-
-    def _receive_training_txt(self, message: dict, pending_key: tuple[int, int]) -> None:
-        document = message.get("document") or {}
-        filename = str(document.get("file_name") or "")
-        file_id = document.get("file_id")
-        size = document.get("file_size")
-        if not filename.casefold().endswith(".txt"):
-            self._send(message, "Мне нужен именно файл .txt. Другие форматы я не читаю. Прикрепи TXT.")
-            return
-        if not file_id or (isinstance(size, int) and size > 5 * 1024 * 1024):
-            self._send(message, "Файл пустой или больше 5 МБ. Прикрепи TXT поменьше.")
-            return
-        try:
-            raw = self.api.download_file(file_id, max_bytes=5 * 1024 * 1024)
-            if b"\x00" in raw:
-                raise ValueError("Похоже, это не текстовый TXT-файл.")
-            try:
-                content = raw.decode("utf-8-sig")
-            except UnicodeDecodeError:
-                content = raw.decode("cp1251")
-            from ..training import extract_pairs
-            import hashlib
-            examples = extract_pairs(content)
-            if not examples:
-                self._send(message, "В TXT не нашёл подходящих пар реплик. Размести диалог построчно: "
-                           "одна реплика на строку, следующая строка — ответ.")
-                return
-            add = getattr(self.repository, "add_learned_replies", None)
-            if not callable(add):
-                self._send(message, "Сейчас хранилище не поддерживает сохранение примеров ответов.")
-                return
-            group_id = make_group_id(message["chat"]["id"])
-            from contextlib import nullcontext
-            transaction_factory = getattr(self.repository, "transaction", None)
-            transaction = transaction_factory() if callable(transaction_factory) else nullcontext()
-            with transaction:
-                import_txt = getattr(self.repository, "import_training_txt", None)
-                if callable(import_txt):
-                    result = import_txt(
-                        group_id, int(pending_key[1]), hashlib.sha256(raw + b"context-v2").hexdigest(), examples
-                    )
-                    count, shared_count = result["local_count"], result["shared_count"]
-                    if result["already_imported"]:
-                        self.pending_txt.pop(pending_key, None)
-                        self._send(message, "Этот TXT уже загружался в эту группу. Повторно примеры не добавлял.")
-                        return
-                else:
-                    count = add(group_id, examples)
-                    shared_add = getattr(self.repository, "add_shared_learned_replies", None)
-                    shared_examples = [
-                        (sanitize_shared_text(prompt), sanitize_shared_text(reply), intent)
-                        for prompt, reply, intent in examples
-                    ]
-                    shared_examples = [
-                        (prompt, reply, intent) for prompt, reply, intent in shared_examples
-                        if len(prompt) >= 2 and len(reply) >= 2
-                    ]
-                    shared_count = (
-                        shared_add(group_id, int(pending_key[1]), shared_examples)
-                        if callable(shared_add) and shared_examples else 0
-                    )
-            self.pending_txt.pop(pending_key, None)
-            self._send(message, f"Готово! Добавил {count} пар в память этой группы и "
-                       f"{shared_count} пар в общую базу знаний. Повторная загрузка того же файла "
-                       "не увеличит счётчики примеров.")
-        except Exception as error:
-            log.exception("не удалось обработать TXT для обучения")
-            self._send(message, f"Не получилось обработать TXT: {type(error).__name__}. Попробуй другой файл.")
 
     def _import_archive(self, message, chat_id: int) -> None:
         document = message.get("document") or {}

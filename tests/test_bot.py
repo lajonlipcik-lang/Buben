@@ -38,8 +38,13 @@ class FakeApi:
                 "text": params["text"],
             }
         if method == "getChatMember":
-            status = "administrator" if params["user_id"] in self.admins else "member"
+            status = "member" if params["user_id"] == 999 else (
+                "administrator" if params["user_id"] in self.admins else "member")
             return {"status": status}
+        if method == "getChatAdministrators":
+            return [{"status": "creator", "user": {"id": 1}}]
+        if method == "getMe":
+            return {"id": 999, "username": "BubenBot"}
         return self.updates if method == "getUpdates" else {}
 
 
@@ -65,6 +70,30 @@ class BotTests(unittest.TestCase):
     def say(self, text, **kwargs):
         self.bot.handle(update(text, **kwargs))
         self.time += 60
+
+    def private_say(self, text="", user=1, number=100, document=None):
+        message = {
+            "message_id": number, "date": 1000,
+            "chat": {"id": user, "type": "private"},
+            "from": {"id": user, "is_bot": False, "first_name": f"U{user}"},
+            "text": text,
+        }
+        if document is not None:
+            message.pop("text")
+            message["document"] = document
+        self.bot.handle({"update_id": number, "message": message})
+
+    def bind_owner_group(self, owner=1):
+        self.say("/bindgroup", user=owner, number=901)
+        group = self.bot._list_owned_groups(owner)[0]
+        return group
+
+    def select_owner_group(self, group, owner=1, number=905):
+        self.bot.handle({"update_id": number, "callback_query": {
+            "id": f"pick-{number}", "data": "buben_pick:" + group["group_id"],
+            "from": {"id": owner, "is_bot": False},
+            "message": {"message_id": number, "chat": {"id": owner, "type": "private"}}
+        }})
 
     def stored(self):
         return list(self.bot.repository.iter_messages(make_group_id(CHAT)))
@@ -95,7 +124,7 @@ class BotTests(unittest.TestCase):
         incoming = update("/start", number=1)
         incoming["message"]["chat"]["type"] = "private"
         self.bot.handle(incoming)
-        self.assertIn("можно добавить в любую группу", self.api.sent[0])
+        self.assertIn("/bindgroup", self.api.sent[0])
         markup = self.api.sent_params[0]["reply_markup"]
         self.assertEqual(markup["inline_keyboard"][0][0]["text"], "Добавить Бубена в группу")
         self.assertEqual(markup["inline_keyboard"][0][0]["url"],
@@ -123,6 +152,11 @@ class BotTests(unittest.TestCase):
         commands = {command for command, _ in COMMANDS}
         self.assertIn("start", commands)
         self.assertIn("help", commands)
+        self.assertIn("bindgroup", commands)
+        from group_intelligence.bot.core import PRIVATE_COMMANDS
+        self.assertIn("import", {command for command, _ in PRIVATE_COMMANDS})
+        self.assertIn("testbot", {command for command, _ in PRIVATE_COMMANDS})
+        self.assertTrue({"import", "testbot"}.isdisjoint(commands))
         self.assertTrue({"pause", "resume", "name"}.isdisjoint(commands))
         self.say("/pause", user=1)
         self.say("/resume", user=1)
@@ -329,70 +363,42 @@ class BotTests(unittest.TestCase):
         self.assertEqual(self.api.sent, [])
         self.assertEqual(len(self.stored()), 1)
 
-    def test_testbot_button_accepts_only_txt_and_learns_group_replies(self):
-        self.say("/testbot", user=1)
-        self.assertIn("Прикрепить TXT", self.api.sent_params[-1]["reply_markup"]["inline_keyboard"][0][0]["text"])
-        self.bot.handle({"update_id": 20, "callback_query": {
-            "id": "cb-1", "data": "buben_testbot_upload",
-            "from": {"id": 1, "is_bot": False},
-            "message": {"message_id": 20, "chat": {"id": CHAT, "type": "supergroup"}}
-        }})
-        self.assertIn((CHAT, 1), self.bot.pending_txt)
+    def test_testbot_is_private_owner_only_and_does_not_persist_training(self):
+        group = self.bind_owner_group()
+        self.private_say("/groups", user=1)
+        self.assertIn("Ваши группы", self.api.sent[-1])
+        self.assertEqual(self.api.sent_params[-1]["reply_markup"]["inline_keyboard"][0][0]["callback_data"],
+                         "buben_pick:" + group["group_id"])
+        self.select_owner_group(group)
+        self.private_say("/testbot", user=1)
         self.api.file_content = "Привет\nЗдравствуй, дружище\nКак дела?\nВсё отлично".encode()
-        incoming = update("", user=1, number=21)
-        incoming["message"].pop("text")
-        incoming["message"]["document"] = {
+        self.private_say(user=1, number=902, document={
             "file_id": "txt-1", "file_name": "training.txt",
             "file_size": len(self.api.file_content)
-        }
-        self.bot.handle(incoming)
-        examples = self.bot.repository.get_learned_replies(make_group_id(CHAT))
-        self.assertEqual(len(examples), 3)
-        self.assertIn(("Здравствуй, дружище", "Как дела?"), {
-            (item["prompt"], item["reply"]) for item in examples
         })
-        self.assertIn(("Как дела?", "Всё отлично"), {
-            (item["prompt"], item["reply"]) for item in examples
-        })
-        # Generic one-word prompts are intentionally excluded from learned templates.
-        self.assertIn(self.bot.responses.respond(CHAT, "Привет", DEFAULT_NAMES), HELLO_RESPONSES)
-        self.assertNotIn((CHAT, 1), self.bot.pending_txt)
+        self.assertIn("Тестовый файл не сохранён", self.api.sent[-1])
+        self.assertEqual(self.bot.repository.get_learned_replies(make_group_id(CHAT)), [])
+        self.assertEqual(self.stored(), [])
 
-    def test_reuploading_same_training_txt_does_not_inflate_occurrences(self):
-        self.say("/testbot", user=1)
-        self.bot.handle({"update_id": 40, "callback_query": {
-            "id": "cb-40", "data": "buben_testbot_upload",
-            "from": {"id": 1, "is_bot": False},
-            "message": {"message_id": 40, "chat": {"id": CHAT, "type": "supergroup"}}
-        }})
-        self.api.file_content = b"Prompt with detail" + bytes([10]) + b"A useful reply" + bytes([10])
-        incoming = update("", user=1, number=41)
-        incoming["message"].pop("text")
-        incoming["message"]["document"] = {
-            "file_id": "txt-repeat-1", "file_name": "repeat.txt",
-            "file_size": len(self.api.file_content)
-        }
-        self.bot.handle(incoming)
-        before = self.bot.repository.get_learned_replies(make_group_id(CHAT))
-        self.say("/testbot", user=1, number=42)
-        self.bot.handle({"update_id": 43, "callback_query": {
-            "id": "cb-43", "data": "buben_testbot_upload",
-            "from": {"id": 1, "is_bot": False},
-            "message": {"message_id": 43, "chat": {"id": CHAT, "type": "supergroup"}}
-        }})
-        incoming = update("", user=1, number=44)
-        incoming["message"].pop("text")
-        incoming["message"]["document"] = {
-            "file_id": "txt-repeat-2", "file_name": "repeat.txt",
-            "file_size": len(self.api.file_content)
-        }
-        self.bot.handle(incoming)
-        after = self.bot.repository.get_learned_replies(make_group_id(CHAT))
-        self.assertEqual(
-            {(x["prompt"], x["reply"], x["occurrences"]) for x in before},
-            {(x["prompt"], x["reply"], x["occurrences"]) for x in after},
-        )
-        self.assertIn("уже загружался", self.api.sent[-1])
+    def test_only_telegram_group_creator_can_bind_group(self):
+        self.say("/bindgroup", user=2, number=902)
+        self.assertIn("только её создатель", self.api.sent[-1])
+        self.assertEqual(self.bot._list_owned_groups(2), [])
+        self.assertEqual(self.bot._list_owned_groups(1), [])
+
+    def test_testbot_requires_owner_bound_group_and_txt(self):
+        self.private_say("/testbot", user=2)
+        self.assertIn("Сначала выберите группу", self.api.sent[-2])
+        group = self.bind_owner_group()
+        self.private_say("/groups", user=1)
+        self.select_owner_group(group)
+        self.private_say("/testbot", user=1)
+        self.private_say(user=1, number=903, document={
+            "file_id": "json-1", "file_name": "training.json", "file_size": 20
+        })
+        self.assertIn("нужен файл .txt", self.api.sent[-1])
+        self.assertEqual(self.api.file_content, b"")
+        self.assertTrue(group["group_id"])
 
     def test_explicit_reply_is_not_used_as_a_cross_group_reply_template(self):
         self.say("Сегодня дождь", number=1, reply_to_message={
@@ -410,22 +416,6 @@ class BotTests(unittest.TestCase):
         second = self.bot.responses.respond(other_group, "Какая сегодня погода?", DEFAULT_NAMES)
         self.assertNotEqual(second, "Сегодня дождь")
         self.assertNotIn("Здравствуй", second)
-
-    def test_testbot_does_not_read_non_txt_documents(self):
-        self.say("/testbot", user=1)
-        self.bot.handle({"update_id": 30, "callback_query": {
-            "id": "cb-2", "data": "buben_testbot_upload",
-            "from": {"id": 1, "is_bot": False},
-            "message": {"message_id": 30, "chat": {"id": CHAT, "type": "supergroup"}}
-        }})
-        incoming = update("", user=1, number=31)
-        incoming["message"].pop("text")
-        incoming["message"]["document"] = {
-            "file_id": "json-1", "file_name": "training.json", "file_size": 20
-        }
-        self.bot.handle(incoming)
-        self.assertEqual(self.api.file_content, b"")
-        self.assertIn("Другие форматы я не читаю", self.api.sent[-1])
 
     def test_understoodwhat_reports_group_knowledge(self):
         self.say("обычное сообщение", number=1)
@@ -466,7 +456,8 @@ class BotTests(unittest.TestCase):
         self.assertEqual(messages[0].text, "")
         self.assertEqual(self.api.sent, [])
 
-    def test_admin_can_import_matching_telegram_desktop_json(self):
+    def test_owner_can_import_matching_telegram_desktop_json_from_private_chat(self):
+        group = self.bind_owner_group()
         self.api.file_content = json.dumps({
             "name": "test group", "type": "private_supergroup", "id": 123,
             "messages": [{
@@ -474,16 +465,16 @@ class BotTests(unittest.TestCase):
                 "from": "Archive User", "from_id": "user88", "text": "архивное сообщение"
             }]
         }).encode()
-        incoming = update("/import", user=1, number=9)
-        incoming["message"]["caption"] = "/import"
-        incoming["message"].pop("text")
-        incoming["message"]["document"] = {
+        self.private_say("/groups", user=1)
+        self.select_owner_group(group)
+        self.private_say("/import", user=1)
+        self.private_say(user=1, number=904, document={
             "file_id": "file-1", "file_name": "result.json",
             "file_size": len(self.api.file_content)
-        }
-        self.bot.handle(incoming)
+        })
         self.assertIn("Импорт завершён", self.api.sent[-1])
-        self.assertEqual(self.stored()[0].text, "архивное сообщение")
+        self.assertEqual(list(self.bot.repository.iter_messages(make_group_id(CHAT)))[0].text,
+                         "архивное сообщение")
 
     def test_bad_update_does_not_stop_polling(self):
         self.api.updates = [{"update_id": 7, "message": {"bad": 1}},
