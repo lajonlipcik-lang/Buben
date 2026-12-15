@@ -272,6 +272,9 @@ class Bot:
                 f"• «{item['prompt'][:90]}» → «{item['reply'][:120]}»"
                 for item in learned[:8]
             ) or "Пока не добавлено примеров из TXT."
+            shared = self.repository.get_shared_learned_replies() if hasattr(
+                self.repository, "get_shared_learned_replies"
+            ) else []
             first = min(m.timestamp for m in messages)
             last = max(m.timestamp for m in messages)
             report = (
@@ -280,8 +283,10 @@ class Bot:
                 f"Период: {first:%d.%m.%Y} — {last:%d.%m.%Y}.\n\n"
                 f"Самые активные участники:\n{top_people}\n\n"
                 f"Часто повторяющиеся темы и слова:\n{topics}\n\n"
-                f"Примеры ответов из TXT в моей базе: {len(learned)}.\n{learned_text}\n\n"
-                "Я сохраняю доступные сообщения этой группы и использую их для поиска, "
+                f"Примеры ответов этой группы: {len(learned)}.\n{learned_text}\n"
+                f"Общих обезличенных примеров для всех групп: {len(shared)}.\n\n"
+                "Я сохраняю историю отдельно по группам, а в общую базу переношу только "
+                "обезличенные пары реплик и примеры из TXT. "
                 "подсчёта активности и выделения повторяющихся тем. Это реальные данные из базы. "
                 "Я не буду утверждать, что знаю то, чего в переписке нет."
             )
