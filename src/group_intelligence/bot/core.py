@@ -479,7 +479,7 @@ class Bot:
                 import_txt = getattr(self.repository, "import_training_txt", None)
                 if callable(import_txt):
                     result = import_txt(
-                        group_id, int(pending_key[1]), hashlib.sha256(raw + b"\\0context-v2").hexdigest(), examples
+                        group_id, int(pending_key[1]), hashlib.sha256(raw + b"context-v2").hexdigest(), examples
                     )
                     count, shared_count = result["local_count"], result["shared_count"]
                     if result["already_imported"]:
