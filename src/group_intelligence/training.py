@@ -41,14 +41,16 @@ def _tokens(text: str) -> set[str]:
             if len(token) > 1}
 
 
-def choose_reply(text: str, examples: list[dict]) -> str | None:
-    """Rank by exact normalized prompt, known intent, then token Jaccard similarity."""
+def choose_reply(text: str, examples: list[dict], *, context: str = "") -> str | None:
+    """Rank exact/semantic matches; use recent chat context for short references."""
     normalized = normalize_phrase(text)
     if not normalized:
         return None
     incoming = _tokens(text)
     entry = classify_phrase(text)
     intent = entry.intent if entry else ""
+    context_tokens = _tokens(context)
+    is_followup = len(incoming) <= 3 and bool(re.search(\n        r"\\b(он|она|оно|они|это|этот|эта|тот|его|ее|их|там|туда|такой|такая)\\b",\n        text.casefold(),\n    ))
     ranked = []
     for item in examples:
         prompt = str(item.get("prompt") or "")
@@ -63,7 +65,8 @@ def choose_reply(text: str, examples: list[dict]) -> str | None:
             words = _tokens(prompt)
             overlap = len(incoming & words) / max(1, len(incoming | words))
             same_intent = bool(intent and item.get("intent") == intent)
-            score = max(overlap, 0.72 if same_intent else 0.0)
+            contextual = (0.75 * len(context_tokens & words) / max(1, len(words))\n                          if is_followup else 0.0)
+            score = max(overlap, contextual, 0.72 if same_intent else 0.0)
         ranked.append((score, count, reply))
     if not ranked:
         return None
