@@ -270,6 +270,29 @@ class BotTests(unittest.TestCase):
         self.assertNotIn("Зацепился за", self.api.sent[-1])
         self.assertNotIn("Исследование слова", self.api.sent[-1])
 
+    def test_reply_to_bot_does_not_repeat_generic_continue_fallback(self):
+        parent = {"message_id": 920, "from": {
+            "id": 999, "is_bot": True, "username": "BubenBot"
+        }, "text": "Понял тебя 🙂 Продолжай."}
+        self.bot.handle(update("Как дела?", number=1, reply_to_message=parent))
+        first = self.api.sent[-1]
+        self.assertTrue(any(word in first.casefold() for word in ("нормально", "спокойно", "потихоньку")))
+        self.assertNotEqual(first, "Понял тебя 🙂 Продолжай.")
+
+        parent = {"message_id": 921, "from": {
+            "id": 999, "is_bot": True, "username": "BubenBot"
+        }, "text": first}
+        self.bot.handle(update("Че", number=2, reply_to_message=parent))
+        second = self.api.sent[-1]
+        self.assertNotEqual(second, first)
+        self.assertNotIn("Продолжай.", second)
+
+        parent = {"message_id": 922, "from": {
+            "id": 999, "is_bot": True, "username": "BubenBot"
+        }, "text": "Понял тебя 🙂 Продолжай."}
+        self.bot.handle(update("Что продолжать?", number=3, reply_to_message=parent))
+        self.assertIn("неудачно выразился", self.api.sent[-1].casefold())
+
     def test_reply_to_bot_short_answer_bypasses_lexicon_and_word_fallback(self):
         self.bot.handle(update("Бубен, привет", number=1))
         bot_message = {"message_id": 910, "from": {
