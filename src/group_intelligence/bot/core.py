@@ -398,6 +398,7 @@ class Bot:
             except UnicodeDecodeError:
                 content = raw.decode("cp1251")
             from ..training import extract_pairs
+            import hashlib
             examples = extract_pairs(content)
             if not examples:
                 self._send(message, "В TXT не нашёл подходящих пар реплик. Размести диалог построчно: "
@@ -412,24 +413,35 @@ class Bot:
             transaction_factory = getattr(self.repository, "transaction", None)
             transaction = transaction_factory() if callable(transaction_factory) else nullcontext()
             with transaction:
-                count = add(group_id, examples)
-                shared_add = getattr(self.repository, "add_shared_learned_replies", None)
-                shared_examples = [
-                    (sanitize_shared_text(prompt), sanitize_shared_text(reply), intent)
-                    for prompt, reply, intent in examples
-                ]
-                shared_examples = [
-                    (prompt, reply, intent) for prompt, reply, intent in shared_examples
-                    if len(prompt) >= 2 and len(reply) >= 2
-                ]
-                shared_count = (
-                    shared_add(group_id, int(pending_key[1]), shared_examples)
-                    if callable(shared_add) and shared_examples else 0
-                )
+                import_txt = getattr(self.repository, "import_training_txt", None)
+                if callable(import_txt):
+                    result = import_txt(
+                        group_id, int(pending_key[1]), hashlib.sha256(raw).hexdigest(), examples
+                    )
+                    count, shared_count = result["local_count"], result["shared_count"]
+                    if result["already_imported"]:
+                        self.pending_txt.pop(pending_key, None)
+                        self._send(message, "Этот TXT уже загружался в эту группу. Повторно примеры не добавлял.")
+                        return
+                else:
+                    count = add(group_id, examples)
+                    shared_add = getattr(self.repository, "add_shared_learned_replies", None)
+                    shared_examples = [
+                        (sanitize_shared_text(prompt), sanitize_shared_text(reply), intent)
+                        for prompt, reply, intent in examples
+                    ]
+                    shared_examples = [
+                        (prompt, reply, intent) for prompt, reply, intent in shared_examples
+                        if len(prompt) >= 2 and len(reply) >= 2
+                    ]
+                    shared_count = (
+                        shared_add(group_id, int(pending_key[1]), shared_examples)
+                        if callable(shared_add) and shared_examples else 0
+                    )
             self.pending_txt.pop(pending_key, None)
             self._send(message, f"Готово! Добавил {count} пар в память этой группы и "
-                       f"{shared_count} пар в общую базу знаний. Теперь эти примеры "
-                       "могут помогать Бубену и в других группах.")
+                       f"{shared_count} пар в общую базу знаний. Повторная загрузка того же файла "
+                       "не увеличит счётчики примеров.")
         except Exception as error:
             log.exception("не удалось обработать TXT для обучения")
             self._send(message, f"Не получилось обработать TXT: {type(error).__name__}. Попробуй другой файл.")
