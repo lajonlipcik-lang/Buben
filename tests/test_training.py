@@ -5,7 +5,7 @@ from group_intelligence.training import choose_reply, extract_pairs
 
 class TrainingTests(unittest.TestCase):
     def test_extracts_adjacent_conversation_turns_and_speaker_labels(self):
-        pairs = extract_pairs("Аня: Привет!\\nБоб: Привет, рад тебя видеть.\\nАня: Как дела?")
+        pairs = extract_pairs("Аня: Привет!\nБоб: Привет, рад тебя видеть.\nАня: Как дела?")
         self.assertEqual(len(pairs), 2)
         self.assertEqual(pairs[0][0], "Привет!")
         self.assertEqual(pairs[0][1], "Привет, рад тебя видеть.")
