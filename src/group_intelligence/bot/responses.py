@@ -75,12 +75,10 @@ class ResponseEngine:
             requested = next((part for part in research_match.groups() if part), "")
             return self.research_word(chat_id, requested)
         if reply_to_bot:
-            reply_context = " ".join(part for part in (replied_to_text, context) if part)
-            trained_reply = choose_reply(query, learned, context=reply_context)
-            if trained_reply:
-                return trained_reply
             normalized_query = query.casefold().replace("ё", "е").strip(" .,!?:;")
             parent = replied_to_text.casefold().replace("ё", "е")
+            # Handle short conversational turns against the exact bot message
+            # before learned examples: generic one-word pairs are ambiguous.
             if re.search(r"\bкак дела\b", parent) and re.fullmatch(
                 r"(?:нормально|норм|ничего|хорошо|отлично|неплохо|пойдет|так себе)", normalized_query
             ):
@@ -89,6 +87,12 @@ class ResponseEngine:
                     "Хорошо, рад слышать 🙂 Что нового?",
                     "Ага, понял. Как день проходит?",
                 ))
+            if re.search(r"\bкак дела\b", parent) and re.fullmatch(r"(?:че|чё|что)", normalized_query):
+                return "Я спросил, как у тебя дела 🙂"
+            if re.fullmatch(r"(?:че|чё|что|что продолжать|а что продолжать)", normalized_query) and (
+                "продолжай" in parent or "понял тебя" in parent
+            ):
+                return "Я неудачно выразился 🙂 Я имел в виду, что слушаю тебя. Что хотел обсудить?"
             if re.fullmatch(r"(?:как дела|как ты|как сам|как сама)", normalized_query):
                 return random.choice((
                     "Да нормально всё 😄 А у тебя как дела?",
@@ -102,21 +106,25 @@ class ResponseEngine:
                     "Ага, понял тебя 🙂",
                     "Ясно 🙂",
                 ))
-            if re.search(r"\b(почему|зачем)\b", query):
+            if re.search(r"\b(почему|зачем)\b", normalized_query):
                 return "Уточни, какую именно часть моей реплики ты имеешь в виду — объясню."
-            if re.search(r"\b(и что дальше|что дальше|а дальше)\b", query):
+            if re.search(r"\b(и что дальше|что дальше|а дальше)\b", normalized_query):
                 return "Давай продолжим 🙂 Какой момент разобрать дальше?"
-            if re.fullmatch(r"(?:че|чё|что|что продолжать|а что продолжать)", normalized_query) and (
-                "продолжай" in parent or "понял тебя" in parent
-            ):
-                return "Я неудачно выразился 🙂 Я имел в виду, что слушаю тебя. Что хотел обсудить?"
-            if re.search(r"\bкак дела\b", parent) and re.fullmatch(r"(?:че|чё|что)", normalized_query):
-                return "Я спросил, как у тебя дела 🙂"
-            return random.choice((
+            # Only substantial replies are eligible for learned-pair matching.
+            # Short turns must not be matched to a random dialogue fragment.
+            if len(re.findall(r"[^\W_]+", normalized_query, re.UNICODE)) >= 4:
+                trained_reply = choose_reply(
+                    query, learned, context=" ".join(part for part in (replied_to_text, context) if part)
+                )
+                if trained_reply and trained_reply.casefold().strip() != parent.strip():
+                    return trained_reply
+            fallbacks = (
                 "Не совсем понял, что ты имеешь в виду. Можешь пояснить?",
                 "Кажется, я не уловил мысль. Скажи немного подробнее 🙂",
                 "Можешь уточнить? Не хочу отвечать невпопад.",
-            ))
+            )
+            available = [item for item in fallbacks if item.casefold() not in parent]
+            return random.choice(available or list(fallbacks))
         entry = classify_phrase(query)
         if entry is not None:
             replies = {
