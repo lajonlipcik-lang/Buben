@@ -136,11 +136,16 @@ def choose_reply(text: str, examples: list[dict], *, context: str = "") -> str |
             continue
         candidate = normalize_phrase(prompt)
         count = max(1, int(item.get("occurrences") or 1))
+        words = _tokens(prompt)
+        # Very short/generic prompts ("что?", "чего?", "как дела?",
+        # "привет") are ambiguous in a synthetic multi-speaker corpus.
+        # Do not let one arbitrary adjacent reply become a universal answer.
+        if len(words) < 2:
+            continue
         if candidate == normalized:
             ranked.append((2.0, count, len(reply), reply))
             continue
 
-        words = _tokens(prompt)
         if not words:
             continue
 
