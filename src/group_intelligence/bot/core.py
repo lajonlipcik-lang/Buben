@@ -353,7 +353,7 @@ class Bot:
             if not found:
                 self._send(message, "Пока словарь этой группы пуст. Я начну собирать слова из новых сообщений.")
                 return
-            listing = "\\n".join(
+            listing = "\n".join(
                 f"• {item['word']} — {item['category']} ({item['occurrences']} сообщ.)"
                 for item in found
             )
