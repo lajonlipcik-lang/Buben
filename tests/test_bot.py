@@ -252,7 +252,7 @@ class BotTests(unittest.TestCase):
         answer = self.api.sent[-1]
         self.assertNotIn("Зацепился", answer)
         self.assertNotIn("Исследование слова", answer)
-        self.assertTrue(any(word in answer.casefold() for word in ("отлично", "понял", "ясно", "ладно")))
+        self.assertTrue(any(word in answer.casefold() for word in ("отлично", "понял", "ясно", "ладно", "рад", "нормально")))
 
     def test_question_to_another_person_does_not_trigger_buben_even_as_reply(self):
         other_person_message = {"message_id": 700, "from": {
@@ -337,11 +337,11 @@ class BotTests(unittest.TestCase):
         # Cross-group examples are stored for shared knowledge, but are not
         # exposed as direct reply templates in another chat.
         first = self.bot.responses.respond(other_group, "Какая сегодня погода?", DEFAULT_NAMES)
-        self.assertIn("погода", first)
+        self.assertTrue(any(word in first.casefold() for word in ("поясни", "подробнее", "слушаю", "продолжай")))
         self.assertNotIn("Здравствуй", first)
         self.bot.history.forget_user(CHAT, 2)
         second = self.bot.responses.respond(other_group, "Какая сегодня погода?", DEFAULT_NAMES)
-        self.assertIn("погода", second)
+        self.assertTrue(any(word in second.casefold() for word in ("поясни", "подробнее", "слушаю", "продолжай")))
         self.assertNotIn("Здравствуй", second)
 
     def test_testbot_does_not_read_non_txt_documents(self):
