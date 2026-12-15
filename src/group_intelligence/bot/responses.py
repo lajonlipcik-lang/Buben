@@ -49,40 +49,31 @@ class ResponseEngine:
         if not matching:
             return (f"Слово «{word}» пока не встречалось в сохранённой истории этой группы. "
                     f"По моему словарю категория: «{category}». Я продолжу отслеживать его в новых сообщениях.")
-        samples = "\n".join(
+        samples = "\\n".join(
             f"• {message.text[:150].replace(chr(10), ' ')}"
             for message in matching[-3:]
         )
-        return (f"Исследование слова «{word}»\n"
-                f"Категория: {category}.\n"
-                f"Встречалось примерно в {count} сообщениях этой группы.\n"
-                f"Примеры из переписки:\n{samples}")
+        return (f"Исследование слова «{word}»\\n"
+                f"Категория: {category}.\\n"
+                f"Встречалось примерно в {count} сообщениях этой группы.\\n"
+                f"Примеры из переписки:\\n{samples}")
 
     def respond(self, chat_id: int, text: str, names: list[str], *,
                 reply_to_bot: bool = False, replied_to_text: str = "") -> str:
         group_id = make_group_id(chat_id)
         query = _clean_query(text, names)
         learned = self.repository.get_learned_replies(group_id) if hasattr(self.repository, "get_learned_replies") else []
-        # Only use examples learned in this chat. A global pool of synthetic
-        # dialogue pairs can attach another group's context-dependent answer to
-        # a generic phrase ("что?", "привет") and make replies appear random.
-        # Shared examples remain stored for aggregate knowledge/statistics, but
-        # are not treated as direct response templates across groups.
-        # The incoming message is already stored by the Telegram handler. Exclude it
-        # and use the previous 12 messages from this group as bounded context.
         history = list(deque(self.repository.iter_messages(group_id), maxlen=13))
         previous = [message.text for message in history[:-1] if message.text][-12:]
         context = " ".join(previous)
         research_match = re.search(
-            r"(?:исследуй|изучи|разбери)\s+(?:это\s+)?(?:слово\s+)?(.+)$|"
-            r"(?:что значит|что за)\s+слово\s+(.+)$",
+            r"(?:исследуй|изучи|разбери)\\s+(?:это\\s+)?(?:слово\\s+)?(.+)$|"
+            r"(?:что значит|что за)\\s+слово\\s+(.+)$",
             query, re.I,
         )
         if research_match:
             requested = next((part for part in research_match.groups() if part), "")
             return self.research_word(chat_id, requested)
-        # A direct Telegram reply to Buben is a conversational turn.
-        # Resolve it before lexicon shortcuts and word-association fallback.
         if reply_to_bot:
             reply_context = " ".join(part for part in (replied_to_text, context) if part)
             trained_reply = choose_reply(query, learned, context=reply_context)
@@ -90,7 +81,7 @@ class ResponseEngine:
                 return trained_reply
             normalized_query = query.casefold().replace("ё", "е").strip(" .,!?:;")
             parent = replied_to_text.casefold().replace("ё", "е")
-            if re.search(r"\bкак дела\b", parent) and re.fullmatch(
+            if re.search(r"\\bкак дела\\b", parent) and re.fullmatch(
                 r"(?:нормально|норм|ничего|хорошо|отлично|неплохо|пойдет|так себе)", normalized_query
             ):
                 return random.choice((
@@ -98,22 +89,33 @@ class ResponseEngine:
                     "Хорошо, рад слышать 🙂 Что нового?",
                     "Ага, понял. Как день проходит?",
                 ))
+            if re.fullmatch(r"(?:как дела|как ты|как сам|как сама)", normalized_query):
+                return random.choice((
+                    "Да нормально всё 😄 А у тебя как дела?",
+                    "Всё спокойно, спасибо 🙂 А у тебя?",
+                    "Потихоньку, живём 😄 Что у тебя нового?",
+                ))
             if re.fullmatch(r"(?:нормально|норм|ничего|хорошо|отлично|неплохо|пойдет|так себе)", normalized_query):
                 return random.choice((
                     "Ну и отлично 🙂",
                     "Понял, хорошо.",
                     "Ага, понял тебя 🙂",
-                    "Ну и ладно, главное — всё нормально.",
                     "Ясно 🙂",
                 ))
-            if re.search(r"\b(почему|зачем)\b", query):
+            if re.search(r"\\b(почему|зачем)\\b", query):
                 return "Уточни, какую именно часть моей реплики ты имеешь в виду — объясню."
-            if re.search(r"\b(и что дальше|что дальше|а дальше)\b", query):
+            if re.search(r"\\b(и что дальше|что дальше|а дальше)\\b", query):
                 return "Давай продолжим 🙂 Какой момент разобрать дальше?"
+            if re.fullmatch(r"(?:че|чё|что|что продолжать|а что продолжать)", normalized_query) and (
+                "продолжай" in parent or "понял тебя" in parent
+            ):
+                return "Я неудачно выразился 🙂 Я имел в виду, что слушаю тебя. Что хотел обсудить?"
+            if re.search(r"\\bкак дела\\b", parent) and re.fullmatch(r"(?:че|чё|что)", normalized_query):
+                return "Я спросил, как у тебя дела 🙂"
             return random.choice((
-                "Понял тебя 🙂 Продолжай.",
-                "Слушаю, рассказывай.",
-                "Ага, я с тобой. Что ещё?",
+                "Не совсем понял, что ты имеешь в виду. Можешь пояснить?",
+                "Кажется, я не уловил мысль. Скажи немного подробнее 🙂",
+                "Можешь уточнить? Не хочу отвечать невпопад.",
             ))
         entry = classify_phrase(query)
         if entry is not None:
@@ -143,31 +145,27 @@ class ResponseEngine:
             }
             response = replies.get(entry.intent, "Понял.")
             return random.choice(response) if isinstance(response, tuple) else response
-
         trained_reply = choose_reply(query, learned, context=context)
         if trained_reply:
             return trained_reply
-        if re.search(r"\b(сколько|количество)\b.*\b(сообщени|сообщений|сообщения)\b", query):
+        if re.search(r"\\b(сколько|количество)\\b.*\\b(сообщени|сообщений|сообщения)\\b", query):
             count = sum(1 for _ in self.repository.iter_messages(group_id))
             return f"В чате уже {count} сообщений."
-
-        if re.search(r"\b(кто|какой участник)\b.*\b(самый активн|больше всего пишет|чаще пишет)\b", query):
+        if re.search(r"\\b(кто|какой участник)\\b.*\\b(самый активн|больше всего пишет|чаще пишет)\\b", query):
             result = self.analyzer.analyze_group(group_id)
             if not result.participants:
                 return "Пока не могу понять, кто тут самый активный."
             people = {p.id: p.display_name for p in self.repository.iter_participants(group_id)}
             top = result.participants[0]
             return f"Больше всего сообщений у {people.get(top.participant_id) or 'участника без имени'} — {top.message_count}."
-
-        if re.search(r"\b(что обсуждали|о чем говорили|про что говорили|какие темы)\b", query):
+        if re.search(r"\\b(что обсуждали|о чем говорили|про что говорили|какие темы)\\b", query):
             result = self.analyzer.analyze_group(group_id)
             if not result.topics:
                 return "Пока мало повторений, чтобы выделить темы."
             return "Чаще всего тут всплывали такие темы: " + "; ".join(
                 f"{topic.label} ({len(topic.message_ids)} сообщений)" for topic in result.topics[:5]
             ) + "."
-
-        match = re.search(r"\b(?:найди|поищи|что писали про|кто писал про)\s+(.+)$", query)
+        match = re.search(r"\\b(?:найди|поищи|что писали про|кто писал про)\\s+(.+)$", query)
         if match:
             needle = match.group(1).strip(" ?!.,")
             if len(needle) < 2:
@@ -181,23 +179,19 @@ class ResponseEngine:
             for message in found[-5:]:
                 author = people.get(message.participant_id) or message.author_name or "Без имени"
                 lines.append(f"{author}: {message.text[:180]}")
-            return f"Нашёл {len(found)} совпадений. Последние:\n" + "\n".join(lines)
-
-        if re.search(r"\b(последние сообщения|что писали последним|о чем последнее)\b", query):
+            return f"Нашёл {len(found)} совпадений. Последние:\\n" + "\\n".join(lines)
+        if re.search(r"\\b(последние сообщения|что писали последним|о чем последнее)\\b", query):
             found = list(self.repository.iter_messages(group_id))[-5:]
             if not found:
                 return "Пока тут тихо, сообщений ещё нет."
-            return "Последние сообщения:\n" + "\n".join(
+            return "Последние сообщения:\\n" + "\\n".join(
                 f"{m.author_name or 'Без имени'}: {m.text[:180]}" for m in found
             )
-
-        # Unknown messages are not automatically vocabulary-research prompts.
-        # Word research remains explicit through /word or a direct research request.
         if re.fullmatch(r"(?:нормально|норм|ничего|хорошо|отлично|неплохо|пойдет)", query):
             return random.choice(("Понял 🙂", "Ну и отлично.", "Ясно.", "Хорошо, понял тебя."))
         return random.choice((
             "Не совсем уловил мысль. Можешь пояснить?",
             "Понял не до конца — расскажи чуть подробнее.",
             "А можешь немного раскрыть, что имеешь в виду?",
-            "Слушаю 🙂 Продолжай.",
+            "Слушаю 🙂",
         ))
