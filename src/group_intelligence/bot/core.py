@@ -224,7 +224,11 @@ class Bot:
             return
         # _react is reached only for a name mention or a reply to Buben.
         # Never gate explicit user intent behind a chat cooldown.
-        reply = self.responses.respond(chat, text, names)
+        reply = self.responses.respond(
+            chat, text, names,
+            reply_to_bot=replied_to,
+            replied_to_text=str((message.get("reply_to_message") or {}).get("text") or ""),
+        )
         self._send(message, reply)
 
     def _is_admin(self, message, anonymous_admin) -> bool:
