@@ -1070,6 +1070,71 @@ class PostgresMessageRepository:
             ).fetchone()[0]
 
 
+
+    def enqueue_teacher_message(self, group_id: UUID, telegram_message_id: int,
+                                 contributor_user_id: int, prompt: str, reply: str) -> bool:
+        """Queue a sanitized message for background learning; never blocks bot replies."""
+        from .training import sanitize_shared_text
+        clean_reply = sanitize_shared_text(reply)[:500]
+        clean_prompt = sanitize_shared_text(prompt)[:500]
+        if len(clean_reply) < 2:
+            return False
+        contributor_key = self._privacy_digest("user", int(contributor_user_id))
+        with self._connection() as conn:
+            result = conn.execute(
+                "INSERT INTO teacher_message_queue(group_id, telegram_message_id, "
+                "contributor_key, prompt, reply) VALUES (%s, %s, %s, %s, %s) "
+                "ON CONFLICT (group_id, telegram_message_id) DO NOTHING",
+                (group_id, int(telegram_message_id), contributor_key, clean_prompt, clean_reply),
+            )
+        return result.rowcount == 1
+
+    def claim_teacher_jobs(self, limit: int = 30) -> list[dict[str, Any]]:
+        """Claim a bounded batch atomically; multiple workers won't process the same job."""
+        with self._connection() as conn:
+            rows = conn.execute(
+                "WITH picked AS (SELECT id FROM teacher_message_queue "
+                "WHERE processed_at IS NULL AND attempts < 8 "
+                "ORDER BY id FOR UPDATE SKIP LOCKED LIMIT %s) "
+                "UPDATE teacher_message_queue q SET attempts = q.attempts + 1 "
+                "FROM picked WHERE q.id = picked.id "
+                "RETURNING q.id, q.group_id, q.prompt, q.reply",
+                (min(max(int(limit), 1), 100),),
+            ).fetchall()
+        return [{"id": row[0], "group_id": row[1], "prompt": row[2], "reply": row[3]}
+                for row in rows]
+
+    def finish_teacher_jobs(self, job_ids: list[int]) -> None:
+        if not job_ids:
+            return
+        with self._connection() as conn:
+            conn.execute(
+                "UPDATE teacher_message_queue SET processed_at = now(), last_error = NULL "
+                "WHERE id = ANY(%s)", (job_ids,)
+            )
+
+    def fail_teacher_jobs(self, job_ids: list[int], error_code: str) -> None:
+        if not job_ids:
+            return
+        with self._connection() as conn:
+            conn.execute(
+                "UPDATE teacher_message_queue SET last_error = %s "
+                "WHERE id = ANY(%s)", (error_code[:80], job_ids)
+            )
+
+    def save_teacher_observations(self, group_id: UUID, observations: list[str],
+                                  source_count: int) -> None:
+        if not observations:
+            return
+        payload = json.dumps(observations[:12], ensure_ascii=False)
+        with self._connection() as conn:
+            conn.execute(
+                "INSERT INTO teacher_group_observations(group_id, observation, source_count) "
+                "VALUES (%s, %s::jsonb, %s)",
+                (group_id, payload, max(0, int(source_count))),
+            )
+
+
 def main() -> None:
     """CLI: python -m group_intelligence.postgres --migrate."""
     import argparse
