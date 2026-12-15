@@ -46,9 +46,17 @@ def main() -> None:
     api.call("setMyCommands", {"commands": [
         {"command": c, "description": d} for c, d in COMMANDS]})
     bot = Bot(api, state, me["username"], repository=repository)
-    # The teacher is a background worker: it never calls Groq in the reply path.
+    # Groq handles explicit conversational turns in real time; the teacher
+    # continues learning from the group asynchronously in the background.
+    from ..llm import GroqResponder
     from ..teacher import GroqTeacher
+    responder = GroqResponder()
+    bot.responses.llm = responder if responder.enabled else None
     teacher = GroqTeacher(repository)
+    if responder.enabled:
+        log.info("Groq conversational responder enabled (model=%s)", responder.model)
+    else:
+        log.warning("GROQ_API_KEY missing: conversational replies use local fallback")
     if teacher.enabled:
         import threading
         threading.Thread(target=teacher.run_forever, name="buben-groq-teacher",
