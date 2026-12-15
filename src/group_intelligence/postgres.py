@@ -588,13 +588,18 @@ class PostgresMessageRepository:
         if not words:
             return 0
         contributor_key = self._privacy_digest("user", int(contributor_user_id))
+        rows = [
+            (group_id, contributor_key,
+             str(word).strip().casefold().replace("ё", "е"),
+             str(category).strip() or "прочее")
+            for word, category in words
+            if len(str(word).strip()) >= 2
+        ]
+        if not rows:
+            return 0
         with self._connection() as conn:
-            for word, category in words:
-                word = str(word).strip().casefold().replace("ё", "е")
-                category = str(category).strip() or "прочее"
-                if len(word) < 2:
-                    continue
-                conn.execute(
+            with conn.cursor() as cursor:
+                cursor.executemany(
                     "INSERT INTO group_word_knowledge(group_id, contributor_key, word, category, occurrences) "
                     "VALUES (%s, %s, %s, %s, 1) "
                     "ON CONFLICT (group_id, contributor_key, word) DO UPDATE SET "
@@ -602,9 +607,9 @@ class PostgresMessageRepository:
                     "category = CASE WHEN EXCLUDED.category <> 'прочее' "
                     "THEN EXCLUDED.category ELSE group_word_knowledge.category END, "
                     "last_seen = now()",
-                    (group_id, contributor_key, word, category),
+                    rows,
                 )
-        return len(words)
+        return len(rows)
 
     def get_group_words(self, group_id: UUID, word: str | None = None,
                         limit: int = 30) -> list[dict[str, Any]]:
