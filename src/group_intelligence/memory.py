@@ -633,6 +633,41 @@ class InMemoryMessageRepository:
                 "shared_removed": len(record["shared"])}
 
     @_locked
+    @_locked
+    def observe_group_words(self, group_id: UUID, words: list[tuple[str, str]]) -> int:
+        """Keep a durable-adapter-compatible word frequency/category view in memory."""
+        bucket = getattr(self, "_group_word_knowledge", {})
+        group = bucket.setdefault(group_id, {})
+        from datetime import datetime, UTC
+        now = datetime.now(UTC)
+        for word, category in words:
+            word = str(word).strip().casefold().replace("ё", "е")
+            category = str(category).strip() or "прочее"
+            if len(word) < 2:
+                continue
+            item = group.setdefault(word, {
+                "word": word, "category": category, "occurrences": 0,
+                "first_seen": now, "last_seen": now,
+            })
+            item["occurrences"] += 1
+            if category != "прочее":
+                item["category"] = category
+            item["last_seen"] = now
+        self._group_word_knowledge = bucket
+        return len(words)
+
+    @_locked
+    def get_group_words(self, group_id: UUID, word: str | None = None,
+                        limit: int = 30) -> list[dict]:
+        group = getattr(self, "_group_word_knowledge", {}).get(group_id, {})
+        if word:
+            item = group.get(str(word).casefold().replace("ё", "е"))
+            return [] if item is None else [dict(item)]
+        return [dict(item) for item in sorted(
+            group.values(),
+            key=lambda item: (-item["occurrences"], -item["last_seen"].timestamp(), item["word"])
+        )[:max(1, min(int(limit), 200))]]
+
     def add_learned_replies(self, group_id: UUID, examples: list[tuple[str, str, str]]) -> int:
         bucket = self._learned_replies.setdefault(group_id, {})
         for prompt, reply, intent in examples:
