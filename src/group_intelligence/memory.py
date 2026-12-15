@@ -696,11 +696,11 @@ class InMemoryMessageRepository:
         return len(examples)
 
     @_locked
-    def get_learned_replies(self, group_id: UUID, limit: int = 5000) -> list[dict]:
+    def get_learned_replies(self, group_id: UUID, limit: int = 50000) -> list[dict]:
         bucket = self._learned_replies.get(group_id, {})
         return sorted(bucket.values(),
                       key=lambda item: (item["occurrences"], len(item["reply"])),
-                      reverse=True)[:max(1, min(int(limit), 10000))]
+                      reverse=True)[:max(1, min(int(limit), 50000))]
 
     @_locked
     def add_shared_learned_replies(
