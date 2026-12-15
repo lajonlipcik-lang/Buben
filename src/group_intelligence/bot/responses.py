@@ -74,6 +74,12 @@ class ResponseEngine:
         if research_match:
             requested = next((part for part in research_match.groups() if part), "")
             return self.research_word(chat_id, requested)
+        if not reply_to_bot and re.search(r"\bкак дела\b", query) and len(query.split()) <= 5:
+            return random.choice((
+                "Да нормально всё 😄 А у тебя как дела?",
+                "Всё спокойно, спасибо 🙂 А у тебя?",
+                "Потихоньку, живём 😄 Что у тебя нового?",
+            ))
         if reply_to_bot:
             normalized_query = query.casefold().replace("ё", "е").strip(" .,!?:;")
             parent = replied_to_text.casefold().replace("ё", "е")
