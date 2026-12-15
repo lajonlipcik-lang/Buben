@@ -379,7 +379,7 @@ class PostgresMessageRepository:
                 conn.execute(
                     "DELETE FROM shared_learned_replies "
                 "WHERE contributor_user_id = %s OR prompt_user_id = %s",
-                    (int(user_id),),
+                    (int(user_id), int(user_id)),
                 )
             return sum(
                 self.forget_participant_messages(group_id, participant_id, evidence=evidence)
