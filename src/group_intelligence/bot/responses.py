@@ -57,7 +57,8 @@ class ResponseEngine:
                 f"Встречалось примерно в {count} сообщениях этой группы.\n"
                 f"Примеры из переписки:\n{samples}")
 
-    def respond(self, chat_id: int, text: str, names: list[str]) -> str:
+    def respond(self, chat_id: int, text: str, names: list[str], *,
+                reply_to_bot: bool = False, replied_to_text: str = "") -> str:
         group_id = make_group_id(chat_id)
         query = _clean_query(text, names)
         learned = self.repository.get_learned_replies(group_id) if hasattr(self.repository, "get_learned_replies") else []
@@ -154,6 +155,22 @@ class ResponseEngine:
                 f"{m.author_name or 'Без имени'}: {m.text[:180]}" for m in found
             )
 
+        # A Telegram reply to Buben is an active conversational turn. Do not
+        # reinterpret a short answer as an isolated vocabulary item.
+        if reply_to_bot:
+            parent = replied_to_text.casefold().replace("ё", "е")
+            if re.search(r"\\bкак дела\\b", parent) and re.search(
+                r"\\b(нормально|хорошо|отлично|неплохо|пойдет|пойдет|так себе)\\b", query
+            ):
+                return "Понял 🙂 Рад, что всё нормально. Чем сейчас занимаешься?"
+            if re.search(r"\\b(почему|зачем)\\b", query):
+                return ("Я отвечаю с учётом нашего разговора, но хочу уточнить, "
+                        "что именно в моей предыдущей реплике ты имеешь в виду?")
+            if re.search(r"\\b(и что дальше|что дальше|а дальше)\\b", query):
+                return "Давай продолжим 🙂 Какой момент разобрать дальше?"
+            if re.search(r"\\b(нормально|хорошо|ладно|понятно|ясно|ага|угу)\\b", query):
+                return "Понял тебя 🙂 Продолжай, я слушаю."
+            return "Я понял, ты отвечаешь на моё сообщение 🙂 Давай продолжим — что ты имеешь в виду?"
         # Never finish with a dead-end "не понял / не смогу ответить".
         # Echo a concrete word from the message and, where possible, assign a
         # transparent category so the user can correct or extend the meaning.
