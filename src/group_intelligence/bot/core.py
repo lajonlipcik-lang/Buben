@@ -188,10 +188,15 @@ class Bot:
         if not (addressed_by_name or replied_to or self._is_natural_prompt(text)):
             return
         moment = self.clock()
-        if moment - self.last_reply.get(chat, float("-inf")) < self.cooldown:
+        # Explicitly addressed messages and replies to Buben must never be
+        # swallowed by the per-chat cooldown. The cooldown only limits
+        # unsolicited natural prompts, which can otherwise make the bot noisy.
+        explicitly_addressed = addressed_by_name or replied_to
+        if not explicitly_addressed and moment - self.last_reply.get(chat, float("-inf")) < self.cooldown:
             return
         reply = self.responses.respond(chat, text, names)
-        self.last_reply[chat] = moment
+        if not explicitly_addressed:
+            self.last_reply[chat] = moment
         self._send(message, reply)
 
     def _is_admin(self, message, anonymous_admin) -> bool:
