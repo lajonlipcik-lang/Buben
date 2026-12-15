@@ -158,7 +158,7 @@ class Bot:
                 if callable(local_add):
                     local_add(group_id, examples)
                 if callable(shared_add):
-                    shared_add(group_id, int(user['id']), examples)
+                    shared_add(group_id, int(user['id']), examples, prompt_user_id=int(parent_id or 0))
         except Exception as error:
             log.error("не удалось сохранить сообщение/пример %s: %s",
                       message.get("message_id"), type(error).__name__)
