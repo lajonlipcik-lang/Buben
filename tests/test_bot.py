@@ -178,7 +178,7 @@ class BotTests(unittest.TestCase):
             "message": {"message_id": 20, "chat": {"id": CHAT, "type": "supergroup"}}
         }})
         self.assertIn((CHAT, 1), self.bot.pending_txt)
-        self.api.file_content = "Привет\\nЗдравствуй, дружище\\nКак дела?\\nВсё отлично".encode()
+        self.api.file_content = "Привет\nЗдравствуй, дружище\nКак дела?\nВсё отлично".encode()
         incoming = update("", user=1, number=21)
         incoming["message"].pop("text")
         incoming["message"]["document"] = {
