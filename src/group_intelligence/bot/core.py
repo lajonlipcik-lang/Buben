@@ -59,43 +59,39 @@ def mentions_name(text: str, names: list[str]) -> bool:
 
 
 def parse_moderation_request(text: str) -> tuple[str, str] | None:
-    """Recognize plain-language moderation requests; no slash commands required."""
+    """Recognize explicit imperative moderation requests, never mere discussion."""
     value = normalize(text).strip().lower()
-    if re.search(r"\bкто\s+(?:у\s+нас\s+)?админ(?:ы)?\b", value):
+    value = re.sub(r"[.!?,;:]+$", "", value).strip()
+    command_value = re.sub(
+        r"\s+(?:@[a-z0-9_]{5,32}|(?:https?://)?t\.me/[a-z0-9_]{5,32}|tg://user\?id=\d{5,}|(?:user\s*)?#?\d{5,})$",
+        "", value, flags=re.I,
+    ).strip()
+    if re.fullmatch(r"кто\s+(?:у\s+нас\s+)?админ(?:ы)?", command_value):
         return "admins", ""
-    role_match = re.search(r"\b(?:повыс(?:ь|и|ить)|назнач(?:ь|и|ить))\b.*?\b(?:до\s*)?([1-4])(?:\s*уров(?:ень|ня|ню))?\b", value)
+    role_match = re.fullmatch(r"(?:повыс(?:ь|и|ить)|назнач(?:ь|и|ить))\s+(?:его\s+|ее\s+|её\s+)?(?:до\s*)?([1-4])(?:\s*уров(?:ень|ня|ню))?", command_value)
     if role_match:
         return "promote", role_match.group(1)
-    role_match = re.search(r"\bпониз(?:ь|и|ить)\b.*?\b(?:до\s*)?([1-4])(?:\s*уров(?:ень|ня|ню))?\b", value)
+    role_match = re.fullmatch(r"пониз(?:ь|и|ить)\s+(?:его\s+|ее\s+|её\s+)?(?:до\s*)?([1-4])(?:\s*уров(?:ень|ня|ню))?", command_value)
     if role_match:
         return "promote", role_match.group(1)
-    if re.search(r"\b(?:сним(?:и|ь|ите)\s+роль|убери\s+роль|разжалуй)\b", value):
+    if re.fullmatch(r"(?:сним(?:и|ь|ите)\s+роль|убери\s+роль|разжалуй)", command_value):
         return "demote", ""
-    action = None
-    if re.search(r"\b(?:размут(?:ь|и|ить)?|сним(?:и|ь|ите)\s+мут|убери\s+мут)\b", value):
-        action = "unmute"
-    elif re.search(r"\b(?:разбан(?:ь|и|ить)?|сним(?:и|ь|ите)\s+бан)\b", value):
-        action = "unban"
-    elif re.search(r"\b(?:забан(?:ь|и|ить)|бан(?:ь|и|ить)?)\b", value):
-        action = "ban"
-    elif re.search(r"\b(?:замут(?:и|ь|ить)|мут(?:ни|нись|нуть|ь)?)\b", value):
-        action = "mute"
-    if not action:
-        return None
-    duration = ""
-    if action == "mute":
-        match = re.search(
-            r"(?<!\w)(\d+)\s*(минут(?:у|ы)?|мин|минута|час(?:а|ов)?|ч|дн(?:я|ей)?|день|д)\b",
-            value,
-        )
+    # Imperative-only matching prevents questions and ordinary discussion from triggering moderation.
+    if re.fullmatch(r"(?:размут(?:ь|и|ить)?)(?:\s+(?:его|ее|её|пользователя))?", command_value):
+        return "unmute", ""
+    if re.fullmatch(r"(?:разбан(?:ь|и|ить)?|сним(?:и|ь|ите)\s+бан)(?:\s+(?:его|ее|её|пользователя))?", command_value):
+        return "unban", ""
+    if re.fullmatch(r"(?:забань|забанить|бань|бан)(?:\s+(?:его|ее|её|пользователя))?", command_value):
+        return "ban", ""
+    if re.fullmatch(r"(?:замути(?:ть)?|мут(?:ни|нись|нуть|ь)?)(?:\s+(?:на\s+)?\d+\s*(?:минут(?:у|ы)?|мин|минута|час(?:а|ов)?|ч|дн(?:я|ей)?|день|д))?(?:\s+(?:его|ее|её|пользователя))?", command_value):
+        duration = ""
+        match = re.search(r"(\d+)\s*(минут(?:у|ы)?|мин|минута|час(?:а|ов)?|ч|дн(?:я|ей)?|день|д)\b", command_value)
         if match:
             unit = match.group(2)
-            suffix = "m" if unit.startswith(("мин",)) else (
-                "h" if unit.startswith(("час",)) or unit == "ч" else "d"
-            )
+            suffix = "m" if unit.startswith("мин") else ("h" if unit.startswith("час") or unit == "ч" else "d")
             duration = match.group(1) + suffix
-    return action, duration
-
+        return "mute", duration
+    return None
 
 def remove_quoted_text(message: dict, text: str) -> str:
     """Exclude quoted snippets so quoted bot names do not trigger a reply."""
@@ -695,15 +691,41 @@ class Bot:
             grouped = {level: [] for level in self.ROLE_NAMES}
             for uid, item in roles.items():
                 level = int(item.get("role", 0))
-                if level in grouped:
-                    grouped[level].append(str(item.get("display_name") or uid))
-            sections = []
+                if level not in grouped:
+                    continue
+                user = item.get("user") or {}
+                known = self._seen_usernames.get(chat_id, {})
+                username = str(user.get("username") or item.get("username") or "").strip()
+                if not username:
+                    username = next((name for name, record in known.items()
+                                     if int(record.get("id", 0)) == int(uid)), "")
+                label = ("@" + username) if username else str(item.get("display_name") or uid)
+                grouped[level].append((label, int(uid)))
+
+            lines = ["Кто админ в этой группе:", ""]
+            entities = []
+            offset = len("\n".join(lines).encode("utf-16-le")) // 2
             for level in sorted(self.ROLE_NAMES, reverse=True):
-                if grouped[level]:
-                    sections.append(f"{'⭐' * level} {self.ROLE_NAMES[level]}\\n" +
-                                    "\\n".join(f"⚽ {name}" for name in sorted(grouped[level], key=str.casefold)))
-            self._send(message, "Кто админ в этой группе:\\n\\n" +
-                       ("\\n\\n".join(sections) if sections else "Пока никого нет."))
+                members = sorted(grouped[level], key=lambda pair: pair[0].casefold())
+                if not members:
+                    continue
+                lines.append(f"{'⭐' * level} {self.ROLE_NAMES[level]}")
+                offset += len(lines[-1].encode("utf-16-le")) // 2 + 1
+                for label, uid in members:
+                    prefix = "🏐 "
+                    lines.append(prefix + label)
+                    label_offset = offset + len(prefix.encode("utf-16-le")) // 2
+                    entities.append({
+                        "type": "text_mention",
+                        "offset": label_offset,
+                        "length": len(label.encode("utf-16-le")) // 2,
+                        "user": {"id": uid},
+                    })
+                    offset += len(lines[-1].encode("utf-16-le")) // 2 + 1
+                lines.append("")
+                offset += 1
+            roster_text = "\n".join(lines).rstrip() if entities else "Кто админ в этой группе:\n\nПока никого нет."
+            self._send(message, roster_text, entities=entities)
             return
 
         if name in {"promote", "demote"}:
@@ -1128,7 +1150,8 @@ class Bot:
         self._send(message, "Удалил ваши сообщения и больше не сохраняю новые."
                    if forget else "Снова сохраняю ваши новые сообщения.")
 
-    def _send(self, message, text: str, reply_markup: dict | None = None) -> None:
+    def _send(self, message, text: str, reply_markup: dict | None = None,
+              entities: list[dict] | None = None) -> None:
         try:
             params = {
                 "chat_id": message["chat"]["id"], "text": text[:4000],
@@ -1136,6 +1159,8 @@ class Bot:
                                      "allow_sending_without_reply": True}}
             if reply_markup:
                 params["reply_markup"] = reply_markup
+            if entities:
+                params["entities"] = entities
             return self.api.call("sendMessage", params)
         except ApiError as error:
             log.warning("%s", error)
