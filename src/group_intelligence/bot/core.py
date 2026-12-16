@@ -695,15 +695,37 @@ class Bot:
             grouped = {level: [] for level in self.ROLE_NAMES}
             for uid, item in roles.items():
                 level = int(item.get("role", 0))
-                if level in grouped:
-                    grouped[level].append(str(item.get("display_name") or uid))
-            sections = []
+                if level not in grouped:
+                    continue
+                user = item.get("user") or {}
+                username = str(user.get("username") or item.get("username") or "").strip()
+                label = ("@" + username) if username else str(item.get("display_name") or uid)
+                grouped[level].append((label, int(uid)))
+
+            lines = ["Кто админ в этой группе:", ""]
+            entities = []
+            offset = len("\n".join(lines).encode("utf-16-le")) // 2
             for level in sorted(self.ROLE_NAMES, reverse=True):
-                if grouped[level]:
-                    sections.append(f"{'⭐' * level} {self.ROLE_NAMES[level]}\\n" +
-                                    "\\n".join(f"⚽ {name}" for name in sorted(grouped[level], key=str.casefold)))
-            self._send(message, "Кто админ в этой группе:\\n\\n" +
-                       ("\\n\\n".join(sections) if sections else "Пока никого нет."))
+                members = sorted(grouped[level], key=lambda pair: pair[0].casefold())
+                if not members:
+                    continue
+                lines.append(f"{'⭐' * level} {self.ROLE_NAMES[level]}")
+                offset += len(lines[-1].encode("utf-16-le")) // 2 + 1
+                for label, uid in members:
+                    prefix = "🏐 "
+                    lines.append(prefix + label)
+                    label_offset = offset + len(prefix.encode("utf-16-le")) // 2
+                    entities.append({
+                        "type": "text_mention",
+                        "offset": label_offset,
+                        "length": len(label.encode("utf-16-le")) // 2,
+                        "user": {"id": uid},
+                    })
+                    offset += len(lines[-1].encode("utf-16-le")) // 2 + 1
+                lines.append("")
+                offset += 1
+            roster_text = "\n".join(lines).rstrip() if entities else "Кто админ в этой группе:\n\nПока никого нет."
+            self._send(message, roster_text, entities=entities)
             return
 
         if name in {"promote", "demote"}:
@@ -1128,7 +1150,8 @@ class Bot:
         self._send(message, "Удалил ваши сообщения и больше не сохраняю новые."
                    if forget else "Снова сохраняю ваши новые сообщения.")
 
-    def _send(self, message, text: str, reply_markup: dict | None = None) -> None:
+    def _send(self, message, text: str, reply_markup: dict | None = None,
+              entities: list[dict] | None = None) -> None:
         try:
             params = {
                 "chat_id": message["chat"]["id"], "text": text[:4000],
@@ -1136,6 +1159,8 @@ class Bot:
                                      "allow_sending_without_reply": True}}
             if reply_markup:
                 params["reply_markup"] = reply_markup
+            if entities:
+                params["entities"] = entities
             return self.api.call("sendMessage", params)
         except ApiError as error:
             log.warning("%s", error)
