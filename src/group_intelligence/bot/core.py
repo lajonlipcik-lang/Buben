@@ -695,16 +695,18 @@ class Bot:
                     continue
                 user = item.get("user") or {}
                 known = self._seen_usernames.get(chat_id, {})
-                username = str(user.get("username") or item.get("username") or "").strip()
-                if not username:
-                    username = next((name for name, record in known.items()
-                                     if int(record.get("id", 0)) == int(uid)), "")
-                label = ("@" + username) if username else str(item.get("display_name") or uid)
-                grouped[level].append((label, int(uid)))
+                if not user:
+                    user = next((record for record in known.values()
+                                 if int(record.get("id", 0)) == int(uid)), {})
+                # Always show the person's Telegram display name, never @username.
+                label = self._member_name(user) if user else str(item.get("display_name") or "Участник")
+                # Older role records may contain a username appended to display_name.
+                label = re.sub(r"\\s+\\(@[A-Za-z0-9_]{5,32}\\)$", "", label).strip()
+                grouped[level].append((label[:80] or "Участник", int(uid)))
 
             lines = ["Кто админ в этой группе:", ""]
             entities = []
-            offset = len("\n".join(lines).encode("utf-16-le")) // 2
+            offset = len("\n".join(lines).encode("utf-16-le")) // 2 + 1
             for level in sorted(self.ROLE_NAMES, reverse=True):
                 members = sorted(grouped[level], key=lambda pair: pair[0].casefold())
                 if not members:
@@ -777,7 +779,18 @@ class Bot:
                     self._send(message, "Хранилище ролей недоступно.")
                     return
                 setter(group_id, int(target_id), level, target_name, int(actor_id))
-                self._send(message, f"{target_name} теперь: {'⭐' * level} {self.ROLE_NAMES[level]}.")
+                username = str(target.get("username") or "").strip().lstrip("@")
+                display_label = username or target_name
+                role_phrases = {
+                    1: "младшим модератором",
+                    2: "старшим модератором",
+                    3: "младшим админом",
+                    4: "старшим админом",
+                }
+                self._send(
+                    message,
+                    f"✅ ({display_label}) назначен(а) {role_phrases[level]} [{level}]",
+                )
             elif name == "demote":
                 setter = getattr(self.repository, "set_group_role", None)
                 if callable(setter):
