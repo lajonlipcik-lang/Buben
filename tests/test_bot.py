@@ -475,6 +475,17 @@ class BotTests(unittest.TestCase):
         self.assertIn("Макс", self.api.sent[-1])
         self.assertIn("⭐⭐⭐⭐⭐ Создатель", self.api.sent[-1])
         self.assertIn("⭐⭐ Старший модератор", self.api.sent[-1])
+        self.assertIn("🏐 Макс", self.api.sent[-1])
+        self.assertNotIn("@", self.api.sent[-1])
+        roster_entities = self.api.sent_params[-1].get("entities", [])
+        max_entity = next(entity for entity in roster_entities
+                          if entity.get("user", {}).get("id") == 2)
+        max_start = max_entity["offset"]
+        max_end = max_start + max_entity["length"]
+        encoded = self.api.sent[-1].encode("utf-16-le")
+        shown_name = encoded[max_start * 2:max_end * 2].decode("utf-16-le")
+        self.assertEqual(shown_name, "Макс")
+        self.assertEqual(max_entity["type"], "text_mention")
 
     def test_plain_language_role_assignment_uses_replied_user(self):
         self.bind_owner_group(owner=1)
