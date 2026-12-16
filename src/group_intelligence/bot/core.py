@@ -706,7 +706,7 @@ class Bot:
 
             lines = ["Кто админ в этой группе:", ""]
             entities = []
-            offset = len("\n".join(lines).encode("utf-16-le")) // 2
+            offset = len("\n".join(lines).encode("utf-16-le")) // 2 + 1
             for level in sorted(self.ROLE_NAMES, reverse=True):
                 members = sorted(grouped[level], key=lambda pair: pair[0].casefold())
                 if not members:
