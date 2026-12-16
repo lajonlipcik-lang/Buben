@@ -63,6 +63,14 @@ def parse_moderation_request(text: str) -> tuple[str, str] | None:
     value = normalize(text).strip().lower()
     if re.search(r"\bкто\s+(?:у\s+нас\s+)?админ(?:ы)?\b", value):
         return "admins", ""
+    role_match = re.search(r"\b(?:повыс(?:ь|и|ить)|назнач(?:ь|и|ить))\b.*?\b(?:до\s*)?([1-4])(?:\s*уров(?:ень|ня|ню))?\b", value)
+    if role_match:
+        return "promote", role_match.group(1)
+    role_match = re.search(r"\bпониз(?:ь|и|ить)\b.*?\b(?:до\s*)?([1-4])(?:\s*уров(?:ень|ня|ню))?\b", value)
+    if role_match:
+        return "promote", role_match.group(1)
+    if re.search(r"\b(?:сним(?:и|ь|ите)\s+роль|убери\s+роль|разжалуй)\b", value):
+        return "demote", ""
     action = None
     if re.search(r"\b(?:размут(?:ь|и|ить)?|сним(?:и|ь|ите)\s+мут|убери\s+мут)\b", value):
         action = "unmute"
@@ -673,20 +681,28 @@ class Bot:
                 if uid is None:
                     continue
                 status = item.get("status")
-                roles.setdefault(int(uid), {
-                    "user_id": int(uid), "role": 4 if status == "creator" else 3,
-                    "display_name": self._member_name(user),
-                })
-            if not roles:
-                self._send(message, "Пока список администраторов пуст.")
-                return
-            lines = []
-            for uid, item in sorted(roles.items(), key=lambda pair: (-int(pair[1].get("role", 0)), pair[1].get("display_name", "").casefold())):
+                display = self._member_name(user)
+                if user.get("username"):
+                    display += f" (@{user['username']})"
+                if status == "creator":
+                    roles[int(uid)] = {"user_id": int(uid), "role": 5, "display_name": display}
+                else:
+                    roles.setdefault(int(uid), {
+                        "user_id": int(uid), "role": 4,
+                        "display_name": display,
+                    })
+            grouped = {level: [] for level in self.ROLE_NAMES}
+            for uid, item in roles.items():
                 level = int(item.get("role", 0))
-                if level not in self.ROLE_NAMES:
-                    continue
-                lines.append(f"• {self.ROLE_NAMES[level]} — {item.get('display_name') or uid}")
-            self._send(message, "Кто админ в этой группе:\n" + ("\n".join(lines) or "Пока никого нет."))
+                if level in grouped:
+                    grouped[level].append(str(item.get("display_name") or uid))
+            sections = []
+            for level in sorted(self.ROLE_NAMES, reverse=True):
+                if grouped[level]:
+                    sections.append(f"{'⭐' * level} {self.ROLE_NAMES[level]}\\n" +
+                                    "\\n".join(f"⚽ {name}" for name in sorted(grouped[level], key=str.casefold)))
+            self._send(message, "Кто админ в этой группе:\\n\\n" +
+                       ("\\n\\n".join(sections) if sections else "Пока никого нет."))
             return
 
         if name in {"promote", "demote"}:
