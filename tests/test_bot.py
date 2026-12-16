@@ -7,7 +7,7 @@ from urllib.error import HTTPError
 
 from group_intelligence.bot.__main__ import poll
 from group_intelligence.bot.api import ApiError, BotApi
-from group_intelligence.bot.core import COMMANDS, DEFAULT_NAMES, Bot, mentions_name
+from group_intelligence.bot.core import COMMANDS, DEFAULT_NAMES, Bot, mentions_name, parse_moderation_request
 from group_intelligence.bot.state import State
 from group_intelligence.ids import make_group_id
 
@@ -74,6 +74,42 @@ class BotTests(unittest.TestCase):
     def say(self, text, **kwargs):
         self.bot.handle(update(text, **kwargs))
         self.time += 60
+
+    def test_plain_language_moderation_parser(self):
+        self.assertEqual(parse_moderation_request("Кто админ?"), ("admins", ""))
+        self.assertEqual(parse_moderation_request("мут 30 минут"), ("mute", "30m"))
+        self.assertEqual(parse_moderation_request("замути на 2 часа"), ("mute", "2h"))
+        self.assertEqual(parse_moderation_request("размуть"), ("unmute", ""))
+        self.assertEqual(parse_moderation_request("забань"), ("ban", ""))
+        self.assertEqual(parse_moderation_request("разбань"), ("unban", ""))
+        self.assertIsNone(parse_moderation_request("привет, как дела?"))
+
+    def test_plain_language_mute_and_unmute_target_replied_user(self):
+        message = update("мут 30 минут", user=1, reply_to_message={
+            "message_id": 77, "from": {"id": 2, "first_name": "Target"}
+        })
+        self.bot.handle({"update_id": 1, "message": message})
+        action, params = self.api.actions[-1]
+        self.assertEqual(action, "restrictChatMember")
+        self.assertEqual(params["user_id"], 2)
+        self.assertEqual(params["until_date"], 2800)
+
+        message = update("размуть", user=1, number=2, reply_to_message={
+            "message_id": 77, "from": {"id": 2, "first_name": "Target"}
+        })
+        self.bot.handle({"update_id": 2, "message": message})
+        self.assertEqual(self.api.actions[-1][1]["user_id"], 2)
+        self.assertTrue(self.api.sent[-1].startswith("Мут с Target снят"))
+
+    def test_plain_language_ban_and_unban_by_replied_user(self):
+        for number, phrase, expected in ((1, "забань", "banChatMember"),
+                                         (2, "разбань", "unbanChatMember")):
+            message = update(phrase, user=1, number=number, reply_to_message={
+                "message_id": 77, "from": {"id": 2, "first_name": "Target"}
+            })
+            self.bot.handle({"update_id": number, "message": message})
+            self.assertEqual(self.api.actions[-1][0], expected)
+            self.assertEqual(self.api.actions[-1][1]["user_id"], 2)
 
     def private_say(self, text="", user=1, number=100, document=None):
         message = {
