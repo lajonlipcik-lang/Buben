@@ -698,7 +698,11 @@ class Bot:
                 if level not in grouped:
                     continue
                 user = item.get("user") or {}
+                known = self._seen_usernames.get(chat_id, {})
                 username = str(user.get("username") or item.get("username") or "").strip()
+                if not username:
+                    username = next((name for name, record in known.items()
+                                     if int(record.get("id", 0)) == int(uid)), "")
                 label = ("@" + username) if username else str(item.get("display_name") or uid)
                 grouped[level].append((label, int(uid)))
 
