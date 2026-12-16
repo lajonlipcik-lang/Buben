@@ -61,23 +61,23 @@ def mentions_name(text: str, names: list[str]) -> bool:
 def parse_moderation_request(text: str) -> tuple[str, str] | None:
     """Recognize plain-language moderation requests; no slash commands required."""
     value = normalize(text).strip().lower()
-    if re.search(r"\\bкто\\s+(?:у\\s+нас\\s+)?админ(?:ы)?\\b", value):
+    if re.search(r"\bкто\s+(?:у\s+нас\s+)?админ(?:ы)?\b", value):
         return "admins", ""
     action = None
-    if re.search(r"\\b(?:размут(?:ь|и|ить)?|сним(?:и|ь|ите)\\s+мут|убери\\s+мут)\\b", value):
+    if re.search(r"\b(?:размут(?:ь|и|ить)?|сним(?:и|ь|ите)\s+мут|убери\s+мут)\b", value):
         action = "unmute"
-    elif re.search(r"\\b(?:разбан(?:ь|и|ить)?|сним(?:и|ь|ите)\\s+бан)\\b", value):
+    elif re.search(r"\b(?:разбан(?:ь|и|ить)?|сним(?:и|ь|ите)\s+бан)\b", value):
         action = "unban"
-    elif re.search(r"\\b(?:забан(?:ь|и|ить)|бан(?:ь|и|ить)?)\\b", value):
+    elif re.search(r"\b(?:забан(?:ь|и|ить)|бан(?:ь|и|ить)?)\b", value):
         action = "ban"
-    elif re.search(r"\\b(?:замут(?:и|ь|ить)|мут(?:ни|нись|нуть|ь)?)\\b", value):
+    elif re.search(r"\b(?:замут(?:и|ь|ить)|мут(?:ни|нись|нуть|ь)?)\b", value):
         action = "mute"
     if not action:
         return None
     duration = ""
     if action == "mute":
         match = re.search(
-            r"(?<!\\w)(\\d+)\\s*(минут(?:у|ы)?|мин|минута|час(?:а|ов)?|ч|дн(?:я|ей)?|день|д)\\b",
+            r"(?<!\w)(\d+)\s*(минут(?:у|ы)?|мин|минута|час(?:а|ов)?|ч|дн(?:я|ей)?|день|д)\b",
             value,
         )
         if match:
@@ -204,13 +204,13 @@ class Bot:
                     break
         if not target:
             # Plain @username or t.me/username works for users already observed in this group.
-            match = re.search(r"(?<![\\w@])@([A-Za-z0-9_]{5,32})", text)
+            match = re.search(r"(?<![\w@])@([A-Za-z0-9_]{5,32})", text)
             if not match:
-                match = re.search(r"(?:https?://)?t\\.me/([A-Za-z0-9_]{5,32})(?![\\w/])", text, re.I)
+                match = re.search(r"(?:https?://)?t\.me/([A-Za-z0-9_]{5,32})(?![\w/])", text, re.I)
             if match:
                 target = self._seen_usernames.get(int(message["chat"]["id"]), {}).get(match.group(1).casefold(), {})
         if not target:
-            id_match = re.search(r"(?:tg://user\\?id=|(?:user\\s*)?#?)(\\d{5,})", text, re.I)
+            id_match = re.search(r"(?:tg://user\?id=|(?:user\s*)?#?)(\d{5,})", text, re.I)
             if id_match:
                 target = {"id": int(id_match.group(1)), "first_name": id_match.group(1)}
         if not target and name in {"mute", "unmute", "ban", "unban"}:
