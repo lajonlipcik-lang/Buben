@@ -217,7 +217,7 @@ class Bot:
             id_match = re.search(r"(?:tg://user\?id=|(?:user\s*)?#?)(\d{5,})", text, re.I)
             if id_match:
                 target = {"id": int(id_match.group(1)), "first_name": id_match.group(1)}
-        if not target and name in {"mute", "unmute", "ban", "unban"}:
+        if not target:
             self._send(message, "Укажи участника: ответь на его сообщение, отметь его через Telegram или пришли его ID/ссылку. По одному имени я не буду выбирать человека наугад.")
             return True
         if target:
