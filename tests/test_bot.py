@@ -93,7 +93,7 @@ class BotTests(unittest.TestCase):
         message = update("мут 30 минут", user=1, reply_to_message={
             "message_id": 77, "from": {"id": 2, "first_name": "Target"}
         })
-        self.bot.handle({"update_id": 1, "message": message})
+        self.bot.handle(message)
         action, params = self.api.actions[-1]
         self.assertEqual(action, "restrictChatMember")
         self.assertEqual(params["user_id"], 2)
@@ -102,7 +102,7 @@ class BotTests(unittest.TestCase):
         message = update("размуть", user=1, number=2, reply_to_message={
             "message_id": 77, "from": {"id": 2, "first_name": "Target"}
         })
-        self.bot.handle({"update_id": 2, "message": message})
+        self.bot.handle(message)
         self.assertEqual(self.api.actions[-1][1]["user_id"], 2)
         self.assertTrue(self.api.sent[-1].startswith("Мут с Target снят"))
 
@@ -112,7 +112,7 @@ class BotTests(unittest.TestCase):
             message = update(phrase, user=1, number=number, reply_to_message={
                 "message_id": 77, "from": {"id": 2, "first_name": "Target"}
             })
-            self.bot.handle({"update_id": number, "message": message})
+            self.bot.handle(message)
             self.assertEqual(self.api.actions[-1][0], expected)
             self.assertEqual(self.api.actions[-1][1]["user_id"], 2)
 
@@ -124,7 +124,7 @@ class BotTests(unittest.TestCase):
         restarted = Bot(self.api, State(self.path), "BubenBot", {CHAT},
                         clock=lambda: self.time, now=lambda: 1000)
         request = update("мут 30 минут @target_user", user=1, number=2)
-        restarted.handle({"update_id": 2, "message": request})
+        restarted.handle(request)
         self.assertEqual(self.api.actions[-1][0], "restrictChatMember")
         self.assertEqual(self.api.actions[-1][1]["user_id"], 2)
 
