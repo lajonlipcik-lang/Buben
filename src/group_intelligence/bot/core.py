@@ -127,7 +127,7 @@ class Bot:
         self._owner_groups: dict[int, dict[str, dict]] = {}
         # Usernames are indexed from real messages seen in this process. Telegram Bot API
         # does not provide a username-to-ID lookup method for arbitrary group members.
-        self._seen_usernames: dict[int, dict[str, dict]] = {}
+        self._seen_usernames = self.state.seen_usernames
 
     def handle(self, update: dict) -> None:
         if "my_chat_member" in update:
@@ -174,7 +174,11 @@ class Bot:
         if not edited and text and self._handle_natural_moderation(message, text, anonymous_admin):
             return
         if not edited and user.get("id") and user.get("username"):
-            self._seen_usernames.setdefault(int(chat), {})[user["username"].casefold()] = dict(user)
+            usernames = self._seen_usernames.setdefault(int(chat), {})
+            username = user["username"].casefold()
+            if usernames.get(username) != dict(user):
+                usernames[username] = dict(user)
+                self.state.save()
         if message.get("document") and not edited:
             # Documents in groups remain ordinary chat history; training imports are private-only.
             pass
