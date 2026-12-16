@@ -695,12 +695,14 @@ class Bot:
                     continue
                 user = item.get("user") or {}
                 known = self._seen_usernames.get(chat_id, {})
-                username = str(user.get("username") or item.get("username") or "").strip()
-                if not username:
-                    username = next((name for name, record in known.items()
-                                     if int(record.get("id", 0)) == int(uid)), "")
-                label = ("@" + username) if username else str(item.get("display_name") or uid)
-                grouped[level].append((label, int(uid)))
+                if not user:
+                    user = next((record for record in known.values()
+                                 if int(record.get("id", 0)) == int(uid)), {})
+                # Always show the person's Telegram display name, never @username.
+                label = self._member_name(user) if user else str(item.get("display_name") or "Участник")
+                # Older role records may contain a username appended to display_name.
+                label = re.sub(r"\\s+\\(@[A-Za-z0-9_]{5,32}\\)$", "", label).strip()
+                grouped[level].append((label[:80] or "Участник", int(uid)))
 
             lines = ["Кто админ в этой группе:", ""]
             entities = []
