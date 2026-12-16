@@ -88,6 +88,14 @@ class BotTests(unittest.TestCase):
         self.assertEqual(parse_moderation_request("понизить до 1"), ("promote", "1"))
         self.assertEqual(parse_moderation_request("сними роль"), ("demote", ""))
         self.assertIsNone(parse_moderation_request("привет, как дела?"))
+        self.assertIsNone(parse_moderation_request("Зачем мутить?"))
+        self.assertIsNone(parse_moderation_request("Зачем банить?"))
+        self.assertIsNone(parse_moderation_request("Какой движок?"))
+        self.assertIsNone(parse_moderation_request("Не надо банить"))
+        self.assertIsNone(parse_moderation_request("Я против мута"))
+        self.assertIsNone(parse_moderation_request("Он сказал: забань"))
+        self.assertEqual(parse_moderation_request("Бань"), ("ban", ""))
+        self.assertEqual(parse_moderation_request("Мут 10 минут"), ("mute", "10m"))
 
     def test_plain_language_mute_and_unmute_target_replied_user(self):
         message = update("мут 30 минут", user=1, reply_to_message={
