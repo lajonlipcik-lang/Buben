@@ -36,13 +36,6 @@ COMMANDS = [
     ("word", "исследовать слово: /word слово"),
     ("words", "словарь слов этой группы: /words"),
     ("privacy", "что бот хранит"),
-    ("admins", "кто админ: список ролей"),
-    ("promote", "повысить участника ответом: /promote 1–4"),
-    ("demote", "снять роль с участника ответом"),
-    ("mute", "замутить участника ответом: /mute 10m"),
-    ("unmute", "снять мут ответом"),
-    ("ban", "забанить участника ответом"),
-    ("unban", "разбанить по Telegram ID: /unban ID"),
     ("forget_me", "удалить мои сообщения"),
     ("remember_me", "снова сохранять мои сообщения"),
 ]
@@ -63,6 +56,37 @@ def normalize(text: str) -> str:
 def mentions_name(text: str, names: list[str]) -> bool:
     forms = "|".join(re.escape(normalize(n)) for n in names)
     return re.search(rf"(?<!\w)(?:{forms})(?!\w)", normalize(text)) is not None
+
+
+def parse_moderation_request(text: str) -> tuple[str, str] | None:
+    """Recognize plain-language moderation requests; no slash commands required."""
+    value = normalize(text).strip().lower()
+    if re.search(r"\\bкто\\s+(?:у\\s+нас\\s+)?админ(?:ы)?\\b", value):
+        return "admins", ""
+    action = None
+    if re.search(r"\\b(?:размут(?:ь|и|ить)?|сним(?:и|ь|ите)\\s+мут|убери\\s+мут)\\b", value):
+        action = "unmute"
+    elif re.search(r"\\b(?:разбан(?:ь|и|ить)?|сним(?:и|ь|ите)\\s+бан)\\b", value):
+        action = "unban"
+    elif re.search(r"\\b(?:забан(?:ь|и|ить)|бан(?:ь|и|ить)?)\\b", value):
+        action = "ban"
+    elif re.search(r"\\b(?:замут(?:и|ь|ить)|мут(?:ни|нись|нуть|ь)?)\\b", value):
+        action = "mute"
+    if not action:
+        return None
+    duration = ""
+    if action == "mute":
+        match = re.search(
+            r"(?<!\\w)(\\d+)\\s*(минут(?:у|ы)?|мин|минута|час(?:а|ов)?|ч|дн(?:я|ей)?|день|д)\\b",
+            value,
+        )
+        if match:
+            unit = match.group(2)
+            suffix = "m" if unit.startswith(("мин",)) else (
+                "h" if unit.startswith(("час",)) or unit == "ч" else "d"
+            )
+            duration = match.group(1) + suffix
+    return action, duration
 
 
 def remove_quoted_text(message: dict, text: str) -> str:
@@ -101,6 +125,9 @@ class Bot:
         self.pending_private_upload: dict[int, tuple[str, str, float]] = {}
         self.selected_groups: dict[int, str] = {}
         self._owner_groups: dict[int, dict[str, dict]] = {}
+        # Usernames are indexed from real messages seen in this process. Telegram Bot API
+        # does not provide a username-to-ID lookup method for arbitrary group members.
+        self._seen_usernames: dict[int, dict[str, dict]] = {}
 
     def handle(self, update: dict) -> None:
         if "my_chat_member" in update:
@@ -144,6 +171,10 @@ class Bot:
             if not edited:
                 self._run(message, *command, anonymous_admin)
             return
+        if not edited and text and self._handle_natural_moderation(message, text, anonymous_admin):
+            return
+        if not edited and user.get("id") and user.get("username"):
+            self._seen_usernames.setdefault(int(chat), {})[user["username"].casefold()] = dict(user)
         if message.get("document") and not edited:
             # Documents in groups remain ordinary chat history; training imports are private-only.
             pass
@@ -152,6 +183,45 @@ class Bot:
         self._store(message, user, learn_words=not edited)
         if text and not edited:
             self._react(message, text)
+
+    def _handle_natural_moderation(self, message: dict, text: str, anonymous_admin: bool) -> bool:
+        parsed = parse_moderation_request(text)
+        if not parsed:
+            return False
+        name, duration = parsed
+        if name == "admins":
+            self._run_moderation(message, "admins", "", anonymous_admin,
+                                 make_group_id(message["chat"]["id"]))
+            return True
+
+        target = (message.get("reply_to_message") or {}).get("from") or {}
+        if not target:
+            # Telegram's text_mention entity contains the actual user object and ID.
+            entities = message.get("entities") or message.get("caption_entities") or []
+            for entity in entities:
+                if entity.get("type") == "text_mention" and isinstance(entity.get("user"), dict):
+                    target = entity["user"]
+                    break
+        if not target:
+            # Plain @username or t.me/username works for users already observed in this group.
+            match = re.search(r"(?<![\\w@])@([A-Za-z0-9_]{5,32})", text)
+            if not match:
+                match = re.search(r"(?:https?://)?t\\.me/([A-Za-z0-9_]{5,32})(?![\\w/])", text, re.I)
+            if match:
+                target = self._seen_usernames.get(int(message["chat"]["id"]), {}).get(match.group(1).casefold(), {})
+        if not target:
+            id_match = re.search(r"(?:tg://user\\?id=|(?:user\\s*)?#?)(\\d{5,})", text, re.I)
+            if id_match:
+                target = {"id": int(id_match.group(1)), "first_name": id_match.group(1)}
+        if not target and name in {"mute", "unmute", "ban", "unban"}:
+            self._send(message, "Укажи участника: ответь на его сообщение, отметь его через Telegram или пришли его ID/ссылку. По одному имени я не буду выбирать человека наугад.")
+            return True
+        if target:
+            proxy = dict(message)
+            proxy["reply_to_message"] = {"from": target}
+            self._run_moderation(proxy, name, duration, anonymous_admin,
+                                 make_group_id(message["chat"]["id"]))
+        return True
 
     def _handle_my_chat_member(self, event: dict) -> None:
         """Automatically register a group when Telegram reports that the bot was added."""
