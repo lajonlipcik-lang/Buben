@@ -121,8 +121,10 @@ class BotTests(unittest.TestCase):
         seen["message"]["from"]["username"] = "target_user"
         self.bot.handle(seen)
 
+        self.assertEqual(self.bot._seen_usernames[CHAT]["target_user"]["id"], 2)
         restarted = Bot(self.api, State(self.path), "BubenBot", {CHAT},
                         clock=lambda: self.time, now=lambda: 1000)
+        self.assertEqual(restarted._seen_usernames[CHAT]["target_user"]["id"], 2)
         request = update("мут 30 минут @target_user", user=1, number=2)
         restarted.handle(request)
         self.assertEqual(self.api.actions[-1][0], "restrictChatMember")
@@ -457,7 +459,7 @@ class BotTests(unittest.TestCase):
         role = self.bot.repository.get_group_role(make_group_id(CHAT), 2)
         self.assertEqual(role["role"], 2)
         self.assertIn("Старший модератор", self.api.sent[-1])
-        self.say("/admins", user=1, number=72)
+        self.say("Кто админ?", user=1, number=72)
         self.assertIn("Создатель", self.api.sent[-1])
         self.assertIn("Макс", self.api.sent[-1])
         self.assertIn("⭐⭐⭐⭐⭐ Создатель", self.api.sent[-1])
