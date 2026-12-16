@@ -779,7 +779,18 @@ class Bot:
                     self._send(message, "Хранилище ролей недоступно.")
                     return
                 setter(group_id, int(target_id), level, target_name, int(actor_id))
-                self._send(message, f"{target_name} теперь: {'⭐' * level} {self.ROLE_NAMES[level]}.")
+                username = str(target.get("username") or "").strip().lstrip("@")
+                display_label = username or target_name
+                role_phrases = {
+                    1: "младшим модератором",
+                    2: "старшим модератором",
+                    3: "младшим админом",
+                    4: "старшим админом",
+                }
+                self._send(
+                    message,
+                    f"✅ ({display_label}) назначен(а) {role_phrases[level]} [{level}]",
+                )
             elif name == "demote":
                 setter = getattr(self.repository, "set_group_role", None)
                 if callable(setter):
