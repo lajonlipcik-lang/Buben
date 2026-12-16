@@ -700,10 +700,10 @@ class Bot:
             sections = []
             for level in sorted(self.ROLE_NAMES, reverse=True):
                 if grouped[level]:
-                    sections.append(f"{'⭐' * level} {self.ROLE_NAMES[level]}\\n" +
-                                    "\\n".join(f"⚽ {name}" for name in sorted(grouped[level], key=str.casefold)))
-            self._send(message, "Кто админ в этой группе:\\n\\n" +
-                       ("\\n\\n".join(sections) if sections else "Пока никого нет."))
+                    sections.append(f"{'⭐' * level} {self.ROLE_NAMES[level]}\n" +
+                                    "\n".join(f"⚽ {name}" for name in sorted(grouped[level], key=str.casefold)))
+            self._send(message, "Кто админ в этой группе:\n\n" +
+                       ("\n\n".join(sections) if sections else "Пока никого нет."))
             return
 
         if name in {"promote", "demote"}:
@@ -873,7 +873,7 @@ class Bot:
             teacher_notes = self.repository.get_teacher_observations(group_id) if hasattr(
                 self.repository, "get_teacher_observations"
             ) else []
-            teacher_text = "\\n".join(f"• {item}" for item in teacher_notes[-12:]) or (
+            teacher_text = "\n".join(f"• {item}" for item in teacher_notes[-12:]) or (
                 "Фоновый ИИ ещё не накопил выводов. Они появятся после обработки сообщений."
             )
             first = min(m.timestamp for m in messages)
