@@ -111,6 +111,18 @@ class BotTests(unittest.TestCase):
             self.assertEqual(self.api.actions[-1][0], expected)
             self.assertEqual(self.api.actions[-1][1]["user_id"], 2)
 
+    def test_plain_language_mute_resolves_persisted_username(self):
+        seen = update("Привет", user=2, number=1)
+        seen["message"]["from"]["username"] = "target_user"
+        self.bot.handle(seen)
+
+        restarted = Bot(self.api, State(self.path), "BubenBot", {CHAT},
+                        clock=lambda: self.time, now=lambda: 1000)
+        request = update("мут 30 минут @target_user", user=1, number=2)
+        restarted.handle({"update_id": 2, "message": request})
+        self.assertEqual(self.api.actions[-1][0], "restrictChatMember")
+        self.assertEqual(self.api.actions[-1][1]["user_id"], 2)
+
     def private_say(self, text="", user=1, number=100, document=None):
         message = {
             "message_id": number, "date": 1000,
