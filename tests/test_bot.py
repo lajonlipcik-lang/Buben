@@ -18,7 +18,7 @@ HELLO_RESPONSES = {HELLO, "О, здорово, привет! Как сам? 😄
 
 class FakeApi:
     def __init__(self):
-        self.sent, self.sent_params, self.admins, self.updates = [], [], {1}, []
+        self.sent, self.sent_params, self.admins, self.updates = [], [], {1}, []\n        self.actions = []
         self.file_content = b""
 
     def download_file(self, file_id, max_bytes=20 * 1024 * 1024):
@@ -27,8 +27,7 @@ class FakeApi:
         return self.file_content
 
     def call(self, method, params=None, timeout=20):
-        if method == "sendMessage":
-            self.sent.append(params["text"])
+        if method in {"restrictChatMember", "banChatMember", "unbanChatMember"}:\n            self.actions.append((method, params))\n            return True\n        if method == "sendMessage":\n            self.sent.append(params["text"])
             self.sent_params.append(params)
             return {
                 "message_id": 800 + len(self.sent),
@@ -390,6 +389,37 @@ class BotTests(unittest.TestCase):
         self.assertIn("Тестовый файл не сохранён", self.api.sent[-1])
         self.assertEqual(self.bot.repository.get_learned_replies(make_group_id(CHAT)), [])
         self.assertEqual(self.stored(), [])
+
+
+    def test_group_roles_and_admin_list(self):
+        self.bind_owner_group(owner=1)
+        target = {"id": 2, "is_bot": False, "first_name": "Макс"}
+        msg = update("/promote 2", user=1, number=71, reply_to_message={"from": target})
+        self.bot.handle(msg)
+        role = self.bot.repository.get_group_role(make_group_id(CHAT), 2)
+        self.assertEqual(role["role"], 2)
+        self.assertIn("Младший админ", self.api.sent[-1])
+        self.say("/admins", user=1, number=72)
+        self.assertIn("Владелец", self.api.sent[-1])
+        self.assertIn("Макс", self.api.sent[-1])
+
+    def test_mute_requires_role_and_calls_telegram(self):
+        self.bind_owner_group(owner=1)
+        self.bot.repository.set_group_role(make_group_id(CHAT), 2, 1, "Модератор", 1)
+        target = {"id": 3, "is_bot": False, "first_name": "Участник"}
+        msg = update("/mute 5m", user=2, number=73, reply_to_message={"from": target})
+        self.bot.handle(msg)
+        self.assertEqual(self.api.actions[-1][0], "restrictChatMember")
+        self.assertFalse(self.api.actions[-1][1]["permissions"]["can_send_messages"])
+
+    def test_ban_is_not_available_to_basic_moderator(self):
+        self.bind_owner_group(owner=1)
+        self.bot.repository.set_group_role(make_group_id(CHAT), 2, 1, "Модератор", 1)
+        target = {"id": 3, "is_bot": False, "first_name": "Участник"}
+        msg = update("/ban", user=2, number=74, reply_to_message={"from": target})
+        self.bot.handle(msg)
+        self.assertFalse(self.api.actions)
+        self.assertIn("уровень 2", self.api.sent[-1])
 
     def test_group_is_registered_automatically_to_telegram_creator(self):
         group = self.bind_owner_group(owner=2)
