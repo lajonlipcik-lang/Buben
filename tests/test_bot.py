@@ -82,6 +82,10 @@ class BotTests(unittest.TestCase):
         self.assertEqual(parse_moderation_request("размуть"), ("unmute", ""))
         self.assertEqual(parse_moderation_request("забань"), ("ban", ""))
         self.assertEqual(parse_moderation_request("разбань"), ("unban", ""))
+        self.assertEqual(parse_moderation_request("повысить до 3"), ("promote", "3"))
+        self.assertEqual(parse_moderation_request("назначь 2 уровень"), ("promote", "2"))
+        self.assertEqual(parse_moderation_request("понизить до 1"), ("promote", "1"))
+        self.assertEqual(parse_moderation_request("сними роль"), ("demote", ""))
         self.assertIsNone(parse_moderation_request("привет, как дела?"))
 
     def test_plain_language_mute_and_unmute_target_replied_user(self):
@@ -451,9 +455,9 @@ class BotTests(unittest.TestCase):
         self.bot.handle(msg)
         role = self.bot.repository.get_group_role(make_group_id(CHAT), 2)
         self.assertEqual(role["role"], 2)
-        self.assertIn("Младший админ", self.api.sent[-1])
+        self.assertIn("Старший модератор", self.api.sent[-1])
         self.say("/admins", user=1, number=72)
-        self.assertIn("Владелец", self.api.sent[-1])
+        self.assertIn("Создатель", self.api.sent[-1])
         self.assertIn("Макс", self.api.sent[-1])
 
     def test_mute_requires_role_and_calls_telegram(self):
