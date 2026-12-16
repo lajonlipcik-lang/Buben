@@ -61,8 +61,14 @@ def mentions_name(text: str, names: list[str]) -> bool:
 def parse_moderation_request(text: str) -> tuple[str, str] | None:
     """Recognize explicit imperative moderation requests, never mere discussion."""
     value = normalize(text).strip().lower()
-    value = re.sub(r"[.!?,;:]+$", "", value).strip()
-    if re.fullmatch(r"кто\s+(?:у\s+нас\s+)?админ(?:ы)?", value):
+    value = re.sub(r"[.!?,;:]+$", "", command_value).strip()
+    command_value = re.sub(
+        r"\\s+(?:@[a-z0-9_]{5,32}|(?:https?://)?t\\.me/[a-z0-9_]{5,32}|tg://user\\?id=\\d{5,}|(?:user\\s*)?#?\\d{5,})$",
+        "",
+        command_value,
+        flags=re.I,
+    ).strip()
+    if re.fullmatch(r"кто\\s+(?:у\\s+нас\\s+)?админ(?:ы)?", command_value):
         return "admins", ""
 
     role_match = re.fullmatch(
@@ -93,7 +99,7 @@ def parse_moderation_request(text: str) -> tuple[str, str] | None:
         duration = ""
         match = re.search(
             r"(\d+)\s*(минут(?:у|ы)?|мин|минута|час(?:а|ов)?|ч|дн(?:я|ей)?|день|д)\b",
-            value,
+            command_value,
         )
         if match:
             unit = match.group(2)
