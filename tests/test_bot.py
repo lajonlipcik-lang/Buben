@@ -452,7 +452,7 @@ class BotTests(unittest.TestCase):
     def test_group_roles_and_admin_list(self):
         self.bind_owner_group(owner=1)
         target = {"id": 2, "is_bot": False, "first_name": "Макс"}
-        msg = update("/promote 2", user=1, number=71, reply_to_message={"from": target})
+        msg = update("назначь 2 уровень", user=1, number=71, reply_to_message={"from": target})
         self.bot.handle(msg)
         role = self.bot.repository.get_group_role(make_group_id(CHAT), 2)
         self.assertEqual(role["role"], 2)
@@ -481,7 +481,7 @@ class BotTests(unittest.TestCase):
         self.bind_owner_group(owner=1)
         self.bot.repository.set_group_role(make_group_id(CHAT), 2, 1, "Модератор", 1)
         target = {"id": 3, "is_bot": False, "first_name": "Участник"}
-        msg = update("/mute 5m", user=2, number=73, reply_to_message={"from": target})
+        msg = update("мут 5 минут", user=2, number=73, reply_to_message={"from": target})
         self.bot.handle(msg)
         self.assertEqual(self.api.actions[-1][0], "restrictChatMember")
         self.assertFalse(self.api.actions[-1][1]["permissions"]["can_send_messages"])
@@ -490,7 +490,7 @@ class BotTests(unittest.TestCase):
         self.bind_owner_group(owner=1)
         self.bot.repository.set_group_role(make_group_id(CHAT), 2, 1, "Модератор", 1)
         target = {"id": 3, "is_bot": False, "first_name": "Участник"}
-        msg = update("/ban", user=2, number=74, reply_to_message={"from": target})
+        msg = update("забань", user=2, number=74, reply_to_message={"from": target})
         self.bot.handle(msg)
         self.assertFalse(self.api.actions)
         self.assertIn("уровень 2", self.api.sent[-1])
