@@ -752,8 +752,8 @@ class InMemoryMessageRepository:
     @_locked
     def set_group_role(self, group_id: UUID, user_id: int, role: int,
                        display_name: str, assigned_by: int) -> None:
-        if int(role) not in (0, 1, 2, 3, 4):
-            raise ValueError("роль должна быть от 0 до 4")
+        if int(role) not in (0, 1, 2, 3, 4, 5):
+            raise ValueError("роль должна быть от 0 до 5")
         bucket = getattr(self, "_group_roles", None)
         if bucket is None:
             self._group_roles = bucket = {}

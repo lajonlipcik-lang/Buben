@@ -24,6 +24,9 @@ class State:
             self.paused = set(data["paused"])
             self.opted_out = set(data["opted_out"])
             self.names = {int(k): v for k, v in data["names"].items()}
+            self.seen_usernames = {
+                int(chat): users for chat, users in data.get("seen_usernames", {}).items()
+            }
         else:
             self.save()
 

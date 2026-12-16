@@ -63,6 +63,14 @@ def parse_moderation_request(text: str) -> tuple[str, str] | None:
     value = normalize(text).strip().lower()
     if re.search(r"\bкто\s+(?:у\s+нас\s+)?админ(?:ы)?\b", value):
         return "admins", ""
+    role_match = re.search(r"\b(?:повыс(?:ь|и|ить)|назнач(?:ь|и|ить))\b.*?\b(?:до\s*)?([1-4])(?:\s*уров(?:ень|ня|ню))?\b", value)
+    if role_match:
+        return "promote", role_match.group(1)
+    role_match = re.search(r"\bпониз(?:ь|и|ить)\b.*?\b(?:до\s*)?([1-4])(?:\s*уров(?:ень|ня|ню))?\b", value)
+    if role_match:
+        return "promote", role_match.group(1)
+    if re.search(r"\b(?:сним(?:и|ь|ите)\s+роль|убери\s+роль|разжалуй)\b", value):
+        return "demote", ""
     action = None
     if re.search(r"\b(?:размут(?:ь|и|ить)?|сним(?:и|ь|ите)\s+мут|убери\s+мут)\b", value):
         action = "unmute"
@@ -217,7 +225,7 @@ class Bot:
             id_match = re.search(r"(?:tg://user\?id=|(?:user\s*)?#?)(\d{5,})", text, re.I)
             if id_match:
                 target = {"id": int(id_match.group(1)), "first_name": id_match.group(1)}
-        if not target and name in {"mute", "unmute", "ban", "unban"}:
+        if not target:
             self._send(message, "Укажи участника: ответь на его сообщение, отметь его через Telegram или пришли его ID/ссылку. По одному имени я не буду выбирать человека наугад.")
             return True
         if target:
@@ -262,7 +270,7 @@ class Bot:
             self._owner_groups.setdefault(owner_id, {})[record["group_id"]] = record
         set_role = getattr(self.repository, "set_group_role", None)
         if callable(set_role):
-            set_role(group_id, owner_id, 4, str(creator.get("first_name") or "Владелец"), owner_id)
+            set_role(group_id, owner_id, 5, str(creator.get("first_name") or "Создатель"), owner_id)
         log.info("группа %s автоматически добавлена в управление владельца %s", chat["id"], owner_id)
 
     def _run_private(self, message, name: str, argument: str = "") -> None:
@@ -619,21 +627,28 @@ class Bot:
         return member.get("status") in ("creator", "administrator")
 
 
-    ROLE_NAMES = {1: "Модератор", 2: "Младший админ", 3: "Админ", 4: "Владелец"}
+    ROLE_NAMES = {
+        1: "Младший модератор",
+        2: "Старший модератор",
+        3: "Младший админ",
+        4: "Старший админ",
+        5: "Создатель",
+    }
 
     def _role_for(self, chat_id: int, group_id, user_id: int) -> int:
         getter = getattr(self.repository, "get_group_role", None)
         role = getter(group_id, user_id) if callable(getter) else None
-        if role:
-            return int(role.get("role", 0))
         try:
             member = self.api.call("getChatMember", {"chat_id": chat_id, "user_id": user_id})
         except ApiError:
-            return 0
+            return int(role.get("role", 0)) if role else 0
+        # Telegram's actual creator status overrides stale role records from older versions.
         if member.get("status") == "creator":
-            return 4
+            return 5
+        if role:
+            return int(role.get("role", 0))
         if member.get("status") == "administrator":
-            return 3
+            return 4
         return 0
 
     @staticmethod
@@ -667,25 +682,33 @@ class Bot:
                 if uid is None:
                     continue
                 status = item.get("status")
-                roles.setdefault(int(uid), {
-                    "user_id": int(uid), "role": 4 if status == "creator" else 3,
-                    "display_name": self._member_name(user),
-                })
-            if not roles:
-                self._send(message, "Пока список администраторов пуст.")
-                return
-            lines = []
-            for uid, item in sorted(roles.items(), key=lambda pair: (-int(pair[1].get("role", 0)), pair[1].get("display_name", "").casefold())):
+                display = self._member_name(user)
+                if user.get("username"):
+                    display += f" (@{user['username']})"
+                if status == "creator":
+                    roles[int(uid)] = {"user_id": int(uid), "role": 5, "display_name": display}
+                else:
+                    roles.setdefault(int(uid), {
+                        "user_id": int(uid), "role": 4,
+                        "display_name": display,
+                    })
+            grouped = {level: [] for level in self.ROLE_NAMES}
+            for uid, item in roles.items():
                 level = int(item.get("role", 0))
-                if level not in self.ROLE_NAMES:
-                    continue
-                lines.append(f"• {self.ROLE_NAMES[level]} — {item.get('display_name') or uid}")
-            self._send(message, "Кто админ в этой группе:\n" + ("\n".join(lines) or "Пока никого нет."))
+                if level in grouped:
+                    grouped[level].append(str(item.get("display_name") or uid))
+            sections = []
+            for level in sorted(self.ROLE_NAMES, reverse=True):
+                if grouped[level]:
+                    sections.append(f"{'⭐' * level} {self.ROLE_NAMES[level]}\\n" +
+                                    "\\n".join(f"⚽ {name}" for name in sorted(grouped[level], key=str.casefold)))
+            self._send(message, "Кто админ в этой группе:\\n\\n" +
+                       ("\\n\\n".join(sections) if sections else "Пока никого нет."))
             return
 
         if name in {"promote", "demote"}:
-            if actor_role < 4:
-                self._send(message, "Повышать и снимать роли может только владелец.")
+            if actor_role < 5:
+                self._send(message, "Повышать и снимать роли может только создатель группы.")
                 return
         elif name in {"ban", "unban"}:
             if actor_role < 2:
@@ -724,15 +747,15 @@ class Bot:
                     level = int(argument.strip())
                 except (TypeError, ValueError):
                     level = 0
-                if level not in self.ROLE_NAMES:
-                    self._send(message, "Укажи уровень: /promote 1, /promote 2, /promote 3 или /promote 4.")
+                if level not in (1, 2, 3, 4):
+                    self._send(message, "Укажи уровень от 1 до 4. Пятый уровень закреплён за создателем группы.")
                     return
                 setter = getattr(self.repository, "set_group_role", None)
                 if not callable(setter):
                     self._send(message, "Хранилище ролей недоступно.")
                     return
                 setter(group_id, int(target_id), level, target_name, int(actor_id))
-                self._send(message, f"{target_name} теперь: {self.ROLE_NAMES[level]}.")
+                self._send(message, f"{target_name} теперь: {'⭐' * level} {self.ROLE_NAMES[level]}.")
             elif name == "demote":
                 setter = getattr(self.repository, "set_group_role", None)
                 if callable(setter):
