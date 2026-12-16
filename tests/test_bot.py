@@ -489,12 +489,12 @@ class BotTests(unittest.TestCase):
 
     def test_plain_language_role_assignment_uses_replied_user(self):
         self.bind_owner_group(owner=1)
-        target = {"id": 2, "is_bot": False, "first_name": "Макс"}
+        target = {"id": 2, "is_bot": False, "first_name": "Макс", "username": "wh1tetr4sh"}
         msg = update("повысить до 3", user=1, number=75, reply_to_message={"from": target})
         self.bot.handle(msg)
         role = self.bot.repository.get_group_role(make_group_id(CHAT), 2)
         self.assertEqual(role["role"], 3)
-        self.assertIn("Младший админ", self.api.sent[-1])
+        self.assertEqual(self.api.sent[-1], "✅ (wh1tetr4sh) назначен(а) младшим админом [3]")
 
         msg = update("сними роль", user=1, number=76, reply_to_message={"from": target})
         self.bot.handle(msg)
