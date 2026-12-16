@@ -177,6 +177,42 @@ class PostgresMessageRepository:
         return {"group_id": row[0], "chat_id": int(row[1]), "title": row[2],
                 "owner_user_id": int(row[3])}
 
+
+    def set_group_role(self, group_id: UUID, user_id: int, role: int,
+                       display_name: str, assigned_by: int) -> None:
+        if int(role) not in (0, 1, 2, 3, 4):
+            raise ValueError("роль должна быть от 0 до 4")
+        with self._connection() as conn:
+            if int(role) == 0:
+                conn.execute("DELETE FROM bot_group_roles WHERE group_id = %s AND user_id = %s",
+                             (group_id, int(user_id)))
+            else:
+                conn.execute(
+                    "INSERT INTO bot_group_roles(group_id, user_id, role, display_name, assigned_by) "
+                    "VALUES (%s, %s, %s, %s, %s) ON CONFLICT (group_id, user_id) DO UPDATE SET "
+                    "role = EXCLUDED.role, display_name = EXCLUDED.display_name, "
+                    "assigned_by = EXCLUDED.assigned_by, updated_at = now()",
+                    (group_id, int(user_id), int(role), str(display_name)[:120], int(assigned_by)),
+                )
+
+    def get_group_role(self, group_id: UUID, user_id: int) -> dict[str, Any] | None:
+        with self._connection() as conn:
+            row = conn.execute(
+                "SELECT user_id, role, display_name, assigned_by FROM bot_group_roles "
+                "WHERE group_id = %s AND user_id = %s", (group_id, int(user_id))
+            ).fetchone()
+        return ({"user_id": int(row[0]), "role": int(row[1]), "display_name": row[2],
+                 "assigned_by": int(row[3])} if row else None)
+
+    def list_group_roles(self, group_id: UUID) -> list[dict[str, Any]]:
+        with self._connection() as conn:
+            rows = conn.execute(
+                "SELECT user_id, role, display_name, assigned_by FROM bot_group_roles "
+                "WHERE group_id = %s ORDER BY role DESC, display_name", (group_id,)
+            ).fetchall()
+        return [{"user_id": int(r[0]), "role": int(r[1]), "display_name": r[2],
+                 "assigned_by": int(r[3])} for r in rows]
+
     def get_group_import_sources(self, group_id: UUID) -> list[dict[str, Any]]:
         with self._connection() as conn:
             rows = conn.execute(
