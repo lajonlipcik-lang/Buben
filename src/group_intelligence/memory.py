@@ -748,6 +748,32 @@ class InMemoryMessageRepository:
             del word_bucket[key]
         return len(keys) + len(word_keys)
 
+
+    @_locked
+    def set_group_role(self, group_id: UUID, user_id: int, role: int,
+                       display_name: str, assigned_by: int) -> None:
+        if int(role) not in (0, 1, 2, 3, 4):
+            raise ValueError("роль должна быть от 0 до 4")
+        bucket = getattr(self, "_group_roles", None)
+        if bucket is None:
+            self._group_roles = bucket = {}
+        key = (str(group_id), int(user_id))
+        if role == 0:
+            bucket.pop(key, None)
+        else:
+            bucket[key] = {"user_id": int(user_id), "role": int(role),
+                           "display_name": str(display_name)[:120],
+                           "assigned_by": int(assigned_by)}
+
+    @_locked
+    def get_group_role(self, group_id: UUID, user_id: int) -> dict | None:
+        return getattr(self, "_group_roles", {}).get((str(group_id), int(user_id)))
+
+    @_locked
+    def list_group_roles(self, group_id: UUID) -> list[dict]:
+        return [dict(item) for (gid, _uid), item in getattr(self, "_group_roles", {}).items()
+                if gid == str(group_id)]
+
     @_locked
     def get_latest_position(self, group_id: UUID) -> int:
         return len(self._events.get(group_id, ()))
