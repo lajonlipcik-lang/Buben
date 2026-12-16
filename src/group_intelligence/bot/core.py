@@ -638,14 +638,15 @@ class Bot:
     def _role_for(self, chat_id: int, group_id, user_id: int) -> int:
         getter = getattr(self.repository, "get_group_role", None)
         role = getter(group_id, user_id) if callable(getter) else None
-        if role:
-            return int(role.get("role", 0))
         try:
             member = self.api.call("getChatMember", {"chat_id": chat_id, "user_id": user_id})
         except ApiError:
-            return 0
+            return int(role.get("role", 0)) if role else 0
+        # Telegram's actual creator status overrides stale role records from older versions.
         if member.get("status") == "creator":
             return 5
+        if role:
+            return int(role.get("role", 0))
         if member.get("status") == "administrator":
             return 4
         return 0
