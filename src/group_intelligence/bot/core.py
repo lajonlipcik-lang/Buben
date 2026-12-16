@@ -61,55 +61,37 @@ def mentions_name(text: str, names: list[str]) -> bool:
 def parse_moderation_request(text: str) -> tuple[str, str] | None:
     """Recognize explicit imperative moderation requests, never mere discussion."""
     value = normalize(text).strip().lower()
-    value = re.sub(r"[.!?,;:]+$", "", command_value).strip()
+    value = re.sub(r"[.!?,;:]+$", "", value).strip()
     command_value = re.sub(
-        r"\\s+(?:@[a-z0-9_]{5,32}|(?:https?://)?t\\.me/[a-z0-9_]{5,32}|tg://user\\?id=\\d{5,}|(?:user\\s*)?#?\\d{5,})$",
-        "",
-        command_value,
-        flags=re.I,
+        r"\s+(?:@[a-z0-9_]{5,32}|(?:https?://)?t\.me/[a-z0-9_]{5,32}|tg://user\?id=\d{5,}|(?:user\s*)?#?\d{5,})$",
+        "", value, flags=re.I,
     ).strip()
-    if re.fullmatch(r"кто\\s+(?:у\\s+нас\\s+)?админ(?:ы)?", command_value):
+    if re.fullmatch(r"кто\s+(?:у\s+нас\s+)?админ(?:ы)?", command_value):
         return "admins", ""
-
-    role_match = re.fullmatch(
-        r"(?:повыс(?:ь|и|ить)|назнач(?:ь|и|ить))\s+(?:его\s+|ее\s+|её\s+)?(?:до\s*)?([1-4])(?:\s*уров(?:ень|ня|ню))?",
-        value,
-    )
+    role_match = re.fullmatch(r"(?:повыс(?:ь|и|ить)|назнач(?:ь|и|ить))\s+(?:его\s+|ее\s+|её\s+)?(?:до\s*)?([1-4])(?:\s*уров(?:ень|ня|ню))?", command_value)
     if role_match:
         return "promote", role_match.group(1)
-    role_match = re.fullmatch(
-        r"пониз(?:ь|и|ить)\s+(?:его\s+|ее\s+|её\s+)?(?:до\s*)?([1-4])(?:\s*уров(?:ень|ня|ню))?",
-        value,
-    )
+    role_match = re.fullmatch(r"пониз(?:ь|и|ить)\s+(?:его\s+|ее\s+|её\s+)?(?:до\s*)?([1-4])(?:\s*уров(?:ень|ня|ню))?", command_value)
     if role_match:
         return "promote", role_match.group(1)
-    if re.fullmatch(r"(?:сним(?:и|ь|ите)\s+роль|убери\s+роль|разжалуй)", value):
+    if re.fullmatch(r"(?:сним(?:и|ь|ите)\s+роль|убери\s+роль|разжалуй)", command_value):
         return "demote", ""
-
-    # The action must be an imperative at the beginning of the whole message.
-    # Infinitives such as "зачем банить?" and discussion like "не надо мутить"
-    # must never be interpreted as moderation commands.
-    if re.fullmatch(r"(?:размут(?:ь|и|ить)?)(?:\s+(?:его|ее|её|пользователя))?", value):
+    # Imperative-only matching prevents questions and ordinary discussion from triggering moderation.
+    if re.fullmatch(r"(?:размут(?:ь|и|ить)?)(?:\s+(?:его|ее|её|пользователя))?", command_value):
         return "unmute", ""
-    if re.fullmatch(r"(?:разбан(?:ь|и|ить)?|сним(?:и|ь|ите)\s+бан)(?:\s+(?:его|ее|её|пользователя))?", value):
+    if re.fullmatch(r"(?:разбан(?:ь|и|ить)?|сним(?:и|ь|ите)\s+бан)(?:\s+(?:его|ее|её|пользователя))?", command_value):
         return "unban", ""
-    if re.fullmatch(r"(?:забань|забанить|бань|бан)(?:\s+(?:его|ее|её|пользователя))?", value):
+    if re.fullmatch(r"(?:забань|забанить|бань|бан)(?:\s+(?:его|ее|её|пользователя))?", command_value):
         return "ban", ""
-    if re.fullmatch(r"(?:замути(?:ть)?|мут(?:ни|нись|нуть|ь)?)(?:\s+(?:на\s+)?\d+\s*(?:минут(?:у|ы)?|мин|минута|час(?:а|ов)?|ч|дн(?:я|ей)?|день|д))?(?:\s+(?:его|ее|её|пользователя))?", value):
+    if re.fullmatch(r"(?:замути(?:ть)?|мут(?:ни|нись|нуть|ь)?)(?:\s+(?:на\s+)?\d+\s*(?:минут(?:у|ы)?|мин|минута|час(?:а|ов)?|ч|дн(?:я|ей)?|день|д))?(?:\s+(?:его|ее|её|пользователя))?", command_value):
         duration = ""
-        match = re.search(
-            r"(\d+)\s*(минут(?:у|ы)?|мин|минута|час(?:а|ов)?|ч|дн(?:я|ей)?|день|д)\b",
-            command_value,
-        )
+        match = re.search(r"(\d+)\s*(минут(?:у|ы)?|мин|минута|час(?:а|ов)?|ч|дн(?:я|ей)?|день|д)\b", command_value)
         if match:
             unit = match.group(2)
-            suffix = "m" if unit.startswith("мин") else (
-                "h" if unit.startswith("час") or unit == "ч" else "d"
-            )
+            suffix = "m" if unit.startswith("мин") else ("h" if unit.startswith("час") or unit == "ч" else "d")
             duration = match.group(1) + suffix
         return "mute", duration
     return None
-
 
 def remove_quoted_text(message: dict, text: str) -> str:
     """Exclude quoted snippets so quoted bot names do not trigger a reply."""
