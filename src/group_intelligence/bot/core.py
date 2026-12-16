@@ -693,11 +693,11 @@ class Bot:
 
         replied = message.get("reply_to_message") or {}
         target = replied.get("from") or {}
-        if name == "unban":
+        if name == "unban" and not target.get("id"):
             try:
                 target_id = int(argument.strip())
             except (TypeError, ValueError):
-                self._send(message, "Напиши Telegram ID: /unban 123456789")
+                self._send(message, "Укажи участника ответом на его сообщение или пришли Telegram ID.")
                 return
             target_name = str(target_id)
         else:
