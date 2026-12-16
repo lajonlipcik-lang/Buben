@@ -262,7 +262,7 @@ class Bot:
             self._owner_groups.setdefault(owner_id, {})[record["group_id"]] = record
         set_role = getattr(self.repository, "set_group_role", None)
         if callable(set_role):
-            set_role(group_id, owner_id, 4, str(creator.get("first_name") or "Владелец"), owner_id)
+            set_role(group_id, owner_id, 5, str(creator.get("first_name") or "Создатель"), owner_id)
         log.info("группа %s автоматически добавлена в управление владельца %s", chat["id"], owner_id)
 
     def _run_private(self, message, name: str, argument: str = "") -> None:
@@ -619,7 +619,13 @@ class Bot:
         return member.get("status") in ("creator", "administrator")
 
 
-    ROLE_NAMES = {1: "Модератор", 2: "Младший админ", 3: "Админ", 4: "Владелец"}
+    ROLE_NAMES = {
+        1: "Младший модератор",
+        2: "Старший модератор",
+        3: "Младший админ",
+        4: "Старший админ",
+        5: "Создатель",
+    }
 
     def _role_for(self, chat_id: int, group_id, user_id: int) -> int:
         getter = getattr(self.repository, "get_group_role", None)
@@ -631,9 +637,9 @@ class Bot:
         except ApiError:
             return 0
         if member.get("status") == "creator":
-            return 4
+            return 5
         if member.get("status") == "administrator":
-            return 3
+            return 4
         return 0
 
     @staticmethod
@@ -684,8 +690,8 @@ class Bot:
             return
 
         if name in {"promote", "demote"}:
-            if actor_role < 4:
-                self._send(message, "Повышать и снимать роли может только владелец.")
+            if actor_role < 5:
+                self._send(message, "Повышать и снимать роли может только создатель группы.")
                 return
         elif name in {"ban", "unban"}:
             if actor_role < 2:
@@ -724,15 +730,15 @@ class Bot:
                     level = int(argument.strip())
                 except (TypeError, ValueError):
                     level = 0
-                if level not in self.ROLE_NAMES:
-                    self._send(message, "Укажи уровень: /promote 1, /promote 2, /promote 3 или /promote 4.")
+                if level not in (1, 2, 3, 4):
+                    self._send(message, "Укажи уровень от 1 до 4. Пятый уровень закреплён за создателем группы.")
                     return
                 setter = getattr(self.repository, "set_group_role", None)
                 if not callable(setter):
                     self._send(message, "Хранилище ролей недоступно.")
                     return
                 setter(group_id, int(target_id), level, target_name, int(actor_id))
-                self._send(message, f"{target_name} теперь: {self.ROLE_NAMES[level]}.")
+                self._send(message, f"{target_name} теперь: {'⭐' * level} {self.ROLE_NAMES[level]}.")
             elif name == "demote":
                 setter = getattr(self.repository, "set_group_role", None)
                 if callable(setter):
