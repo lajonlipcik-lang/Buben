@@ -59,42 +59,50 @@ def mentions_name(text: str, names: list[str]) -> bool:
 
 
 def parse_moderation_request(text: str) -> tuple[str, str] | None:
-    """Recognize plain-language moderation requests; no slash commands required."""
+    """Recognize explicit imperative moderation requests, never mere discussion."""
     value = normalize(text).strip().lower()
-    if re.search(r"\bкто\s+(?:у\s+нас\s+)?админ(?:ы)?\b", value):
+    value = re.sub(r"[.!?,;:]+$", "", value).strip()
+    if re.fullmatch(r"кто\s+(?:у\s+нас\s+)?админ(?:ы)?", value):
         return "admins", ""
-    role_match = re.search(r"\b(?:повыс(?:ь|и|ить)|назнач(?:ь|и|ить))\b.*?\b(?:до\s*)?([1-4])(?:\s*уров(?:ень|ня|ню))?\b", value)
+
+    role_match = re.fullmatch(
+        r"(?:повыс(?:ь|и|ить)|назнач(?:ь|и|ить))\s+(?:его\s+|ее\s+|её\s+)?(?:до\s*)?([1-4])(?:\s*уров(?:ень|ня|ню))?",
+        value,
+    )
     if role_match:
         return "promote", role_match.group(1)
-    role_match = re.search(r"\bпониз(?:ь|и|ить)\b.*?\b(?:до\s*)?([1-4])(?:\s*уров(?:ень|ня|ню))?\b", value)
+    role_match = re.fullmatch(
+        r"пониз(?:ь|и|ить)\s+(?:его\s+|ее\s+|её\s+)?(?:до\s*)?([1-4])(?:\s*уров(?:ень|ня|ню))?",
+        value,
+    )
     if role_match:
         return "promote", role_match.group(1)
-    if re.search(r"\b(?:сним(?:и|ь|ите)\s+роль|убери\s+роль|разжалуй)\b", value):
+    if re.fullmatch(r"(?:сним(?:и|ь|ите)\s+роль|убери\s+роль|разжалуй)", value):
         return "demote", ""
-    action = None
-    if re.search(r"\b(?:размут(?:ь|и|ить)?|сним(?:и|ь|ите)\s+мут|убери\s+мут)\b", value):
-        action = "unmute"
-    elif re.search(r"\b(?:разбан(?:ь|и|ить)?|сним(?:и|ь|ите)\s+бан)\b", value):
-        action = "unban"
-    elif re.search(r"\b(?:забан(?:ь|и|ить)|бан(?:ь|и|ить)?)\b", value):
-        action = "ban"
-    elif re.search(r"\b(?:замут(?:и|ь|ить)|мут(?:ни|нись|нуть|ь)?)\b", value):
-        action = "mute"
-    if not action:
-        return None
-    duration = ""
-    if action == "mute":
+
+    # The action must be an imperative at the beginning of the whole message.
+    # Infinitives such as "зачем банить?" and discussion like "не надо мутить"
+    # must never be interpreted as moderation commands.
+    if re.fullmatch(r"(?:размут(?:ь|и|ить)?)(?:\s+(?:его|ее|её|пользователя))?", value):
+        return "unmute", ""
+    if re.fullmatch(r"(?:разбан(?:ь|и|ить)?|сним(?:и|ь|ите)\s+бан)(?:\s+(?:его|ее|её|пользователя))?", value):
+        return "unban", ""
+    if re.fullmatch(r"(?:забань|забанить|бань|бан)(?:\s+(?:его|ее|её|пользователя))?", value):
+        return "ban", ""
+    if re.fullmatch(r"(?:замути(?:ть)?|мут(?:ни|нись|нуть|ь)?)(?:\s+(?:на\s+)?\d+\s*(?:минут(?:у|ы)?|мин|минута|час(?:а|ов)?|ч|дн(?:я|ей)?|день|д))?(?:\s+(?:его|ее|её|пользователя))?", value):
+        duration = ""
         match = re.search(
-            r"(?<!\w)(\d+)\s*(минут(?:у|ы)?|мин|минута|час(?:а|ов)?|ч|дн(?:я|ей)?|день|д)\b",
+            r"(\d+)\s*(минут(?:у|ы)?|мин|минута|час(?:а|ов)?|ч|дн(?:я|ей)?|день|д)\b",
             value,
         )
         if match:
             unit = match.group(2)
-            suffix = "m" if unit.startswith(("мин",)) else (
-                "h" if unit.startswith(("час",)) or unit == "ч" else "d"
+            suffix = "m" if unit.startswith("мин") else (
+                "h" if unit.startswith("час") or unit == "ч" else "d"
             )
             duration = match.group(1) + suffix
-    return action, duration
+        return "mute", duration
+    return None
 
 
 def remove_quoted_text(message: dict, text: str) -> str:
