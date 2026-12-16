@@ -36,6 +36,13 @@ COMMANDS = [
     ("word", "исследовать слово: /word слово"),
     ("words", "словарь слов этой группы: /words"),
     ("privacy", "что бот хранит"),
+    ("admins", "кто админ: список ролей"),
+    ("promote", "повысить участника ответом: /promote 1–4"),
+    ("demote", "снять роль с участника ответом"),
+    ("mute", "замутить участника ответом: /mute 10m"),
+    ("unmute", "снять мут ответом"),
+    ("ban", "забанить участника ответом"),
+    ("unban", "разбанить по Telegram ID: /unban ID"),
     ("forget_me", "удалить мои сообщения"),
     ("remember_me", "снова сохранять мои сообщения"),
 ]
@@ -179,6 +186,9 @@ class Bot:
             record = {"group_id": str(group_id), "chat_id": int(chat["id"]),
                       "owner_user_id": owner_id, "title": title}
             self._owner_groups.setdefault(owner_id, {})[record["group_id"]] = record
+        set_role = getattr(self.repository, "set_group_role", None)
+        if callable(set_role):
+            set_role(group_id, owner_id, 4, str(creator.get("first_name") or "Владелец"), owner_id)
         log.info("группа %s автоматически добавлена в управление владельца %s", chat["id"], owner_id)
 
     def _run_private(self, message, name: str, argument: str = "") -> None:
@@ -534,6 +544,160 @@ class Bot:
             return False
         return member.get("status") in ("creator", "administrator")
 
+
+    ROLE_NAMES = {1: "Модератор", 2: "Младший админ", 3: "Админ", 4: "Владелец"}
+
+    def _role_for(self, chat_id: int, group_id, user_id: int) -> int:
+        getter = getattr(self.repository, "get_group_role", None)
+        role = getter(group_id, user_id) if callable(getter) else None
+        if role:
+            return int(role.get("role", 0))
+        try:
+            member = self.api.call("getChatMember", {"chat_id": chat_id, "user_id": user_id})
+        except ApiError:
+            return 0
+        if member.get("status") == "creator":
+            return 4
+        if member.get("status") == "administrator":
+            return 3
+        return 0
+
+    @staticmethod
+    def _member_name(user: dict) -> str:
+        name = " ".join(str(user.get(key) or "").strip() for key in ("first_name", "last_name")).strip()
+        if not name:
+            name = ("@" + str(user["username"])) if user.get("username") else str(user.get("id", "Участник"))
+        return name[:80]
+
+    def _run_moderation(self, message, name: str, argument: str, anonymous_admin: bool, group_id) -> None:
+        chat_id = int(message["chat"]["id"])
+        actor = message.get("from") or {}
+        actor_id = actor.get("id")
+        if not actor_id:
+            self._send(message, "Нужно отправить команду от своего аккаунта.")
+            return
+        actor_role = 4 if anonymous_admin else self._role_for(chat_id, group_id, int(actor_id))
+        if name == "admins":
+            try:
+                telegram_admins = self.api.call("getChatAdministrators", {"chat_id": chat_id})
+            except ApiError:
+                telegram_admins = []
+            roles = {}
+            getter = getattr(self.repository, "list_group_roles", None)
+            if callable(getter):
+                for item in getter(group_id):
+                    roles[int(item["user_id"])] = item
+            for item in telegram_admins:
+                user = item.get("user") or {}
+                uid = user.get("id")
+                if uid is None:
+                    continue
+                status = item.get("status")
+                roles.setdefault(int(uid), {
+                    "user_id": int(uid), "role": 4 if status == "creator" else 3,
+                    "display_name": self._member_name(user),
+                })
+            if not roles:
+                self._send(message, "Пока список администраторов пуст.")
+                return
+            lines = []
+            for uid, item in sorted(roles.items(), key=lambda pair: (-int(pair[1].get("role", 0)), pair[1].get("display_name", "").casefold())):
+                level = int(item.get("role", 0))
+                if level not in self.ROLE_NAMES:
+                    continue
+                lines.append(f"• {self.ROLE_NAMES[level]} — {item.get('display_name') or uid}")
+            self._send(message, "Кто админ в этой группе:\n" + ("\n".join(lines) or "Пока никого нет."))
+            return
+
+        if name in {"promote", "demote"}:
+            if actor_role < 4:
+                self._send(message, "Повышать и снимать роли может только владелец.")
+                return
+        elif name in {"ban", "unban"}:
+            if actor_role < 2:
+                self._send(message, "Для бана нужен уровень 2 или выше.")
+                return
+        elif actor_role < 1:
+            self._send(message, "У тебя нет прав модератора.")
+            return
+
+        replied = message.get("reply_to_message") or {}
+        target = replied.get("from") or {}
+        if name == "unban":
+            try:
+                target_id = int(argument.strip())
+            except (TypeError, ValueError):
+                self._send(message, "Напиши Telegram ID: /unban 123456789")
+                return
+            target_name = str(target_id)
+        else:
+            target_id = target.get("id")
+            target_name = self._member_name(target) if target else ""
+            if not target_id:
+                self._send(message, "Ответь командой на сообщение нужного участника.")
+                return
+            if target.get("is_bot") or int(target_id) == int(actor_id):
+                self._send(message, "С этим участником так нельзя.")
+                return
+            target_role = self._role_for(chat_id, group_id, int(target_id))
+            if target_role >= actor_role:
+                self._send(message, "Нельзя менять роль или применять наказание к участнику с равным или более высоким уровнем.")
+                return
+
+        try:
+            if name == "promote":
+                try:
+                    level = int(argument.strip())
+                except (TypeError, ValueError):
+                    level = 0
+                if level not in self.ROLE_NAMES:
+                    self._send(message, "Укажи уровень: /promote 1, /promote 2, /promote 3 или /promote 4.")
+                    return
+                setter = getattr(self.repository, "set_group_role", None)
+                if not callable(setter):
+                    self._send(message, "Хранилище ролей недоступно.")
+                    return
+                setter(group_id, int(target_id), level, target_name, int(actor_id))
+                self._send(message, f"{target_name} теперь: {self.ROLE_NAMES[level]}.")
+            elif name == "demote":
+                setter = getattr(self.repository, "set_group_role", None)
+                if callable(setter):
+                    setter(group_id, int(target_id), 0, target_name, int(actor_id))
+                self._send(message, f"Роль {target_name} снята.")
+            elif name == "mute":
+                duration = re.fullmatch(r"(?:(\d+)([mhd]))?", argument.strip().casefold())
+                amount, unit = (int(duration.group(1)), duration.group(2)) if duration and duration.group(1) else (10, "m")
+                seconds = amount * {"m": 60, "h": 3600, "d": 86400}[unit]
+                if amount < 1 or seconds > 366 * 86400:
+                    self._send(message, "Срок мута: от 1 минуты до 366 дней. Например /mute 10m.")
+                    return
+                self.api.call("restrictChatMember", {"chat_id": chat_id, "user_id": int(target_id),
+                    "until_date": int(self.now()) + seconds, "use_independent_chat_permissions": True,
+                    "permissions": {"can_send_messages": False, "can_send_audios": False,
+                        "can_send_documents": False, "can_send_photos": False, "can_send_videos": False,
+                        "can_send_video_notes": False, "can_send_voice_notes": False,
+                        "can_send_polls": False, "can_send_other_messages": False,
+                        "can_add_web_page_previews": False}})
+                self._send(message, f"{target_name} получил мут на {amount}{unit}.")
+            elif name == "unmute":
+                self.api.call("restrictChatMember", {"chat_id": chat_id, "user_id": int(target_id),
+                    "use_independent_chat_permissions": True,
+                    "permissions": {"can_send_messages": True, "can_send_audios": True,
+                        "can_send_documents": True, "can_send_photos": True, "can_send_videos": True,
+                        "can_send_video_notes": True, "can_send_voice_notes": True,
+                        "can_send_polls": True, "can_send_other_messages": True,
+                        "can_add_web_page_previews": True}})
+                self._send(message, f"Мут с {target_name} снят.")
+            elif name == "ban":
+                self.api.call("banChatMember", {"chat_id": chat_id, "user_id": int(target_id)})
+                self._send(message, f"{target_name} забанен.")
+            elif name == "unban":
+                self.api.call("unbanChatMember", {"chat_id": chat_id, "user_id": int(target_id), "only_if_banned": True})
+                self._send(message, f"Бан с {target_name} снят.")
+        except ApiError as error:
+            log.warning("не удалось выполнить действие модерации %s: %s", name, error)
+            self._send(message, "Telegram не выполнил действие. Проверь, что Бубен — администратор группы и у него есть право блокировать участников.")
+
     def _run(self, message, name, argument, anonymous_admin) -> None:
         if name not in {c for c, _ in COMMANDS} | {"start"}:
             return
@@ -542,6 +706,9 @@ class Bot:
             self._send(message, "Эта команда только для админов.")
             return
         group_id = make_group_id(chat)
+        if name in {"admins", "promote", "demote", "mute", "unmute", "ban", "unban"}:
+            self._run_moderation(message, name, argument, anonymous_admin, group_id)
+            return
 
         if name == "start":
             names = self.state.names.get(chat, DEFAULT_NAMES)
