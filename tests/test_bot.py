@@ -18,7 +18,8 @@ HELLO_RESPONSES = {HELLO, "О, здорово, привет! Как сам? 😄
 
 class FakeApi:
     def __init__(self):
-        self.sent, self.sent_params, self.admins, self.updates = [], [], {1}, []\n        self.actions = []
+        self.sent, self.sent_params, self.admins, self.updates = [], [], {1}, []
+        self.actions = []
         self.file_content = b""
 
     def download_file(self, file_id, max_bytes=20 * 1024 * 1024):
@@ -27,7 +28,11 @@ class FakeApi:
         return self.file_content
 
     def call(self, method, params=None, timeout=20):
-        if method in {"restrictChatMember", "banChatMember", "unbanChatMember"}:\n            self.actions.append((method, params))\n            return True\n        if method == "sendMessage":\n            self.sent.append(params["text"])
+        if method in {"restrictChatMember", "banChatMember", "unbanChatMember"}:
+            self.actions.append((method, params))
+            return True
+        if method == "sendMessage":
+            self.sent.append(params["text"])
             self.sent_params.append(params)
             return {
                 "message_id": 800 + len(self.sent),
