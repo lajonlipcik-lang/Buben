@@ -624,6 +624,40 @@ class BotTests(unittest.TestCase):
         self.assertIn(self.api.sent[0], HELLO_RESPONSES)
 
 
+    def test_unknown_slash_command_is_stored(self):
+        self.say("/foo bar", number=1)
+        stored = self.stored()
+        self.assertEqual(len(stored), 1)
+        self.assertEqual(stored[0].text, "/foo bar")
+        self.assertEqual(self.api.sent, [])
+
+    def test_command_for_other_bot_is_stored(self):
+        self.say("/help@OtherBot", number=1)
+        self.assertEqual(len(self.stored()), 1)
+        self.assertEqual(self.api.sent, [])
+
+    def test_edit_of_known_command_is_stored(self):
+        self.say("/status", number=1)
+        self.say("/analyze", number=1, kind="edited_message")
+        stored = self.stored()
+        self.assertEqual(len(stored), 1)
+        self.assertEqual(stored[0].text, "/analyze")
+
+    def test_moderation_without_target_is_stored(self):
+        self.say("Бань", number=1)
+        self.assertEqual(len(self.stored()), 1)
+        self.assertIn("Укажи участника", self.api.sent[-1])
+
+    def test_admin_roster_strips_username_from_display_name(self):
+        self.bind_owner_group(owner=1)
+        group_id = make_group_id(CHAT)
+        self.bot.repository.set_group_role(group_id, 2, 1, "Макс (@wh1tetr4sh)", 1)
+        self.say("Кто админ?", user=1, number=72)
+        text = self.api.sent[-1]
+        self.assertNotIn("@", text)
+        self.assertIn("Макс", text)
+
+
 class ApiTests(unittest.TestCase):
     def test_download_file_is_bounded(self):
         calls = []

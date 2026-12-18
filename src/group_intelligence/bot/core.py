@@ -48,6 +48,10 @@ PRIVATE_COMMANDS = [
 ]
 ADMIN_COMMANDS = {"teacherstatus"}
 
+# Команды, которые бот обслуживает как команды. Неизвестные строки
+# вида /foo или /foo@otherbot считаются обычным сообщением и сохраняются.
+KNOWN_COMMANDS = frozenset(command for command, _ in COMMANDS)
+
 
 def normalize(text: str) -> str:
     return text.casefold().replace("ё", "е")
@@ -171,9 +175,9 @@ class Bot:
         text = message.get("text") or message.get("caption") or ""
         command = self._command(text)
 
-        if command:
-            if not edited:
-                self._run(message, *command, anonymous_admin)
+        if command and command[0] in KNOWN_COMMANDS and not edited:
+            # Известная команда: обрабатываем и не сохраняем как историю.
+            self._run(message, *command, anonymous_admin)
             return
         if not edited and text and self._handle_natural_moderation(message, text, anonymous_admin):
             return
@@ -223,7 +227,9 @@ class Bot:
                 target = {"id": int(id_match.group(1)), "first_name": id_match.group(1)}
         if not target:
             self._send(message, "Укажи участника: ответь на его сообщение, отметь его через Telegram или пришли его ID/ссылку. По одному имени я не буду выбирать человека наугад.")
-            return True
+            # Целевая модерация не найдена: сообщение не является обработанным
+            # командой, поэтому оно должно остаться в истории группы.
+            return False
         if target:
             proxy = dict(message)
             proxy["reply_to_message"] = {"from": target}
@@ -701,7 +707,7 @@ class Bot:
                 # Always show the person's Telegram display name, never @username.
                 label = self._member_name(user) if user else str(item.get("display_name") or "Участник")
                 # Older role records may contain a username appended to display_name.
-                label = re.sub(r"\\s+\\(@[A-Za-z0-9_]{5,32}\\)$", "", label).strip()
+                label = re.sub(r"\s+\(@[A-Za-z0-9_]{5,32}\)$", "", label).strip()
                 grouped[level].append((label[:80] or "Участник", int(uid)))
 
             lines = ["Кто админ в этой группе:", ""]

@@ -75,7 +75,8 @@ def main() -> None:
     offset, delay = 0, 1
     while True:
         try:
-            offset, delay = poll(api, bot, offset), 1
+            offset = poll(api, bot, offset)
+            delay = 1  # успех polling: сбрасываем паузу
         except ApiError as error:
             if error.code in (401, 404):
                 sys.exit("Telegram отклонил токен")
