@@ -172,8 +172,6 @@ class Bot:
         anonymous_admin = (message.get("sender_chat") or {}).get("id") == chat
         if user.get("is_bot") and not anonymous_admin:
             return
-        text = message.get("text") or message.get("caption") or ""
-        command = self._command(text)
 
         if command and command[0] in KNOWN_COMMANDS and not edited:
             # Известная команда: обрабатываем и не сохраняем как историю.

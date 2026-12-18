@@ -469,7 +469,7 @@ class BotTests(unittest.TestCase):
         self.bot.handle(msg)
         role = self.bot.repository.get_group_role(make_group_id(CHAT), 2)
         self.assertEqual(role["role"], 2)
-        self.assertIn("Старший модератор", self.api.sent[-1])
+        self.assertIn("✅ (Макс) назначен(а) старшим модератором [2]", self.api.sent[-1])
         self.say("Кто админ?", user=1, number=72)
         self.assertIn("Создатель", self.api.sent[-1])
         self.assertIn("Макс", self.api.sent[-1])
