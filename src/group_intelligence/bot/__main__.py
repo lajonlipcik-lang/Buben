@@ -83,6 +83,11 @@ def main() -> None:
             log.warning("%s", error)  # 409: запущена вторая копия бота
             time.sleep(error.retry_after or delay)
             delay = min(delay * 2, 60)
+        except Exception as error:
+            # Сетевые/временные сбои не должны ронять процесс; растём паузу.
+            log.warning("polling error: %s", error)
+            time.sleep(delay)
+            delay = min(delay * 2, 60)
 
 
 if __name__ == "__main__":

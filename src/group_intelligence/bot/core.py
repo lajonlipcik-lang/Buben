@@ -160,7 +160,8 @@ class Bot:
             owner_id = user.get("id")
             if not owner_id or user.get("is_bot"):
                 return
-            if command and not edited:
+            # Игнорируем команды, адресованные другому боту (name == "").
+            if command and command[0] and not edited:
                 self._run_private(message, *command)
             if message.get("document") and not edited:
                 self._receive_private_upload(message, int(owner_id))
@@ -225,9 +226,18 @@ class Bot:
                 target = {"id": int(id_match.group(1)), "first_name": id_match.group(1)}
         if not target:
             self._send(message, "Укажи участника: ответь на его сообщение, отметь его через Telegram или пришли его ID/ссылку. По одному имени я не буду выбирать человека наугад.")
-            # Целевая модерация не найдена: сообщение не является обработанным
-            # командой, поэтому оно должно остаться в истории группы.
-            return False
+            # Целевая модерация не выполнена (нет цели): сохраняем сообщение в истории
+            # группы как обычное, но не запускаем реакцию/ответ бота на него.
+            user = message.get("from") or {}
+            chat = int(message["chat"]["id"])
+            if user.get("id") and user.get("username"):
+                usernames = self._seen_usernames.setdefault(chat, {})
+                username = user["username"].casefold()
+                if usernames.get(username) != dict(user):
+                    usernames[username] = dict(user)
+                    self.state.save()
+            self._store(message, user, learn_words=False)
+            return True
         if target:
             proxy = dict(message)
             proxy["reply_to_message"] = {"from": target}
