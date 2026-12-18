@@ -74,7 +74,7 @@ class ResponseEngine:
             )
         return random.choice(replies)
 
-    def _build_context(self, history: list, *, replied_to_text: str = "", bot_name: str = "", current_text: str = "") -> list[Utterance]:
+    def _build_context(self, history: list, *, replied_to_text: str = "", bot_name: str = "", current_text: str = "", speaker_name: str = "") -> list[Utterance]:
         ctx = []
         current_norm = normalize_text(current_text)
         for message in history[-12:]:
@@ -89,15 +89,17 @@ class ResponseEngine:
                 continue
             author = str(getattr(message, "author_name", "") or "")
             is_bot = False
+            if bot_name and author and normalize_text(author) == normalize_text(bot_name):
+                is_bot = True
             ctx.append(Utterance(text=text, author=author, is_bot=is_bot,
                                  reply_to_text=str(getattr(message, "reply_to_text", "") or "")))
         if replied_to_text.strip():
             # Ensure the replied-to bot message is present as the freshest bot turn.
             if not ctx or normalize_text(ctx[-1].text) != normalize_text(replied_to_text):
-                ctx.append(Utterance(text=replied_to_text.strip(), author="Бубен", is_bot=True))
+                ctx.append(Utterance(text=replied_to_text.strip(), author=bot_name or "Бубен", is_bot=True))
         return ctx[-10:]
 
-    def _local_answer(self, group_id, query: str, *, context: list[Utterance], history: list) -> tuple[str | None, float]:
+    def _local_answer(self, group_id, query: str, *, context: list[Utterance], history: list, speaker_name: str = "") -> tuple[str | None, float]:
         learned = self.repository.get_learned_replies(group_id) if hasattr(self.repository, "get_learned_replies") else []
         # Shared examples are stored for cross-group knowledge, but must not be
         # exposed as direct reply templates in another chat.
@@ -267,7 +269,7 @@ class ResponseEngine:
                 )
                 if trained_reply and trained_reply.casefold().strip() != parent.strip():
                     return trained_reply
-                local_ctx = self._build_context(history, replied_to_text=replied_to_text, current_text=query)
+                local_ctx = self._build_context(history, replied_to_text=replied_to_text, current_text=query, speaker_name=speaker_name, bot_name='Бубен')
                 local_answer, _confidence = self._local_answer(group_id, query, context=local_ctx, history=history)
                 if local_answer and local_answer.casefold().strip() != parent.strip():
                     return local_answer
@@ -354,7 +356,7 @@ class ResponseEngine:
 
         # Local brain: BM25 retrieval over learned examples + message evidence.
         # This is the main offline path when Groq is unavailable.
-        local_ctx = self._build_context(history, replied_to_text=replied_to_text, current_text=query)
+        local_ctx = self._build_context(history, replied_to_text=replied_to_text, current_text=query, speaker_name=speaker_name, bot_name='Бубен')
         local_answer, confidence = self._local_answer(group_id, query, context=local_ctx, history=history)
         if local_answer:
             return local_answer
