@@ -9,6 +9,10 @@ from collections import Counter, deque
 from ..analysis import ConversationAnalyzer
 from ..analysis.lexicon import classify_phrase
 from ..analysis.vocabulary import classify_word, extract_word_observations, normalize_word
+from ..analysis.local_nlu import (
+    Utterance, build_context_text, choose_best_answer, detect_intent,
+    make_clarification, normalize_text,
+)
 from ..training import choose_reply
 from ..ids import make_group_id
 
@@ -69,6 +73,42 @@ class ResponseEngine:
                 "Да иди ты со своими предъявами. Есть что сказать — говори нормально."
             )
         return random.choice(replies)
+
+    def _build_context(self, history: list, *, replied_to_text: str = "", bot_name: str = "", current_text: str = "") -> list[Utterance]:
+        ctx = []
+        current_norm = normalize_text(current_text)
+        for message in history[-12:]:
+            text = str(getattr(message, "text", "") or "").strip()
+            if not text:
+                continue
+            # Exclude the current message itself from context.
+            t_norm = normalize_text(text)
+            if current_norm and t_norm == current_norm:
+                continue
+            if current_norm and current_norm in t_norm and len(t_norm) - len(current_norm) <= 40:
+                continue
+            author = str(getattr(message, "author_name", "") or "")
+            is_bot = False
+            ctx.append(Utterance(text=text, author=author, is_bot=is_bot,
+                                 reply_to_text=str(getattr(message, "reply_to_text", "") or "")))
+        if replied_to_text.strip():
+            # Ensure the replied-to bot message is present as the freshest bot turn.
+            if not ctx or normalize_text(ctx[-1].text) != normalize_text(replied_to_text):
+                ctx.append(Utterance(text=replied_to_text.strip(), author="Бубен", is_bot=True))
+        return ctx[-10:]
+
+    def _local_answer(self, group_id, query: str, *, context: list[Utterance], history: list) -> tuple[str | None, float]:
+        learned = self.repository.get_learned_replies(group_id) if hasattr(self.repository, "get_learned_replies") else []
+        # Shared examples are stored for cross-group knowledge, but must not be
+        # exposed as direct reply templates in another chat.
+        answer, confidence, _debug = choose_best_answer(
+            query,
+            learned=learned,
+            shared=(),
+            context=context,
+            messages=history[-200:],
+        )
+        return answer, confidence
 
     def research_word(self, chat_id: int, raw_word: str) -> str:
         """Explain how a word is categorized and how often it appears in this group."""
@@ -220,6 +260,10 @@ class ResponseEngine:
                 )
                 if trained_reply and trained_reply.casefold().strip() != parent.strip():
                     return trained_reply
+                local_ctx = self._build_context(history, replied_to_text=replied_to_text, current_text=query)
+                local_answer, _confidence = self._local_answer(group_id, query, context=local_ctx, history=history)
+                if local_answer and local_answer.casefold().strip() != parent.strip():
+                    return local_answer
             fallbacks = (
                 "Не совсем понял, что ты имеешь в виду. Можешь пояснить?",
                 "Кажется, я не уловил мысль. Скажи немного подробнее 🙂",
@@ -258,6 +302,7 @@ class ResponseEngine:
         trained_reply = choose_reply(query, learned, context=context)
         if trained_reply:
             return trained_reply
+
         if re.search(r"\b(сколько|количество)\b.*\b(сообщени|сообщений|сообщения)\b", query):
             count = sum(1 for _ in self.repository.iter_messages(group_id))
             return f"В чате уже {count} сообщений."
@@ -299,6 +344,18 @@ class ResponseEngine:
             )
         if re.fullmatch(r"(?:нормально|норм|ничего|хорошо|отлично|неплохо|пойдет)", query):
             return random.choice(("Понял 🙂", "Ну и отлично.", "Ясно.", "Хорошо, понял тебя."))
+
+        # Local brain: BM25 retrieval over learned examples + message evidence.
+        # This is the main offline path when Groq is unavailable.
+        local_ctx = self._build_context(history, replied_to_text=replied_to_text, current_text=query)
+        local_answer, confidence = self._local_answer(group_id, query, context=local_ctx, history=history)
+        if local_answer:
+            return local_answer
+
+        # If we had candidates but low confidence, ask for clarification instead of guessing.
+        if confidence > 0:
+            return make_clarification(query, context=local_ctx)
+
         return random.choice((
             "Не совсем уловил мысль. Можешь пояснить?",
             "Понял не до конца — расскажи чуть подробнее.",
