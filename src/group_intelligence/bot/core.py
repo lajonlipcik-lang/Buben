@@ -572,11 +572,14 @@ class Bot:
             return
         # _react is reached only for a name mention or a reply to Buben.
         # Never gate explicit user intent behind a chat cooldown.
+        speaker = message.get("from") or {}
+        speaker_name = " ".join(filter(None, (speaker.get("first_name"), speaker.get("last_name")))).strip()
         reply = self.responses.respond(
             chat, text, names,
             reply_to_bot=replied_to,
             replied_to_text=str((message.get("reply_to_message") or {}).get("text") or ""),
-            use_llm=(message.get("from") or {}).get("id") not in self.state.opted_out,
+            use_llm=speaker.get("id") not in self.state.opted_out,
+            speaker_name=speaker_name,
         )
         user = message.get("from") or {}
         reply = self._occasionally_address_by_name(reply, user)

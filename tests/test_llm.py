@@ -91,7 +91,10 @@ class GroqResponderTests(unittest.TestCase):
         )
         self.assertEqual(answer, "Сам на себя посмотри, умник")
         self.assertIn("прямо оскорбляет", fake.kwargs["interaction_hint"])
-        self.assertIn("Последняя реплика Бубена", fake.kwargs["context"][-1])
+        self.assertTrue(
+            any(label in fake.kwargs["context"][-1] for label in ("Последняя реплика Бубена", "Бубен (ты):")),
+            fake.kwargs["context"][-1],
+        )
 
     def test_insult_detector_handles_colloquial_variants(self):
         engine = ResponseEngine(InMemoryMessageRepository())

@@ -144,7 +144,7 @@ class ResponseEngine:
 
     def respond(self, chat_id: int, text: str, names: list[str], *,
                 reply_to_bot: bool = False, replied_to_text: str = "",
-                use_llm: bool = True) -> str:
+                use_llm: bool = True, speaker_name: str = "") -> str:
         group_id = make_group_id(chat_id)
         query = _clean_query(text, names)
         learned = self.repository.get_learned_replies(group_id) if hasattr(self.repository, "get_learned_replies") else []
@@ -178,9 +178,15 @@ class ResponseEngine:
                     self.repository.get_teacher_observations(group_id, limit=8)
                     if hasattr(self.repository, "get_teacher_observations") else []
                 )
-                llm_context = list(previous[-10:])
+                llm_context = []
+                for msg in history[:-1][-10:]:
+                    mtext = str(getattr(msg, "text", "") or "").strip()
+                    if not mtext:
+                        continue
+                    author = str(getattr(msg, "author_name", "") or "Участник")
+                    llm_context.append(f"{author}: {mtext[:500]}")
                 if replied_to_text.strip():
-                    llm_context.append("Последняя реплика Бубена: " + replied_to_text[:500])
+                    llm_context.append("Бубен (ты): " + replied_to_text[:500])
                 answer = self.llm.generate_reply(
                     query,
                     context=llm_context,
@@ -191,6 +197,7 @@ class ResponseEngine:
                         "в том же разговорном регистре. Не уходи в уточнения и не отвечай вежливым шаблоном."
                         if insult_word else ""
                     ),
+                    speaker_name=speaker_name,
                 )
                 if isinstance(answer, str) and answer.strip():
                     return answer.strip()
