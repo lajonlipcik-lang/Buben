@@ -1,0 +1,4 @@
+{
+  "image": "mcr.microsoft.com/devcontainers/universal:2",
+  "postStartCommand": "bash -lc 'if [ ! -x \"$HOME/.opencode/bin/opencode\" ]; then echo \"OpenCode is not installed at $HOME/.opencode/bin/opencode\" >&2; exit 1; fi; \"$HOME/.opencode/bin/opencode\" service start'"
+}
