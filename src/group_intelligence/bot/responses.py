@@ -11,7 +11,7 @@ from ..analysis.lexicon import classify_phrase
 from ..analysis.vocabulary import classify_word, extract_word_observations, normalize_word
 from ..analysis.local_nlu import (
     Utterance, build_context_text, choose_best_answer, detect_intent,
-    make_clarification, normalize_text, stem,
+    make_clarification, normalize_text, rank_learned_candidates, stem, tokenize,
 )
 from ..training import choose_reply
 from ..ids import make_group_id
@@ -58,6 +58,40 @@ def _clean_query(text: str, names: list[str]) -> str:
     return " ".join(value.split()).strip(" ,.!?;:")
 
 
+def retrieve_shared_knowledge(repository, query: str, history=()):
+    """Retrieve only deliberately shared, cross-group knowledge for a private chat."""
+    utterances = [
+        Utterance(
+            text=str(content or "")[:500],
+            author="Пользователь" if role == "user" else "Бубен",
+            is_bot=(role == "assistant"),
+        )
+        for role, content in list(history)[-10:] if str(content or "").strip()
+    ]
+    get_examples = getattr(repository, "get_shared_learned_replies", None)
+    examples = get_examples(limit=5000) if callable(get_examples) else []
+    ranked = rank_learned_candidates(
+        query, examples, context=utterances, limit=6, source="shared"
+    )
+    relevant_examples = [
+        {"prompt": item.prompt, "reply": item.reply, "intent": item.intent,
+         "occurrences": int(item.meta.get("occurrences") or 0)}
+        for item in ranked
+    ]
+    get_words = getattr(repository, "get_shared_word_knowledge", None)
+    words = []
+    if callable(get_words):
+        terms = list(dict.fromkeys(tokenize(query)))[:20]
+        words = get_words(terms, limit=12)
+    observations = [
+        f"Общее наблюдение Бубена: слово «{item['word']}» относится к категории "
+        f"«{item['category']}»; встречалось примерно {item['occurrences']} раз "
+        f"в {item['group_count']} группах."
+        for item in words
+    ]
+    return relevant_examples, observations, utterances
+
+
 class ResponseEngine:
     """Small deterministic responder backed by the group's persisted history."""
 
@@ -65,6 +99,44 @@ class ResponseEngine:
         self.repository = repository
         self.analyzer = ConversationAnalyzer(repository)
         self.llm = None
+
+    def respond_shared(self, text: str, history=()) -> str:
+        """Answer a private Mini App turn from the shared offline knowledge base."""
+        query = str(text or "").strip()
+        utterances = [
+            Utterance(
+                text=str(content or "")[:500],
+                author="Пользователь" if role == "user" else "Бубен",
+                is_bot=(role == "assistant"),
+            )
+            for role, content in list(history)[-10:] if str(content or "").strip()
+        ]
+        research = re.search(
+            r"(?:исследуй|изучи|разбери)\\s+(?:это\\s+)?(?:слово\\s+)?([a-zа-яё0-9-]+)|"
+            r"(?:что значит|что за слово|значение слова)\\s+([a-zа-яё0-9-]+)",
+            query, re.I,
+        )
+        if research:
+            word = normalize_word(next((part for part in research.groups() if part), ""))
+            lookup = getattr(self.repository, "get_shared_word_knowledge", None)
+            rows = lookup([word], limit=1) if callable(lookup) else []
+            if rows:
+                item = rows[0]
+                return (
+                    f"В общей базе Бубена слово «{word}» относится к категории "
+                    f"«{item['category']}». Оно встречалось примерно {item['occurrences']} раз "
+                    f"в {item['group_count']} группах."
+                )
+            return (f"В общей базе Бубена пока нет наблюдений о слове «{word}». "
+                    f"По словарю оно относится к категории «{classify_word(word)}».")
+        get_examples = getattr(self.repository, "get_shared_learned_replies", None)
+        shared = get_examples(limit=5000) if callable(get_examples) else []
+        answer, _confidence, _debug = choose_best_answer(
+            query, shared=shared, context=utterances, messages=(),
+        )
+        if answer:
+            return answer
+        return make_clarification(query, context=utterances)
 
     @staticmethod
     def _insult_word(query: str) -> str | None:
