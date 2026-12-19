@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 from .api import ApiError, BotApi
-from .core import COMMANDS, PRIVATE_COMMANDS, Bot
+from .core import COMMANDS, Bot
 from .state import State
 from ..postgres import PostgresMessageRepository
 
@@ -45,12 +45,13 @@ def main() -> None:
     api.call("deleteWebhook")
     # Clear the global fallback so private-only commands never leak into group menus.
     api.call("setMyCommands", {"commands": [], "scope": {"type": "default"}})
+    visible_commands = [{"command": c, "description": d} for c, d in COMMANDS]
     api.call("setMyCommands", {
-        "commands": [{"command": c, "description": d} for c, d in COMMANDS],
+        "commands": visible_commands,
         "scope": {"type": "all_group_chats"},
     })
     api.call("setMyCommands", {
-        "commands": [{"command": c, "description": d} for c, d in PRIVATE_COMMANDS],
+        "commands": visible_commands,
         "scope": {"type": "all_private_chats"},
     })
     bot = Bot(api, state, me["username"], repository=repository)
@@ -75,6 +76,17 @@ def main() -> None:
         log.info("GROQ_API_KEY is not set; offline word/reply learning remains active")
     from .webapp import start_miniapp_server
     start_miniapp_server(repository, token, responder=responder)
+    miniapp_url = os.environ.get("MINIAPP_URL", "").strip()
+    if miniapp_url:
+        if not miniapp_url.startswith("https://"):
+            sys.exit("MINIAPP_URL должен начинаться с https://")
+        api.call("setChatMenuButton", {"menu_button": {
+            "type": "web_app", "text": "Открыть Бубен",
+            "web_app": {"url": miniapp_url},
+        }})
+        log.info("кнопка Mini App настроена: %s", miniapp_url)
+    else:
+        log.warning("MINIAPP_URL не задан: кнопка Mini App в меню Telegram не включена")
     log.info("запущен; принимает любые группы и супергруппы")
     offset, delay = 0, 1
     while True:
