@@ -197,9 +197,8 @@ class BotTests(unittest.TestCase):
 
     def test_only_privacy_condition_and_model_commands_are_enabled(self):
         from group_intelligence.bot.core import PRIVATE_COMMANDS
-        expected = {"privacy", "condition", "model"}
-        self.assertEqual({name for name, _ in COMMANDS}, expected)
-        self.assertEqual({name for name, _ in PRIVATE_COMMANDS}, expected)
+        self.assertEqual({name for name, _ in COMMANDS}, {"privacy", "condition", "model"})
+        self.assertEqual(PRIVATE_COMMANDS, [("models", "доступные режимы Бубена")])
         for command, expected_text in (
             ("/privacy", "Политика конфиденциальности"),
             ("/condition", "Условия использования"),
@@ -207,6 +206,12 @@ class BotTests(unittest.TestCase):
         ):
             self.say(command)
             self.assertIn(expected_text, self.api.sent[-1])
+        before = len(self.api.sent)
+        for command in ("/privacy", "/condition", "/model", "/start", "/help", "/groups"):
+            self.private_say(command)
+        self.assertEqual(len(self.api.sent), before)
+        self.private_say("/models")
+        self.assertIn("Buben Human", self.api.sent[-1])
 
     def test_disabled_commands_are_ignored_in_groups_and_private_chats(self):
         before = len(self.api.sent)
