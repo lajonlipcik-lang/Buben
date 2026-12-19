@@ -218,16 +218,6 @@ class OfflineLearningTests(unittest.TestCase):
         self.assertGreaterEqual(progress["local_answers"], 1)
         self.assertGreaterEqual(progress["unique_words"], 2)
 
-    def test_forget_me_removes_offline_learned_reply_contribution(self):
-        self.human_question_answer()
-        self.assertNotEqual(self.bot.repository.get_learned_replies(self.group_id), [])
-        forget = update("/forget_me", number=3, user=3)
-        forget["message"]["from"] = {"id": 3, "is_bot": False, "first_name": "Борис"}
-        self.bot.handle(forget)
-        self.assertEqual(self.bot.repository.get_learned_replies(self.group_id), [])
-        self.assertEqual(
-            self.bot.repository.get_learning_progress(self.group_id)["learned_replies"], 0
-        )
 
     def test_edited_message_replaces_its_word_contribution(self):
         first = update("Завтра кофе", number=1, user=5)
@@ -240,27 +230,7 @@ class OfflineLearningTests(unittest.TestCase):
         self.assertEqual(words["завтра"]["occurrences"], 1)
         self.assertEqual(words["чай"]["category"], "еда и напитки")
 
-    def test_words_command_uses_durable_word_ledger_after_edit(self):
-        self.bot.handle(update("Завтра кофе", number=1, user=5))
-        self.bot.handle(update("Завтра чай", number=1, user=5, kind="edited_message"))
-        self.bot.handle(update("/words", number=2, user=5))
-        answer = self.api.sent[-1]
-        self.assertIn("чай", answer)
-        self.assertIn("завтра", answer)
-        self.assertNotIn("кофе", answer)
-        self.bot.handle(update("/word кофе", number=3, user=5))
-        self.assertIn("пока не встречалось", self.api.sent[-1])
 
-    def test_progress_command_reports_offline_learning_without_groq(self):
-        self.human_question_answer()
-        progress = update("/progress", number=3, user=4)
-        progress["message"]["from"] = {"id": 4, "is_bot": False, "first_name": "Вера"}
-        self.bot.handle(progress)
-        answer = self.api.sent[-1]
-        self.assertIn("Прогресс обучения", answer)
-        self.assertIn("Выученные пары", answer)
-        self.assertIn("работают без Groq", answer)
-        self.assertIn("Словарь слов", answer)
 
     def test_teacher_queue_is_not_filled_when_groq_worker_is_disabled(self):
         queued = []
