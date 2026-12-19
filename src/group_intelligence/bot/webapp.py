@@ -132,7 +132,7 @@ class MiniAppHandler(BaseHTTPRequestHandler):
         return value
 
     def _is_region_blocked(self) -> bool:
-        """Block requests whose public client IP geolocates to Russia."""
+        """Block requests whose public client IP geolocates to a restricted country."""
         forwarded = self.headers.get("X-Forwarded-For", "")
         candidate = forwarded.split(",", 1)[0].strip() if forwarded else ""
         if not candidate:
@@ -148,7 +148,7 @@ class MiniAppHandler(BaseHTTPRequestHandler):
             # Railway's proxy headers should carry the public client IP.
             log.warning("Regional check received a non-public client IP")
             return False
-        return _country_for_ip(str(address)) == "RU"
+        return _country_for_ip(str(address)) in {"RU", "US", "GB"}
 
     def _user(self):
         header = self.headers.get("X-Telegram-Init-Data", "")
