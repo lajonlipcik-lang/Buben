@@ -501,7 +501,7 @@ function rename(c,d,b){const i=document.createElement('input');i.className='rn';
 function renderHist(){const h=$('#hist');h.innerHTML='';
  const hd=document.createElement('div');hd.className='hl hh';hd.innerHTML='<span>'+(chats.length?'История':'Пока нет чатов')+'</span>';
  if(chats.length){const cl=document.createElement('button');cl.className='clr';cl.textContent='Очистить';let arm=0;
-  cl.onclick=()=>{if(!arm){arm=1;cl.textContent='Точно?';cl.classList.add('arm');setTimeout(()=>{arm=0;cl.textContent='Очистить';cl.classList.remove('arm')},2500);return}chats=[];save();reset()};hd.appendChild(cl)}
+  cl.onclick=()=>{if(!arm){arm=1;cl.textContent='Точно?';cl.classList.add('arm');setTimeout(()=>{arm=0;cl.textContent='Очистить';cl.classList.remove('arm')},2500);return}api('/api/chats',{method:'DELETE'}).then(()=>{chats=[];reset()}).catch(err=>alert('Не удалось очистить историю: '+err.message))};hd.appendChild(cl)}
  h.appendChild(hd);
  chats.forEach(c=>{const d=document.createElement('div');d.className='hi'+(cur&&cur.id===c.id?' on':'');
   const b=document.createElement('button');b.className='ht';const t=document.createElement('span');t.textContent=c.title;const m=document.createElement('small');m.textContent=(MODELS[c.model]||MODELS.base).n;b.append(t,m);b.onclick=()=>openChat(c);b.ondblclick=()=>rename(c,d,b);
