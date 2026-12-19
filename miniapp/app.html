@@ -441,7 +441,7 @@ function mkAns(txt,done){const d=document.createElement('div');d.className='ans'
 async function answer(q,regenerate=false){
  const th=document.createElement('div');th.className='think';th.innerHTML='<i></i>Думаю над ответом';msgs.appendChild(th);msgs.scrollTop=1e5;busy(true);
  try{
-  const data=await api('/api/chat',{method:'POST',body:{chat_id:cur.id,message:q,regenerate}});
+  const data=await api('/api/chat',{method:'POST',body:{chat_id:cur.id,message:q,regenerate,mode:cur.model}});
   th.remove();busy(false);const txt=data.answer,d=mkAns(txt,false);hAdd('a',txt);msgs.appendChild(d);stream(d.querySelector('.a'),txt,d.querySelector('.act'));msgs.scrollTop=1e5;
  }catch(error){th.remove();busy(false);const d=mkAns('Не удалось получить ответ: '+error.message,true);msgs.appendChild(d);msgs.scrollTop=1e5}
 }
