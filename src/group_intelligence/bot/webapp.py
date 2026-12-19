@@ -122,18 +122,69 @@ class MiniAppHandler(BaseHTTPRequestHandler):
         self._save_user(user)
         return user
 
+    def _maintenance_enabled(self):
+        """Return the persisted public maintenance flag."""
+        with self._db() as conn:
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS buben_service_flags (
+                    flag TEXT PRIMARY KEY,
+                    enabled BOOLEAN NOT NULL DEFAULT FALSE,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+                )
+            """)
+            row = conn.execute(
+                "SELECT enabled FROM buben_service_flags WHERE flag = 'maintenance'"
+            ).fetchone()
+        return bool(row[0]) if row else False
+
+    def _set_maintenance(self, enabled: bool):
+        with self._db() as conn:
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS buben_service_flags (
+                    flag TEXT PRIMARY KEY,
+                    enabled BOOLEAN NOT NULL DEFAULT FALSE,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+                )
+            """)
+            conn.execute("""
+                INSERT INTO buben_service_flags(flag, enabled, updated_at)
+                VALUES ('maintenance', %s, now())
+                ON CONFLICT (flag) DO UPDATE
+                SET enabled = EXCLUDED.enabled, updated_at = now()
+            """, (enabled,))
+
+    def _serve_page(self, filename: str):
+        file_path = Path(__file__).resolve().parents[3] / "miniapp" / filename
+        try:
+            body = file_path.read_bytes()
+        except OSError:
+            return self._send(404, {"error": "page not found"})
+        return self._send(200, body, "text/html; charset=utf-8")
+
     def do_GET(self):
         path = urlparse(self.path).path
         if path == "/health":
             return self._send(200, {"ok": True, "service": "buben-miniapp"})
+        if path == "/admin.html":
+            return self._serve_page("admin.html")
+        if path == "/maintenance.html":
+            return self._serve_page("maintenance.html")
         if path in ("/", "/app.html"):
-            file_path = Path(__file__).resolve().parents[3] / "miniapp" / "app.html"
             try:
-                body = file_path.read_bytes()
-            except OSError:
-                return self._send(404, {"error": "Mini App frontend not found"})
-            return self._send(200, body, "text/html; charset=utf-8")
+                if self._maintenance_enabled():
+                    return self._serve_page("maintenance.html")
+            except Exception:
+                log.exception("Could not read maintenance flag")
+            return self._serve_page("app.html")
+        if path == "/api/maintenance":
+            try:
+                return self._send(200, {"enabled": self._maintenance_enabled()})
+            except Exception:
+                log.exception("Could not read maintenance status")
+                return self._send(500, {"error": "could not read maintenance status"})
         try:
+            if self._maintenance_enabled():
+                return self._send(503, {"error": "Технические работы", "maintenance": True})
             user = self._require_user()
             if path == "/api/me":
                 return self._send(200, {"user": {
@@ -185,6 +236,15 @@ class MiniAppHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = urlparse(self.path).path
         try:
+            if path == "/api/admin/maintenance":
+                body = self._body()
+                enabled = body.get("enabled")
+                if not isinstance(enabled, bool):
+                    return self._send(400, {"error": "enabled must be boolean"})
+                self._set_maintenance(enabled)
+                return self._send(200, {"ok": True, "enabled": enabled})
+            if self._maintenance_enabled():
+                return self._send(503, {"error": "Технические работы", "maintenance": True})
             body = self._body()
             if path == "/api/auth":
                 user = validate_init_data(body.get("initData", ""), self.server.bot_token)
