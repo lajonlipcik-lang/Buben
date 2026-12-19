@@ -194,18 +194,35 @@ class BotTests(unittest.TestCase):
             "from": {"id": 9, "is_bot": True}}})
         self.assertEqual(self.api.sent, [])
 
-    def test_private_start_explains_add_to_group_and_only_shows_private_controls(self):
-        incoming = update("/start", number=1)
-        incoming["message"]["chat"]["type"] = "private"
-        self.bot.handle(incoming)
-        self.assertIn("добавьте меня", self.api.sent[0].lower())
-        markup = self.api.sent_params[0]["reply_markup"]
-        labels = [button["text"] for row in markup["inline_keyboard"] for button in row]
-        self.assertEqual(labels, ["📂 Мои группы", "📥 Импорт JSON", "🧪 Проверить TXT"])
-        sent_before_plain_dm = len(self.api.sent)
-        self.bot.handle(update("просто личное сообщение", chat=5))
-        self.assertEqual(len(self.api.sent), sent_before_plain_dm)
+
+    def test_only_privacy_condition_and_model_commands_are_enabled(self):
+        from group_intelligence.bot.core import PRIVATE_COMMANDS
+        expected = {"privacy", "condition", "model"}
+        self.assertEqual({name for name, _ in COMMANDS}, expected)
+        self.assertEqual({name for name, _ in PRIVATE_COMMANDS}, expected)
+        for command, expected_text in (
+            ("/privacy", "Политика конфиденциальности"),
+            ("/condition", "Условия использования"),
+            ("/model", "Buben Human"),
+        ):
+            self.say(command)
+            self.assertIn(expected_text, self.api.sent[-1])
+
+    def test_disabled_commands_are_ignored_in_groups_and_private_chats(self):
+        before = len(self.api.sent)
+        for command in ("/start", "/help", "/stats", "/forget_me", "/testbot", "/groups"):
+            self.say(command)
+        self.assertEqual(len(self.api.sent), before)
         self.assertEqual(self.stored(), [])
+        for command in ("/start", "/help", "/groups", "/import"):
+            self.private_say(command)
+        self.assertEqual(len(self.api.sent), before)
+
+    def test_commands_for_other_bots_are_ignored(self):
+        self.say("/privacy@OtherBot")
+        self.assertEqual(self.api.sent, [])
+        self.say("/privacy@BubenBot")
+        self.assertIn("Политика конфиденциальности", self.api.sent[-1])
 
     def test_any_group_is_accepted_without_allowlist(self):
         self.say("обычное сообщение", chat=5)
@@ -216,60 +233,9 @@ class BotTests(unittest.TestCase):
         self.assertIn(self.api.sent[-1], HELLO_RESPONSES)
         self.assertEqual(len(self.api.sent), 1)
 
-    def test_help_and_commands_for_other_bots(self):
-        self.say("/help@OtherBot")
-        self.assertEqual(self.api.sent, [])
-        self.say("/help@BubenBot")
-        self.assertIn("/forget_me", self.api.sent[0])
 
-    def test_start_and_help_remain_and_unused_commands_are_removed(self):
-        commands = {command for command, _ in COMMANDS}
-        self.assertIn("start", commands)
-        self.assertIn("help", commands)
-        self.assertNotIn("bindgroup", commands)
-        from group_intelligence.bot.core import PRIVATE_COMMANDS
-        self.assertNotIn("bindgroup", {command for command, _ in PRIVATE_COMMANDS})
-        self.assertIn("groups", {command for command, _ in PRIVATE_COMMANDS})
-        self.assertIn("groups", {command for command, _ in PRIVATE_COMMANDS})
-        self.assertIn("import", {command for command, _ in PRIVATE_COMMANDS})
-        self.assertIn("testbot", {command for command, _ in PRIVATE_COMMANDS})
-        self.assertTrue({"import", "testbot"}.isdisjoint(commands))
-        self.assertTrue({"pause", "resume", "name"}.isdisjoint(commands))
-        self.say("/pause", user=1)
-        self.say("/resume", user=1)
-        self.say("/name Боб Боба", user=1)
-        self.assertEqual(self.api.sent, [])
-        self.assertNotIn(CHAT, self.bot.state.paused)
-        self.assertEqual(self.bot.state.names, {})
-        self.say("/start", number=4)
-        start_text = self.api.sent[-1]
-        self.say("/help", number=5)
-        help_text = self.api.sent[-1]
-        self.assertNotEqual(start_text, help_text)
-        self.assertIn("/help", help_text)
-        self.assertNotIn("/pause", help_text)
-        self.assertNotIn("/resume", self.api.sent[-1])
-        self.assertNotIn("/name", self.api.sent[-1])
 
-    def test_search_stats_status_follow_edits(self):
-        self.say("старое слово", number=1)
-        self.say("новое слово", number=1, kind="edited_message")
-        self.say("/search слово", number=2)
-        self.assertEqual(self.api.sent[-1], "U2: новое слово")
-        self.say("/stats", number=3)
-        self.assertIn("U2: 1", self.api.sent[-1])
-        self.say("/status", number=4)
-        self.assertIn("В истории: 1", self.api.sent[-1])
 
-    def test_forget_me(self):
-        self.say("мои данные", number=1)
-        self.say("/forget_me", number=2)
-        self.say("ещё", number=3)
-        self.assertEqual(self.stored(), [])
-        self.assertIn(2, State(self.path).opted_out)
-        self.say("/remember_me", number=4)
-        self.say("снова", number=5)
-        self.assertEqual(len(self.stored()), 1)
 
     def test_group_messages_are_copied_into_a_categorized_word_dictionary(self):
         self.say("Завтра куплю кофе и потом пойду гулять", number=1)
@@ -279,25 +245,7 @@ class BotTests(unittest.TestCase):
         self.assertEqual(categories["кофе"], "еда и напитки")
         self.assertEqual(categories["куплю"], "деньги и покупки")
 
-    def test_forget_me_removes_only_the_users_word_contribution(self):
-        self.say("Завтра кофе", user=2, number=1)
-        self.say("Завтра работа", user=3, number=2)
-        before = self.bot.repository.get_group_words(make_group_id(CHAT), word="завтра")
-        self.assertEqual(before[0]["occurrences"], 2)
-        self.say("/forget_me", user=2, number=3)
-        after = self.bot.repository.get_group_words(make_group_id(CHAT), word="завтра")
-        self.assertEqual(after[0]["occurrences"], 1)
-        self.assertEqual(
-            self.bot.repository.get_group_words(make_group_id(CHAT), word="кофе"),
-            [],
-        )
 
-    def test_word_command_researches_the_current_group_history(self):
-        self.say("Завтра куплю кофе", number=1)
-        self.say("/word кофе", number=2)
-        self.assertIn("Исследование слова «кофе»", self.api.sent[-1])
-        self.assertIn("еда и напитки", self.api.sent[-1])
-        self.assertIn("1 сообщениях", self.api.sent[-1])
 
     def test_unknown_direct_message_gets_a_word_anchored_reply_not_a_refusal(self):
         self.say("Бубен, космос", number=1)
@@ -444,23 +392,6 @@ class BotTests(unittest.TestCase):
         self.assertEqual(self.api.sent, [])
         self.assertEqual(len(self.stored()), 1)
 
-    def test_testbot_is_private_owner_only_and_does_not_persist_training(self):
-        group = self.bind_owner_group()
-        self.private_say("/groups", user=1)
-        self.assertIn("Ваши группы", self.api.sent[-1])
-        self.assertEqual(self.api.sent_params[-1]["reply_markup"]["inline_keyboard"][0][0]["callback_data"],
-                         "buben_pick:" + group["group_id"])
-        self.select_owner_group(group)
-        self.private_say("/testbot", user=1)
-        self.api.file_content = "Привет\nЗдравствуй, дружище\nКак дела?\nВсё отлично".encode()
-        self.private_say(user=1, number=902, document={
-            "file_id": "txt-1", "file_name": "training.txt",
-            "file_size": len(self.api.file_content)
-        })
-        self.assertIn("Тестовый файл не сохранён", self.api.sent[-1])
-        self.assertEqual(self.bot.repository.get_learned_replies(make_group_id(CHAT)), [])
-        self.assertEqual(self.stored(), [])
-
 
     def test_group_roles_and_admin_list(self):
         self.bind_owner_group(owner=1)
@@ -525,19 +456,6 @@ class BotTests(unittest.TestCase):
         self.assertEqual(group["title"], "Test group")
         self.assertEqual(self.bot._list_owned_groups(2), [])
 
-    def test_testbot_requires_owner_bound_group_and_txt(self):
-        self.private_say("/testbot", user=2)
-        self.assertIn("Сначала выберите группу", self.api.sent[-2])
-        group = self.bind_owner_group()
-        self.private_say("/groups", user=1)
-        self.select_owner_group(group)
-        self.private_say("/testbot", user=1)
-        self.private_say(user=1, number=903, document={
-            "file_id": "json-1", "file_name": "training.json", "file_size": 20
-        })
-        self.assertIn("нужен файл .txt", self.api.sent[-1])
-        self.assertEqual(self.api.file_content, b"")
-        self.assertTrue(group["group_id"])
 
     def test_explicit_reply_is_not_used_as_a_cross_group_reply_template(self):
         self.say("Сегодня дождь", number=1, reply_to_message={
@@ -556,11 +474,7 @@ class BotTests(unittest.TestCase):
         self.assertNotEqual(second, "Сегодня дождь")
         self.assertNotIn("Здравствуй", second)
 
-    def test_understoodwhat_reports_group_knowledge(self):
-        self.say("обычное сообщение", number=1)
-        self.say("/Understoodwhat", number=2)
-        self.assertIn("Вот что я узнал", self.api.sent[-1])
-        self.assertIn("1 сообщений", self.api.sent[-1])
+
     def test_bot_answers_deterministic_history_questions(self):
         self.say("мы обсуждали погоду сегодня", number=1)
         self.say("завтра будет дождь и погода холодная", number=2)
@@ -624,24 +538,8 @@ class BotTests(unittest.TestCase):
         self.assertIn(self.api.sent[0], HELLO_RESPONSES)
 
 
-    def test_unknown_slash_command_is_stored(self):
-        self.say("/foo bar", number=1)
-        stored = self.stored()
-        self.assertEqual(len(stored), 1)
-        self.assertEqual(stored[0].text, "/foo bar")
-        self.assertEqual(self.api.sent, [])
 
-    def test_command_for_other_bot_is_stored(self):
-        self.say("/help@OtherBot", number=1)
-        self.assertEqual(len(self.stored()), 1)
-        self.assertEqual(self.api.sent, [])
 
-    def test_edit_of_known_command_is_stored(self):
-        self.say("/status", number=1)
-        self.say("/analyze", number=1, kind="edited_message")
-        stored = self.stored()
-        self.assertEqual(len(stored), 1)
-        self.assertEqual(stored[0].text, "/analyze")
 
     def test_moderation_without_target_is_stored(self):
         self.say("Бань", number=1)
