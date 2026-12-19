@@ -74,7 +74,7 @@ def main() -> None:
     else:
         log.info("GROQ_API_KEY is not set; offline word/reply learning remains active")
     from .webapp import start_miniapp_server
-    start_miniapp_server(repository, token)
+    start_miniapp_server(repository, token, responder=responder)
     log.info("запущен; принимает любые группы и супергруппы")
     offset, delay = 0, 1
     while True:
