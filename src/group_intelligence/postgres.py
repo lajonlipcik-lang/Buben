@@ -751,6 +751,28 @@ class PostgresMessageRepository:
                 )
         return len(rows)
 
+    def get_shared_word_knowledge(self, words: list[str], limit: int = 20) -> list[dict[str, Any]]:
+        """Return anonymized word patterns aggregated across all groups."""
+        normalized = list(dict.fromkeys(
+            str(word).strip().casefold().replace("ё", "е")
+            for word in words if len(str(word).strip()) >= 2
+        ))[:40]
+        if not normalized:
+            return []
+        with self._connection() as conn:
+            rows = conn.execute(
+                "SELECT word, COALESCE(max(category) FILTER (WHERE category <> 'прочее'), "
+                "'прочее'), sum(occurrences)::bigint, count(DISTINCT group_id)::integer "
+                "FROM group_word_knowledge WHERE word = ANY(%s) GROUP BY word "
+                "ORDER BY sum(occurrences) DESC, word LIMIT %s",
+                (normalized, min(max(int(limit), 1), 50)),
+            ).fetchall()
+        return [
+            {"word": row[0], "category": row[1], "occurrences": int(row[2]),
+             "group_count": int(row[3])}
+            for row in rows
+        ]
+
     def get_group_words(self, group_id: UUID, word: str | None = None,
                         limit: int = 30) -> list[dict[str, Any]]:
         with self._connection() as conn:
