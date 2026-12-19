@@ -294,6 +294,10 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                         user_message, context=context, learned_examples=shared_examples,
                         observations=shared_observations, interaction_hint=hint,
                         speaker_name=(user.get("first_name") or "Пользователь"),
+                        system_prompt=(
+                            __import__("group_intelligence.llm", fromlist=["CODE_SYSTEM_PROMPT"]).CODE_SYSTEM_PROMPT
+                            if mode == "code" else None
+                        ),
                     )
                 if not isinstance(answer, str) or not answer.strip():
                     return self._send(502, {"error": "не удалось получить ответ, попробуйте ещё раз"})
