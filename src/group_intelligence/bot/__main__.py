@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 from .api import ApiError, BotApi
-from .core import COMMANDS, Bot
+from .core import COMMANDS, PRIVATE_COMMANDS, Bot
 from .state import State
 from ..postgres import PostgresMessageRepository
 
@@ -51,7 +51,7 @@ def main() -> None:
         "scope": {"type": "all_group_chats"},
     })
     api.call("setMyCommands", {
-        "commands": visible_commands,
+        "commands": [{"command": c, "description": d} for c, d in PRIVATE_COMMANDS],
         "scope": {"type": "all_private_chats"},
     })
     bot = Bot(api, state, me["username"], repository=repository)
