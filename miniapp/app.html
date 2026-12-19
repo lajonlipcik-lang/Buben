@@ -104,24 +104,6 @@ header{animation:fade .6s both}
 #modal.open{animation:fade .25s}#modal.open .sheet{animation:sheet .35s cubic-bezier(.2,.8,.2,1)}
 @media (prefers-reduced-motion:reduce){*,::before{animation:none!important}}
 
-/* Fast first paint and keyboard-safe viewport on iOS Telegram. */
-:root{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Arial,sans-serif}
-.brand b,.hello{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",Arial,sans-serif}
-html,body{height:100%;min-height:0}
-#app{height:var(--app-height,100dvh);min-height:0;transition:none}
-#app::before{animation:none!important}
-.hero,.hero img,.ring,.orb,.voice span{animation:none!important}
-.box{animation:none!important}
-.chip{animation:none!important}
-.legal,header,#home,#msgs{animation:none!important}
-.box::before{-webkit-backdrop-filter:blur(12px) saturate(135%);backdrop-filter:blur(12px) saturate(135%)}
-#attach{-webkit-backdrop-filter:blur(14px) saturate(140%);backdrop-filter:blur(14px) saturate(140%)}
-#models{-webkit-backdrop-filter:blur(12px) saturate(140%);backdrop-filter:blur(12px) saturate(140%)}
-@media (max-width:600px){
- .box::before{-webkit-backdrop-filter:blur(8px) saturate(125%);backdrop-filter:blur(8px) saturate(125%)}
- #attach,#models{-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
-}
-
 
 #home{position:relative;overflow:hidden;align-items:center;animation:fade .5s}
 #home.out{opacity:0;transform:scale(.92);filter:blur(8px);transition:.28s}
@@ -337,6 +319,24 @@ html,body{height:100%;min-height:0}
 .ht{-webkit-touch-callout:none}
 
 .dby{text-align:center;font-size:12px;color:#6b6e75;padding:8px 0 2px;letter-spacing:.4px}.dby b{color:#d6d8de;font-weight:600;letter-spacing:.6px}
+
+/* Fast first paint and keyboard-safe viewport on iOS Telegram. */
+:root{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Arial,sans-serif}
+.brand b,.hello{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",Arial,sans-serif}
+html,body{height:100%;min-height:0}
+#app{height:var(--app-height,100dvh);min-height:0;transition:none}
+#app::before{animation:none!important}
+.hero,.hero img,.ring,.orb,.voice span{animation:none!important}
+.box{animation:none!important}
+.chip{animation:none!important}
+.legal,header,#home,#msgs{animation:none!important}
+.box::before{-webkit-backdrop-filter:blur(12px) saturate(135%);backdrop-filter:blur(12px) saturate(135%)}
+#attach{-webkit-backdrop-filter:blur(14px) saturate(140%);backdrop-filter:blur(14px) saturate(140%)}
+#models{-webkit-backdrop-filter:blur(12px) saturate(140%);backdrop-filter:blur(12px) saturate(140%)}
+@media (max-width:600px){
+ .box::before{-webkit-backdrop-filter:blur(8px) saturate(125%);backdrop-filter:blur(8px) saturate(125%)}
+ #attach,#models{-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+}
 </style>
 </head>
 <body>
