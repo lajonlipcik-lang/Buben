@@ -316,10 +316,6 @@ class MiniAppHandler(BaseHTTPRequestHandler):
         try:
             user = self._require_user()
             body = self._body()
-            if path == "/api/chats":
-                with self._db() as conn:
-                    conn.execute("DELETE FROM miniapp_chats WHERE telegram_user_id = %s", (user["id"],))
-                return self._send(200, {"ok": True})
             if not path.startswith("/api/chats/"):
                 return self._send(404, {"error": "not found"})
             try:
@@ -349,6 +345,10 @@ class MiniAppHandler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         try:
             user = self._require_user()
+            if path == "/api/chats":
+                with self._db() as conn:
+                    conn.execute("DELETE FROM miniapp_chats WHERE telegram_user_id = %s", (user["id"],))
+                return self._send(200, {"ok": True})
             if not path.startswith("/api/chats/"):
                 return self._send(404, {"error": "not found"})
             try:
