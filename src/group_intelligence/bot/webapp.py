@@ -386,6 +386,8 @@ class MiniAppHandler(BaseHTTPRequestHandler):
     def do_PATCH(self):
         path = urlparse(self.path).path
         try:
+            if self._maintenance_enabled():
+                return self._send(503, {"error": "Технические работы", "maintenance": True})
             user = self._require_user()
             body = self._body()
             if not path.startswith("/api/chats/"):
@@ -416,6 +418,8 @@ class MiniAppHandler(BaseHTTPRequestHandler):
     def do_DELETE(self):
         path = urlparse(self.path).path
         try:
+            if self._maintenance_enabled():
+                return self._send(503, {"error": "Технические работы", "maintenance": True})
             user = self._require_user()
             if path == "/api/chats":
                 with self._db() as conn:
