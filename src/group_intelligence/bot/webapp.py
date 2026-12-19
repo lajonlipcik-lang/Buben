@@ -245,6 +245,14 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                 if regenerate:
                     if not history or history[-1][0] != "assistant":
                         return self._send(400, {"error": "nothing to regenerate"})
+                    with self._db() as conn:
+                        conn.execute(
+                            """DELETE FROM miniapp_messages WHERE id = (
+                                 SELECT id FROM miniapp_messages
+                                 WHERE chat_id = %s AND role = 'assistant'
+                                 ORDER BY id DESC LIMIT 1
+                               )""", (chat_id,)
+                        )
                     history = history[:-1]
                 user_message = next((content for role, content in reversed(history) if role == "user"), "")
                 if not user_message:
