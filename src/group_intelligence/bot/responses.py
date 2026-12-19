@@ -99,6 +99,15 @@ class ResponseEngine:
                 ctx.append(Utterance(text=replied_to_text.strip(), author=bot_name or "Бубен", is_bot=True))
         return ctx[-10:]
 
+    def _record_feedback(self, group_id, query: str, reply: str, *, outcome: str, confidence: float) -> None:
+        fn = getattr(self.repository, "record_response_feedback", None)
+        if not callable(fn):
+            return
+        try:
+            fn(group_id, prompt_text=query, reply_text=reply, outcome=outcome, confidence=confidence)
+        except Exception:
+            log.debug("feedback record skipped", exc_info=True)
+
     def _local_answer(self, group_id, query: str, *, context: list[Utterance], history: list, speaker_name: str = "") -> tuple[str | None, float]:
         learned = self.repository.get_learned_replies(group_id) if hasattr(self.repository, "get_learned_replies") else []
         # Shared examples are stored for cross-group knowledge, but must not be
@@ -213,6 +222,22 @@ class ResponseEngine:
                 "Всё спокойно, спасибо 🙂 А у тебя?",
                 "Потихоньку, живём 😄 Что у тебя нового?",
             ))
+
+        # Deterministic identity/addressing guard (works without Groq).
+        norm_q = query.casefold().replace("ё", "е")
+        name_map = {}
+        for msg in history[-30:]:
+            author = str(getattr(msg, "author_name", "") or "").strip()
+            if author:
+                name_map[author.casefold().replace("ё", "е")] = author
+        for norm_name, original in name_map.items():
+            if not norm_name or norm_name in {n.casefold().replace("ё","е") for n in names}:
+                continue
+            if re.search(rf"(?<!\w){re.escape(norm_name)}(?!\w)", norm_q):
+                if re.search(r"\b(это ты|ты\s+" + re.escape(norm_name) + r"|ты ли)\b", norm_q):
+                    answer = f"Нет, я Бубен. {original} — это участник чата, не я."
+                    self._record_feedback(group_id, query, answer, outcome="identity_guard", confidence=1.0)
+                    return answer
         if reply_to_bot:
             normalized_query = query.casefold().replace("ё", "е").strip(" .,!?:;")
             parent = replied_to_text.casefold().replace("ё", "е")
@@ -359,15 +384,20 @@ class ResponseEngine:
         local_ctx = self._build_context(history, replied_to_text=replied_to_text, current_text=query, speaker_name=speaker_name, bot_name='Бубен')
         local_answer, confidence = self._local_answer(group_id, query, context=local_ctx, history=history)
         if local_answer:
+            self._record_feedback(group_id, query, local_answer, outcome="local_answer", confidence=confidence)
             return local_answer
 
         # If we had candidates but low confidence, ask for clarification instead of guessing.
         if confidence > 0:
-            return make_clarification(query, context=local_ctx)
+            clarify = make_clarification(query, context=local_ctx)
+            self._record_feedback(group_id, query, clarify, outcome="clarify", confidence=confidence)
+            return clarify
 
-        return random.choice((
+        fallback = random.choice((
             "Не совсем уловил мысль. Можешь пояснить?",
             "Понял не до конца — расскажи чуть подробнее.",
             "А можешь немного раскрыть, что имеешь в виду?",
             "Слушаю 🙂",
         ))
+        self._record_feedback(group_id, query, fallback, outcome="fallback", confidence=0.0)
+        return fallback

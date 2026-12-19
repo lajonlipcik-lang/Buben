@@ -32,10 +32,14 @@ class LocalKnowledgeTests(unittest.TestCase):
                   clock=lambda: 0.0, now=lambda: 1000)
         bot.responses.llm = None
         # Context: someone named Масек wrote something.
-        bot.handle(update("я пойду домой", number=1, from_={"id": 5, "is_bot": False, "first_name": "Масек"}))
+        msg = update("я пойду домой", number=1, user=5)
+        msg["message"]["from"] = {"id": 5, "is_bot": False, "first_name": "Масек"}
+        bot.handle(msg)
         # Bot is asked about Масек; offline must not invent identity facts.
-        bot.handle(update("Бубен, Масек это ты?", number=2, from_={"id": 2, "is_bot": False, "first_name": "Друг"}))
+        ask = update("Бубен, Масек это ты?", number=2, user=2)
+        ask["message"]["from"] = {"id": 2, "is_bot": False, "first_name": "Друг"}
+        bot.handle(ask)
         answer = api.sent[-1].casefold()
+        self.assertIn("я бубен", answer)
         self.assertNotIn("да, я масек", answer)
         self.assertNotIn("масек это я", answer)
-        self.assertTrue(answer)

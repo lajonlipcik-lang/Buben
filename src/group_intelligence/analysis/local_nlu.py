@@ -471,3 +471,38 @@ def make_clarification(query: str, *, context: Sequence[Utterance] = ()) -> str:
     if intent.kind == "request":
         return "Понял просьбу не до конца. Можешь уточнить детали?"
     return "Не совсем понял, что ты имеешь в виду. Можешь пояснить?"
+
+def mentioned_names(text: str, known_names: Sequence[str]) -> list[str]:
+    norm = normalize_text(text)
+    found: list[str] = []
+    for name in known_names:
+        n = normalize_text(str(name or ""))
+        if len(n) < 2:
+            continue
+        if re.search(rf"(?<!\w){re.escape(n)}(?!\w)", norm):
+            found.append(str(name))
+    return found
+
+
+def resolve_pronoun_subject(text: str, *, context: Sequence[Utterance], bot_names: Sequence[str] = ()) -> str | None:
+    """Best-effort local resolver for simple pronouns/names from recent context."""
+    norm = normalize_text(text)
+    bot = {normalize_text(n) for n in bot_names}
+    names: list[str] = []
+    for u in context:
+        name = str(u.author or "").strip()
+        if name and normalize_text(name) not in bot and name not in names:
+            names.append(name)
+    # explicit non-bot name mention
+    for name in names:
+        if re.search(rf"(?<!\w){re.escape(normalize_text(name))}(?!\w)", norm):
+            return name
+    if re.search(r"(?<!\w)(ты|тебя|тебе|тобой)(?!\w)", norm):
+        return "Бубен"
+    # "он/она" -> last non-bot participant mentioned in context
+    if re.search(r"(?<!\w)(он|она|ему|ей|его|нее|неё)(?!\w)", norm):
+        for u in reversed(list(context)):
+            name = str(u.author or "").strip()
+            if name and not u.is_bot and normalize_text(name) not in bot:
+                return name
+    return None
