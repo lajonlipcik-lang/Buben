@@ -154,7 +154,7 @@ class GroqResponder:
             content = body["choices"][0]["message"].get("content")
             if not isinstance(content, str):
                 return None
-            answer = " ".join(content.strip().split())
+            answer = content.strip() if system_prompt else " ".join(content.strip().split())
             if not answer:
                 return None
             if len(answer) > 3500:
