@@ -131,8 +131,8 @@ class MiniAppHandler(BaseHTTPRequestHandler):
             raise ValueError("JSON object required")
         return value
 
-    def _is_region_blocked(self) -> bool:
-        """Block requests whose public client IP geolocates to a restricted country."""
+    def _client_country(self) -> str | None:
+        """Return the GeoIP country code for the public client IP."""
         forwarded = self.headers.get("X-Forwarded-For", "")
         candidate = forwarded.split(",", 1)[0].strip() if forwarded else ""
         if not candidate:
@@ -143,12 +143,15 @@ class MiniAppHandler(BaseHTTPRequestHandler):
             address = ipaddress.ip_address(candidate)
         except ValueError:
             log.warning("Could not determine client IP for regional check")
-            return False
+            return None
         if not address.is_global:
-            # Railway's proxy headers should carry the public client IP.
             log.warning("Regional check received a non-public client IP")
-            return False
-        return _country_for_ip(str(address)) in {"RU", "US", "GB"}
+            return None
+        return _country_for_ip(str(address))
+
+    def _is_region_blocked(self) -> bool:
+        """Block requests whose public client IP geolocates to a restricted country."""
+        return self._client_country() in {"RU", "US", "GB"}
 
     def _user(self):
         header = self.headers.get("X-Telegram-Init-Data", "")
@@ -228,8 +231,10 @@ class MiniAppHandler(BaseHTTPRequestHandler):
         if path == "/region.html":
             return self._serve_page("region.html")
         if path in ("/", "/app.html"):
-            if self._is_region_blocked():
-                return self._serve_page("region.html")
+            country = self._client_country()
+            if country in {"RU", "US", "GB"}:
+                page = "region-en.html" if country in {"US", "GB"} else "region.html"
+                return self._serve_page(page)
         elif path.startswith("/api/") and self._is_region_blocked():
             return self._send(403, {"error": "Сервис недоступен в вашем регионе", "region_blocked": True})
         if path in ("/", "/app.html"):
