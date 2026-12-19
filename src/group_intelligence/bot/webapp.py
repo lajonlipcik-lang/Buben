@@ -268,6 +268,7 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                     if responder is None or not responder.enabled:
                         return self._send(503, {"error": "режим временно недоступен: нет подключения генератора ответов"})
                     from .responses import retrieve_shared_knowledge
+                    from ..llm import CODE_SYSTEM_PROMPT
                     shared_examples, shared_observations, _ = retrieve_shared_knowledge(
                         self.server.repository, user_message, history[:-1]
                     )
@@ -295,8 +296,7 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                         observations=shared_observations, interaction_hint=hint,
                         speaker_name=(user.get("first_name") or "Пользователь"),
                         system_prompt=(
-                            __import__("group_intelligence.llm", fromlist=["CODE_SYSTEM_PROMPT"]).CODE_SYSTEM_PROMPT
-                            if mode == "code" else None
+                            CODE_SYSTEM_PROMPT if mode == "code" else None
                         ),
                     )
                 if not isinstance(answer, str) or not answer.strip():
