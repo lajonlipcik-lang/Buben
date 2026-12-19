@@ -5,5 +5,6 @@ WORKDIR /app
 RUN pip install --no-cache-dir "psycopg[binary]>=3.2,<4"
 
 COPY src ./src
+COPY miniapp ./miniapp
 ENV PYTHONPATH=/app/src PYTHONUNBUFFERED=1 STATE_PATH=/data/bot.json
 CMD ["python", "-m", "group_intelligence.bot"]
