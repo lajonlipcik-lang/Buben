@@ -25,29 +25,13 @@ DEFAULT_NAMES = ["бубен", "бубна", "бубну", "бубном", "бу
 STALE_SECONDS = 300
 
 COMMANDS = [
-    ("start", "инструкция по добавлению в группу"),
-    ("help", "список команд"),
-    ("status", "состояние бота"),
-    ("stats", "активность группы"),
-    ("analyze", "темы и активность переписки"),
-    ("understoodwhat", "что я узнал и что хранится в этой группе"),
-    ("teacherstatus", "статус фонового обучения Teacher"),
-    ("progress", "прогресс обучения: слова, выученные пары и ответы без Groq"),
-    ("search", "поиск: /search слово"),
-    ("word", "исследовать слово: /word слово"),
-    ("words", "словарь слов этой группы: /words"),
-    ("privacy", "что бот хранит"),
-    ("forget_me", "удалить мои сообщения"),
-    ("remember_me", "снова сохранять мои сообщения"),
+    ("privacy", "политика конфиденциальности"),
+    ("condition", "условия использования"),
+    ("model", "доступные режимы Бубена"),
 ]
-PRIVATE_COMMANDS = [
-    ("start", "управление Бубеном"),
-    ("help", "список команд"),
-    ("groups", "мои подключённые группы"),
-    ("import", "импорт истории выбранной группы"),
-    ("testbot", "проверить TXT без сохранения в базу"),
-]
-ADMIN_COMMANDS = {"teacherstatus"}
+# Telegram command names must be lowercase ASCII.
+PRIVATE_COMMANDS = COMMANDS
+ADMIN_COMMANDS = set()
 
 # Команды, которые бот обслуживает как команды. Неизвестные строки
 # вида /foo или /foo@otherbot считаются обычным сообщением и сохраняются.
@@ -165,8 +149,10 @@ class Bot:
             if not owner_id or user.get("is_bot"):
                 return
             # Игнорируем команды, адресованные другому боту (name == "").
-            if command and command[0] and not edited:
-                self._run_private(message, *command)
+            if command:
+                if command[0] and command[0] in KNOWN_COMMANDS and not edited:
+                    self._run_private(message, *command)
+                return
             if message.get("document") and not edited:
                 self._receive_private_upload(message, int(owner_id))
             return
@@ -178,9 +164,10 @@ class Bot:
         if user.get("is_bot") and not anonymous_admin:
             return
 
-        if command and command[0] in KNOWN_COMMANDS and not edited:
-            # Известная команда: обрабатываем и не сохраняем как историю.
-            self._run(message, *command, anonymous_admin)
+        if command:
+            # Все slash-команды, кроме трёх публичных, отключены и не попадают в историю.
+            if command[0] and command[0] in KNOWN_COMMANDS and not edited:
+                self._run(message, *command, anonymous_admin)
             return
         if not edited and text and self._handle_natural_moderation(message, text, anonymous_admin):
             return
@@ -287,9 +274,35 @@ class Bot:
             set_role(group_id, owner_id, 5, str(creator.get("first_name") or "Создатель"), owner_id)
         log.info("группа %s автоматически добавлена в управление владельца %s", chat["id"], owner_id)
 
+    def _send_command_info(self, message, name: str) -> None:
+        if name == "privacy":
+            self._send(message,
+                "Политика конфиденциальности Бубена\n\n"
+                "Для авторизации Mini App использует данные Telegram. "
+                "Профиль и переписки Mini App сохраняются в базе данных сервиса "
+                "и привязываются к вашему Telegram-аккаунту.\n\n"
+                "Отдельный чат можно удалить в боковом меню Mini App. "
+                "Очистка данных браузера сама по себе не удаляет серверную историю. "
+                "Голосовой ввод может обрабатываться сервисом распознавания речи "
+                "вашего браузера или телефона.")
+        elif name == "condition":
+            self._send(message,
+                "Условия использования Бубена\n\n"
+                "Бубен предоставляет ответы и инструменты для общения, обучения и работы с текстом. "
+                "Ответы могут содержать ошибки и не заменяют консультацию профильного специалиста.\n\n"
+                "Запрещено использовать сервис для незаконных, оскорбительных или вредоносных действий. "
+                "Сервис предоставляется «как есть», без гарантии бесперебойной работы.")
+        elif name == "model":
+            self._send(message,
+                "Режимы Бубена\n\n"
+                "Buben Bot - отвечает на основе локальной базы знаний и собственного алгоритма.\n"
+                "Buben Human - режим для естественного общения и ролевых диалогов.\n"
+                "Buben Code - режим для написания, объяснения и разбора кода.\n\n"
+                "Переключение режимов доступно в Mini App.")
+    
     def _run_private(self, message, name: str, argument: str = "") -> None:
-        if name == "":
-            return
+        if name in KNOWN_COMMANDS:
+            self._send_command_info(message, name)
         if name == "start":
             self._send_private_start(message)
             return
@@ -884,8 +897,10 @@ class Bot:
             self._send(message, "Telegram не выполнил действие. Проверь, что Бубен — администратор группы и у него есть право блокировать участников.")
 
     def _run(self, message, name, argument, anonymous_admin) -> None:
-        if name not in {c for c, _ in COMMANDS} | {"start"}:
+        if name not in KNOWN_COMMANDS:
             return
+        self._send_command_info(message, name)
+        return
         chat = message["chat"]["id"]
         if name in ADMIN_COMMANDS and not self._is_admin(message, anonymous_admin):
             self._send(message, "Эта команда только для админов.")
