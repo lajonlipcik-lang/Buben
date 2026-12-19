@@ -262,32 +262,37 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                 if mode == "base":
                     from .responses import ResponseEngine
                     engine = ResponseEngine(self.server.repository)
-                    synthetic_chat_id = -int(chat_id.int % 2_000_000_000)
-                    answer = engine.respond(
-                        synthetic_chat_id, user_message, ["бубен"], use_llm=False,
-                        speaker_name=(user.get("first_name") or "Пользователь"),
-                        user_id=user["id"],
-                    )
+                    answer = engine.respond_shared(user_message, history[:-1])
                 else:
                     responder = self.server.responder
                     if responder is None or not responder.enabled:
                         return self._send(503, {"error": "режим временно недоступен: нет подключения генератора ответов"})
+                    from .responses import retrieve_shared_knowledge
+                    shared_examples, shared_observations, _ = retrieve_shared_knowledge(
+                        self.server.repository, user_message, history[:-1]
+                    )
                     context = [
                         ("Пользователь" if role == "user" else "Бубен") + ": " + content[:500]
                         for role, content in history[:-1]
                     ]
+                    if shared_observations:
+                        context.append("Общие знания Бубена (обезличенная статистика): " +
+                                       " ".join(shared_observations)[:1200])
                     hint = (
                         "Режим Buben Human. Общайся естественно, как живой собеседник. "
                         "Поддерживай диалог, помни контекст, не превращай ответы в справочную статью. "
+                        "Используй подходящие общие знания Бубена, если они помогают ответить. "
                         "Не утверждай, что ты реальный человек; просто сохраняй живую манеру."
                         if mode == "human" else
                         "Режим Buben Code. Ты опытный разработчик. Разбирай задачу по существу, "
                         "пиши корректный код, учитывай стек и ограничения пользователя. "
+                        "Используй подходящие общие знания Бубена, если они помогают ответить. "
                         "Если данных достаточно, сразу предлагай рабочее решение. "
                         "При ошибке объясняй причину и показывай исправленный вариант."
                     )
                     answer = responder.generate_reply(
-                        user_message, context=context, interaction_hint=hint,
+                        user_message, context=context, learned_examples=shared_examples,
+                        observations=shared_observations, interaction_hint=hint,
                         speaker_name=(user.get("first_name") or "Пользователь"),
                     )
                 if not isinstance(answer, str) or not answer.strip():
