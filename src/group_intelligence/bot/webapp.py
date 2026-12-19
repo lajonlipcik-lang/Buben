@@ -169,6 +169,8 @@ class MiniAppHandler(BaseHTTPRequestHandler):
             return self._serve_page("admin.html")
         if path == "/maintenance.html":
             return self._serve_page("maintenance.html")
+        if path == "/region.html":
+            return self._serve_page("region.html")
         if path in ("/", "/app.html"):
             try:
                 if self._maintenance_enabled():
