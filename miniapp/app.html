@@ -451,10 +451,10 @@ function botReply(q,t){
 }
 function reply(q){const t=q.toLowerCase().trim();return model==='code'?codeReply(q,t):botReply(q,t)}
 async function send(q){
+ if($('#send').dataset.busy)return;
  q=(q||inp.value).trim();if(!q&&!file)return;if(file){q=(q?q+'\n':'')+'Файл: '+file;file='';chip.classList.remove('on');fi.value=''}
  inp.value='';inp.style.height='';box.classList.remove('typing');
  if(!app.classList.contains('chat')){const h=$('#home');h.classList.add('out');setTimeout(()=>{app.classList.add('chat');h.classList.remove('out')},280)}
- if($('#send').dataset.busy)return;
  busy(true);
  try{
   if(!cur){const created=await api('/api/chats',{method:'POST',body:{model,title:q.slice(0,40)||'Новый чат'}});cur={...created.chat,m:[]};chats.unshift(cur);renderHist()}
