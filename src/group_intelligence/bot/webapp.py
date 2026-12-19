@@ -227,7 +227,9 @@ class MiniAppHandler(BaseHTTPRequestHandler):
         if path == "/admin.html":
             return self._serve_page("admin.html")
         if path == "/maintenance.html":
-            return self._serve_page("maintenance.html")
+            country = self._client_country()
+            page = "maintenance-en.html" if country in {"US", "GB"} else "maintenance.html"
+            return self._serve_page(page)
         if path == "/region.html":
             return self._serve_page("region.html")
         if path in ("/", "/app.html"):
@@ -240,7 +242,8 @@ class MiniAppHandler(BaseHTTPRequestHandler):
         if path in ("/", "/app.html"):
             try:
                 if self._maintenance_enabled():
-                    return self._serve_page("maintenance.html")
+                    page = "maintenance-en.html" if country in {"US", "GB"} else "maintenance.html"
+                    return self._serve_page(page)
             except Exception:
                 log.exception("Could not read maintenance flag")
             return self._serve_page("app.html")
