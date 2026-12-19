@@ -363,6 +363,7 @@ header{animation:fade .6s both}
   <div class="btns"><button class="w" id="ms">Отправить</button><button id="mc">Отмена</button></div>
  </div></div>
 </div>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
 const $=s=>document.querySelector(s),app=$('#app'),msgs=$('#msgs'),inp=$('#inp'),box=$('#box');
 let fast=false;
@@ -390,12 +391,16 @@ function stream(el,txt,act){const w=txt.split(/(\s+)/),code=txt.includes('```');
 function mkAns(txt,done){const d=document.createElement('div');d.className='ans';d.dataset.t=txt;
  d.innerHTML=`<div class="a"></div><div class="act"${done?' style="opacity:1"':''}><button class="up">${svg(IC.up)}</button><button class="dn">${svg(IC.dn)}</button><button class="cp">${svg(IC.cp)}</button><button class="rg">${svg(IC.re)}</button></div>`;
  if(done)fmt(d.querySelector('.a'),txt);return d}
-function answer(q){
- const bot=model==='base',th=document.createElement('div');th.className='think';th.innerHTML='<i></i>Думаю над ответом';if(!bot)msgs.appendChild(th);msgs.scrollTop=1e5;
- busy(true);T=setTimeout(()=>{th.remove();busy(false);const txt=reply(q),d=mkAns(txt,false);hAdd('a',txt);msgs.appendChild(d);stream(d.querySelector('.a'),txt,d.querySelector('.act'));msgs.scrollTop=1e5},bot?350:fast?500:1400)}
+async function answer(q,regenerate=false){
+ const th=document.createElement('div');th.className='think';th.innerHTML='<i></i>Думаю над ответом';msgs.appendChild(th);msgs.scrollTop=1e5;busy(true);
+ try{
+  const data=await api('/api/chat',{method:'POST',body:{chat_id:cur.id,message:q,regenerate}});
+  th.remove();busy(false);const txt=data.answer,d=mkAns(txt,false);hAdd('a',txt);msgs.appendChild(d);stream(d.querySelector('.a'),txt,d.querySelector('.act'));msgs.scrollTop=1e5;
+ }catch(error){th.remove();busy(false);const d=mkAns('Не удалось получить ответ: '+error.message,true);msgs.appendChild(d);msgs.scrollTop=1e5}
+}
 function regen(d){if(!cur||$('#send').dataset.busy||d!==msgs.lastElementChild)return;const l=cur.m[cur.m.length-1];if(!l||l.r!=='a')return;
  let q='';for(let i=cur.m.length-2;i>=0;i--)if(cur.m[i].r==='u'){q=cur.m[i].t;break}
- cur.m.pop();save();d.remove();answer(q)}
+ cur.m.pop();save();d.remove();answer(q,true)}
 function copyText(t,b){const ok=()=>{if(!b)return;if(!b._h)b._h=b.innerHTML;b.innerHTML=svg(IC.ck);b.classList.add('ok');clearTimeout(b._t);b._t=setTimeout(()=>{b.innerHTML=b._h;b._h=null;b.classList.remove('ok')},1400)};
  const fb=()=>{const x=document.createElement('textarea');x.value=t;x.style.cssText='position:fixed;opacity:0';document.body.appendChild(x);x.select();try{document.execCommand('copy');ok()}catch(_){}x.remove()};
  try{navigator.clipboard.writeText(t).then(ok,fb)}catch(_){fb()}}
@@ -445,11 +450,17 @@ function botReply(q,t){
  return R(['Не знаю, как на это ответить. Спроси про время, дату, шутку или простой пример.','Пока я так не умею. Напиши «что ты умеешь», расскажу.','Не понял. Попробуй спросить иначе.']);
 }
 function reply(q){const t=q.toLowerCase().trim();return model==='code'?codeReply(q,t):botReply(q,t)}
-function send(q){
+async function send(q){
+ if($('#send').dataset.busy)return;
  q=(q||inp.value).trim();if(!q&&!file)return;if(file){q=(q?q+'\n':'')+'Файл: '+file;file='';chip.classList.remove('on');fi.value=''}
- inp.value='';inp.style.height='';box.classList.remove('typing');if(!app.classList.contains('chat')){const h=$('#home');h.classList.add('out');setTimeout(()=>{app.classList.add('chat');h.classList.remove('out')},280)}
- msgs.insertAdjacentHTML('beforeend',`<div class="u"></div>`);msgs.lastChild.textContent=q;hAdd('u',q);
- answer(q);
+ inp.value='';inp.style.height='';box.classList.remove('typing');
+ if(!app.classList.contains('chat')){const h=$('#home');h.classList.add('out');setTimeout(()=>{app.classList.add('chat');h.classList.remove('out')},280)}
+ busy(true);
+ try{
+  if(!cur){const created=await api('/api/chats',{method:'POST',body:{model,title:q.slice(0,40)||'Новый чат'}});cur={...created.chat,m:[]};chats.unshift(cur);renderHist()}
+  msgs.insertAdjacentHTML('beforeend','<div class="u"></div>');msgs.lastChild.textContent=q;hAdd('u',q);
+  await answer(q);
+ }catch(error){busy(false);const d=mkAns('Не удалось отправить сообщение: '+error.message,true);msgs.appendChild(d)}
 }
 $('#send').onclick=()=>{if($('#send').dataset.busy){clearTimeout(T);clearInterval(S);busy(false);document.querySelector('.think')?.remove();msgs.querySelectorAll('.act').forEach(a=>a.style.opacity=1);}else send()};inp.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}};
 document.querySelectorAll('.chip').forEach(c=>c.onclick=()=>send(c.dataset.q));
@@ -468,26 +479,46 @@ $('#mic').onclick=()=>{const SR=window.SpeechRecognition||window.webkitSpeechRec
  rec.onresult=e=>{inp.value=[...e.results].map(r=>r[0].transcript).join('');inp.oninput()};
  rec.onend=rec.onerror=()=>box.classList.remove('listen');rec.start()}catch(_){box.classList.remove('listen')}};
 let chats=[],cur=null;
-try{chats=JSON.parse(localStorage.getItem('buben_chats')||'[]')}catch(_){}
-const save=()=>{try{localStorage.setItem('buben_chats',JSON.stringify(chats.slice(0,50)))}catch(_){}};
+const tg=window.Telegram&&window.Telegram.WebApp;
+if(tg)tg.ready();
+async function api(path,options={}){
+ const headers={'Content-Type':'application/json','X-Telegram-Init-Data':tg?.initData||''};
+ const response=await fetch(path,{method:options.method||'GET',headers,body:options.body?JSON.stringify(options.body):undefined});
+ const data=await response.json().catch(()=>({error:'Некорректный ответ сервера'}));
+ if(!response.ok)throw new Error(data.error||('HTTP '+response.status));
+ return data;
+}
+const save=()=>{};
+async function refreshChats(){
+ const data=await api('/api/chats');
+ chats=data.chats.map(c=>({...c,m:[]}));
+ renderHist();
+}
+
 function hAdd(r,t){if(!cur){cur={id:Date.now(),title:t.slice(0,40),model,m:[]};chats.unshift(cur)}cur.m.push({r,t});save();renderHist()}
 function rename(c,d,b){const i=document.createElement('input');i.className='rn';i.value=c.title;i.maxLength=40;d.replaceChild(i,b);i.focus();i.select();
- let done=0;const fin=ok=>{if(done)return;done=1;if(ok&&i.value.trim()){c.title=i.value.trim().slice(0,40);save()}renderHist()};
+ let done=0;const fin=ok=>{if(done)return;done=1;if(ok&&i.value.trim()){const title=i.value.trim().slice(0,40);api('/api/chats/'+c.id,{method:'PATCH',body:{title}}).then(()=>{c.title=title;renderHist()}).catch(err=>alert('Не удалось переименовать чат: '+err.message))}else renderHist()};
  i.onkeydown=e=>{if(e.key==='Enter')fin(1);if(e.key==='Escape')fin(0)};i.onblur=()=>fin(1)}
 function renderHist(){const h=$('#hist');h.innerHTML='';
  const hd=document.createElement('div');hd.className='hl hh';hd.innerHTML='<span>'+(chats.length?'История':'Пока нет чатов')+'</span>';
  if(chats.length){const cl=document.createElement('button');cl.className='clr';cl.textContent='Очистить';let arm=0;
-  cl.onclick=()=>{if(!arm){arm=1;cl.textContent='Точно?';cl.classList.add('arm');setTimeout(()=>{arm=0;cl.textContent='Очистить';cl.classList.remove('arm')},2500);return}chats=[];save();reset()};hd.appendChild(cl)}
+  cl.onclick=()=>{if(!arm){arm=1;cl.textContent='Точно?';cl.classList.add('arm');setTimeout(()=>{arm=0;cl.textContent='Очистить';cl.classList.remove('arm')},2500);return}api('/api/chats',{method:'DELETE'}).then(()=>{chats=[];reset()}).catch(err=>alert('Не удалось очистить историю: '+err.message))};hd.appendChild(cl)}
  h.appendChild(hd);
  chats.forEach(c=>{const d=document.createElement('div');d.className='hi'+(cur&&cur.id===c.id?' on':'');
   const b=document.createElement('button');b.className='ht';const t=document.createElement('span');t.textContent=c.title;const m=document.createElement('small');m.textContent=(MODELS[c.model]||MODELS.base).n;b.append(t,m);b.onclick=()=>openChat(c);b.ondblclick=()=>rename(c,d,b);
   const e=document.createElement('button');e.className='hx';e.innerHTML=svg(IC.pe);e.onclick=ev=>{ev.stopPropagation();rename(c,d,b)};
   const x=document.createElement('button');x.className='hx';x.innerHTML='<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-  x.onclick=ev=>{ev.stopPropagation();chats=chats.filter(k=>k!==c);save();if(cur===c){reset();return}renderHist()};
+  x.onclick=ev=>{ev.stopPropagation();api('/api/chats/'+c.id,{method:'DELETE'}).then(()=>{chats=chats.filter(k=>k.id!==c.id);if(cur&&cur.id===c.id){reset();}else renderHist()}).catch(err=>alert('Не удалось удалить чат: '+err.message))};
   d.append(b,e,x);h.appendChild(d)})}
-function openChat(c){clearTimeout(T);clearInterval(S);busy(false);cur=c;setModel(MODELS[c.model]?c.model:'base',true);msgs.innerHTML='';
- c.m.forEach(m=>{if(m.r==='u'){const u=document.createElement('div');u.className='u';u.textContent=m.t;msgs.appendChild(u)}else msgs.appendChild(mkAns(m.t,true))});
- app.classList.add('chat');drawer(false);renderHist();msgs.scrollTop=1e5}
+async function openChat(c){clearTimeout(T);clearInterval(S);busy(false);
+ try{
+  const data=await api('/api/chats/'+c.id);const saved=data.chat;
+  cur={id:saved.id,title:saved.title,model:saved.model,m:saved.messages.map(m=>({r:m.role==='user'?'u':'a',t:m.content}))};
+  setModel(MODELS[cur.model]?cur.model:'base',true);msgs.innerHTML='';
+  cur.m.forEach(m=>{if(m.r==='u'){const u=document.createElement('div');u.className='u';u.textContent=m.t;msgs.appendChild(u)}else msgs.appendChild(mkAns(m.t,true))});
+  app.classList.add('chat');drawer(false);renderHist();msgs.scrollTop=1e5;
+ }catch(error){alert('Не удалось открыть чат: '+error.message)}
+}
 const MODELS={
  base:{n:'Buben Bot',s:'Бот',d:'Без ИИ'},
  human:{n:'Buben Human',s:'Живой',d:'Лучший для живого общения и ролевой игры'},
@@ -639,9 +670,9 @@ const LEGAL={
 <b>Ответы</b><p>Ответы могут быть неточными и не заменяют консультацию врача, юриста или финансового специалиста.</p>
 <b>Правила</b><p>Нельзя использовать сервис для незаконных, оскорбительных и вредных целей.</p>
 <b>Ответственность</b><p>Сервис работает «как есть», без гарантий бесперебойной работы.</p>`],
- p:['Политика конфиденциальности',`<p>Мы не собираем личные данные и не передаём их третьим лицам.</p>
-<b>Где хранятся чаты</b><p>Переписки хранятся только в вашем браузере на этом устройстве и не отправляются на сервер.</p>
-<b>Как удалить</b><p>Отдельный чат удаляется крестиком в боковом меню. Все данные можно стереть, очистив данные сайта в настройках браузера.</p>
+ p:['Политика конфиденциальности',`<p>Для авторизации используется Telegram Mini App. Данные профиля и переписки сохраняются в базе данных сервиса.</p>
+<b>Где хранятся чаты</b><p>Переписки хранятся в защищённой базе данных и привязаны к вашему Telegram-аккаунту.</p>
+<b>Как удалить</b><p>Отдельный чат удаляется крестиком в боковом меню. Очистка данных браузера не удаляет переписки, сохранённые на сервере. Для полного удаления данных аккаунта обратитесь к администрации сервиса.</p>
 <b>Голосовой ввод</b><p>Для распознавания речи используется сервис вашего браузера или телефона, он может обрабатывать запись по своим правилам.</p>`]};
 function legal(k){$('#lh').textContent=LEGAL[k][0];$('#lb').innerHTML=LEGAL[k][1];$('#lmodal').classList.add('open');$('#lmodal .sheet').scrollTop=0}
 $('#lt').onclick=()=>legal('t');$('#lp').onclick=()=>legal('p');
@@ -663,7 +694,7 @@ const RATE={up:['Спасибо, что оценили','Будем рады у�
 function rate(k){const r=RATE[k];$('#rh').textContent=r[0];$('#rp').textContent=r[1];
  $('#opts').innerHTML=r[2].map(t=>'<label><input type="checkbox"></label>').join('');
  $('#opts').querySelectorAll('label').forEach((l,i)=>l.append(r[2][i]));$('#modal').classList.add('open')}
-renderHist();setModel(model,true);
+renderHist();setModel(model,true);refreshChats().catch(error=>{console.error(error);const h=$('#hist');h.textContent='Откройте Mini App через Telegram, чтобы войти в аккаунт.'});
 </script>
 </body>
 </html>
