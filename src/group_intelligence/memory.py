@@ -299,6 +299,11 @@ class InMemoryMessageRepository:
         word_keys = [key for key in word_bucket if key[1] == int(user_id)]
         for key in word_keys:
             del word_bucket[key]
+        feedback_key = sha256(f"feedback-user:{int(user_id)}".encode("utf-8")).hexdigest()
+        feedback = getattr(self, "_response_feedback", [])
+        self._response_feedback = [
+            item for item in feedback if item.get("contributor_key") != feedback_key
+        ]
         return removed_messages
 
     # --- исправления ---
@@ -813,16 +818,22 @@ class InMemoryMessageRepository:
 
     @_locked
     def record_response_feedback(self, group_id: UUID, *, prompt_text: str, reply_text: str,
-                                 outcome: str, confidence: float = 0.0) -> None:
+                                 outcome: str, confidence: float = 0.0,
+                                 user_id: int | None = None) -> None:
         bucket = getattr(self, "_response_feedback", None)
         if bucket is None:
             self._response_feedback = bucket = []
+        contributor_key = (
+            sha256(f"feedback-user:{int(user_id)}".encode("utf-8")).hexdigest()
+            if user_id is not None else ""
+        )
         bucket.append({
             "group_id": str(group_id),
             "prompt_text": str(prompt_text or "")[:500],
             "reply_text": str(reply_text or "")[:1000],
             "outcome": str(outcome or "unknown")[:40],
             "confidence": float(confidence),
+            "contributor_key": contributor_key,
             "created_at": datetime.now(UTC),
         })
         if len(bucket) > 5000:

@@ -580,6 +580,7 @@ class Bot:
             replied_to_text=str((message.get("reply_to_message") or {}).get("text") or ""),
             use_llm=speaker.get("id") not in self.state.opted_out,
             speaker_name=speaker_name,
+            user_id=speaker.get("id"),
         )
         user = message.get("from") or {}
         reply = self._occasionally_address_by_name(reply, user)

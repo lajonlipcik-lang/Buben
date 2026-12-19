@@ -35,15 +35,20 @@ class GroqResponderTests(unittest.TestCase):
         responder = GroqResponder(api_key="test-key")
         answer = responder.generate_reply(
             "что делаешь?",
-            context=["Привет", "Как дела?"],
+            context=["Масек: Привет", "Как дела?"],
             learned_examples=[("Привет", "Здорово!")],
             observations=["В группе общаются неформально"],
+            speaker_name="зелень",
+            participants=["зелень", "Масек"],
         )
         self.assertEqual(answer, "Да тут с вами общаюсь 😄")
         request = urlopen.call_args.args[0]
         payload = json.loads(request.data.decode("utf-8"))
         self.assertEqual(payload["messages"][0]["content"], SYSTEM_PROMPT)
-        self.assertIn("current_message", payload["messages"][1]["content"])
+        user_payload = json.loads(payload["messages"][1]["content"])
+        self.assertEqual(user_payload["current_message"], "что делаешь?")
+        self.assertEqual(user_payload["current_speaker"], "зелень")
+        self.assertEqual(user_payload["known_participants"], ["зелень", "Масек"])
         self.assertEqual(request.get_header("User-agent"), "BubenTelegramBot/1.0")
 
     @patch("group_intelligence.llm.urllib.request.urlopen")

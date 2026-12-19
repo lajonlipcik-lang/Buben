@@ -24,8 +24,13 @@ CREATE TABLE IF NOT EXISTS bot_response_feedback (
     reply_text TEXT NOT NULL DEFAULT '',
     outcome TEXT NOT NULL DEFAULT 'unknown',
     confidence REAL NOT NULL DEFAULT 0,
+    contributor_key TEXT NOT NULL DEFAULT '',
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE INDEX IF NOT EXISTS bot_response_feedback_group_created
     ON bot_response_feedback(group_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS bot_response_feedback_contributor
+    ON bot_response_feedback(contributor_key)
+    WHERE contributor_key <> '';

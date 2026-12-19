@@ -38,6 +38,8 @@ class PostgresRepositoryIntegrationTests(unittest.TestCase):
             ids = [self.group_id]
             if hasattr(self, "other_group_id"):
                 ids.append(self.other_group_id)
+            for table in ("bot_response_feedback", "bot_knowledge_items"):
+                conn.execute(f"DELETE FROM {table} WHERE group_id = ANY(%s)", (ids,))
             conn.execute("DELETE FROM groups WHERE id = ANY(%s)", (ids,))
 
     def _write_export(self, *, bad_date=False):
@@ -148,6 +150,30 @@ class PostgresRepositoryIntegrationTests(unittest.TestCase):
         self.assertEqual(set(loaded["paused"]), {self.chat_id})
         self.assertEqual(set(loaded["opted_out"]), {987654})
         self.assertEqual(loaded["names"][str(self.chat_id)], ["бубен", "бубна"])
+
+    def test_local_knowledge_and_response_feedback_persist(self):
+        self.assertTrue(self.repo.add_knowledge_item(
+            self.group_id, kind="fact", subject="встреча",
+            content="Встреча в пятницу", confidence=0.6,
+        ))
+        self.assertFalse(self.repo.add_knowledge_item(
+            self.group_id, kind="fact", subject="встреча",
+            content="Встреча в пятницу", confidence=0.8,
+        ))
+        items = PostgresMessageRepository().get_knowledge_items(self.group_id)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["confidence"], 0.8)
+        self.repo.record_response_feedback(
+            self.group_id, prompt_text="когда встреча?", reply_text="в пятницу",
+            outcome="local_answer", confidence=0.8,
+        )
+        import psycopg
+        with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
+            count = conn.execute(
+                "SELECT COUNT(*) FROM bot_response_feedback WHERE group_id = %s",
+                (self.group_id,),
+            ).fetchone()[0]
+        self.assertEqual(count, 1)
 
     def test_failed_import_rolls_back_group_and_import(self):
         self._write_export(bad_date=True)

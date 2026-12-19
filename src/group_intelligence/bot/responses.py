@@ -11,12 +11,44 @@ from ..analysis.lexicon import classify_phrase
 from ..analysis.vocabulary import classify_word, extract_word_observations, normalize_word
 from ..analysis.local_nlu import (
     Utterance, build_context_text, choose_best_answer, detect_intent,
-    make_clarification, normalize_text,
+    make_clarification, normalize_text, stem,
 )
 from ..training import choose_reply
 from ..ids import make_group_id
 
 log = logging.getLogger(__name__)
+
+
+_IDENTITY_NON_NAMES = {
+    "это", "этот", "эта", "эти", "кто", "что", "где", "как", "когда",
+    "зачем", "почему", "он", "она", "они", "оно", "я", "ты", "мы", "вы",
+    "меня", "тебя", "его", "ее", "её", "их", "мне", "тебе", "ему", "ей",
+    "нам", "вам", "нет", "да", "ну", "вот", "так", "там", "тут", "здесь",
+    "уже", "еще", "ещё", "тоже", "просто", "вообще", "конечно", "наверное",
+    "наверно", "возможно", "может", "вроде", "похоже", "правда", "точно",
+    "реально", "серьезно", "серьёзно", "думаю", "кажется", "помню", "знаю",
+    "вижу", "слышал", "слышала", "сказал", "сказала", "сказали", "говорит",
+    "говорил", "говорила", "значит", "получается", "выходит", "ясно",
+    "понятно", "надеюсь", "считаю", "полагаю", "чувствую", "верю", "уверен",
+    "уверена", "согласен", "согласна", "можно", "нельзя", "надо", "нужно",
+    "есть", "был", "была", "было", "были", "будет", "буду", "будешь", "сам",
+    "сама", "само", "сами", "свой", "своя", "свои", "мой", "моя", "мои",
+    "твой", "твоя", "твои", "наш", "наша", "наши", "ваш", "ваша", "ваши",
+    "все", "всё", "вся", "какой", "какая", "какое", "какие", "такой", "такая",
+    "такое", "такие", "тот", "та", "те", "слушай", "смотри", "знаешь",
+    "понимаешь", "видишь", "скажешь", "скажу", "сказать", "сделаешь",
+    "сделаю", "можешь", "хочешь", "станешь", "придешь", "придёшь", "пойдешь",
+    "пойдёшь", "знает", "знают", "думает", "думают", "говорю", "говоришь",
+    "думаешь", "знаешь", "помнишь", "веришь", "умеешь", "любишь", "живешь",
+    "идешь", "работаешь", "отдыхаешь", "общаешься", "спрашиваешь",
+    "отвечаешь", "читаешь", "пишешь", "смотришь", "слушаешь", "поймешь",
+    "поймёшь", "делаешь", "делать", "делал", "делала", "делали", "дела",
+    "ребята", "ребят", "девчата", "мужики", "народ", "люди", "команда", "бро",
+    "братан", "дружище", "блин", "черт", "чёрт", "боже", "господи", "ого",
+    "вау", "ахах", "хах", "лол", "кстати", "короче", "оказывается", "походу",
+    "типа", "ага", "угу", "хм", "человек", "парень", "мужик", "чувак",
+    "брат", "друг", "кореш", "участник", "бот", "ии", "нейросеть",
+}
 
 
 def _clean_query(text: str, names: list[str]) -> str:
@@ -99,27 +131,86 @@ class ResponseEngine:
                 ctx.append(Utterance(text=replied_to_text.strip(), author=bot_name or "Бубен", is_bot=True))
         return ctx[-10:]
 
-    def _sanitize_identity_guess(self, answer: str, *, query: str, speaker_name: str) -> str:
-        # Safety: don't let the model guess identities/relations.
+    @staticmethod
+    def _identity_safe_reply(name: str) -> str:
+        display = name[:1].upper() + name[1:] if name else name
+        return f"Не уверен, кто такой {display}. Если пояснишь — отвечу по делу."
+
+    def _sanitize_identity_guess(
+        self, answer: str, *, query: str, speaker_name: str = "",
+        known_names: list[str] | tuple[str, ...] = (),
+        bot_names: list[str] | tuple[str, ...] = (),
+    ) -> str:
+        """Block unsupported model claims like «Масек — это ты» or «я Масек»."""
+        if not isinstance(answer, str) or not answer.strip():
+            return answer
         norm = answer.casefold().replace("ё", "е")
-        qnorm = query.casefold().replace("ё", "е")
-        # catches "X это ты/я/он" or "ты X"
-        m = re.search(r"(?<!\w)([a-zа-я0-9_]{2,30})\s*[-—,]*\s*это\s+(?:ты|я|он|она)(?!\w)", norm)
-        if m:
-            name = m.group(1)
-            if name not in {"это", "кто", "что", "где", "как", "он", "она", "я", "ты"}:
-                return f"Не уверен, кто такой {name}. Если пояснишь — отвечу по делу."
-        if re.search(r"(?<!\w)ты\s+[a-zа-я0-9_]{2,30}(?!\w)", norm) and "?" not in qnorm:
-            # risky identity assertion
-            pass
+        qnorm = str(query or "").casefold().replace("ё", "е")
+        bot = {
+            str(name).strip().casefold().replace("ё", "е")
+            for name in bot_names if str(name).strip()
+        }
+        bot.add("бубен")
+        trusted_names = set(bot)
+        for value in (*known_names, speaker_name):
+            token = str(value or "").strip().casefold().replace("ё", "е")
+            if token:
+                trusted_names.add(token)
+        # Names mentioned in the current message can be new to the chat history.
+        # Include simple stems so «насчёт масека» matches the reply «ты Масек».
+        query_names = set()
+        for token in re.findall(r"[a-zа-я0-9_]{2,30}", qnorm):
+            if token in _IDENTITY_NON_NAMES:
+                continue
+            query_names.add(token)
+            query_names.add(stem(token))
+
+        # "<name> — это ты/я/он/она"
+        for match in re.finditer(
+            r"(?<!\w)([a-zа-я0-9_]{2,30})\s*(?:[-–—,:]\s*)?это\s+(ты|я|он|она)(?!\w)",
+            norm,
+        ):
+            name, pronoun = match.group(1), match.group(2)
+            if name in _IDENTITY_NON_NAMES:
+                continue
+            if name in bot:
+                if pronoun == "ты":
+                    return "Да, я Бубен."
+                continue
+            return self._identity_safe_reply(name)
+
+        # "ты Масек", "я — Масек" — only for known names / names from the query,
+        # otherwise ordinary phrases like «ты молодец» would be blocked.
+        for match in re.finditer(
+            r"(?<!\w)(ты|я)\s*(?:[-–—,:]\s*)?(?:это\s+|и\s+есть\s+|именно\s+)?"
+            r"([a-zа-я0-9_]{2,30})(?!\w)",
+            norm,
+        ):
+            pronoun, name = match.group(1), match.group(2)
+            if name in _IDENTITY_NON_NAMES:
+                continue
+            if name not in trusted_names:
+                if name not in query_names and stem(name) not in query_names:
+                    continue
+            if name in bot:
+                if pronoun == "ты":
+                    return "Да, я Бубен."
+                continue
+            return self._identity_safe_reply(name)
         return answer
 
-    def _record_feedback(self, group_id, query: str, reply: str, *, outcome: str, confidence: float) -> None:
+    def _record_feedback(self, group_id, query: str, reply: str, *, outcome: str,
+                         confidence: float, user_id: int | None = None) -> None:
         fn = getattr(self.repository, "record_response_feedback", None)
         if not callable(fn):
             return
         try:
-            fn(group_id, prompt_text=query, reply_text=reply, outcome=outcome, confidence=confidence)
+            if user_id is None:
+                fn(group_id, prompt_text=query, reply_text=reply,
+                   outcome=outcome, confidence=confidence)
+            else:
+                fn(group_id, prompt_text=query, reply_text=reply,
+                   outcome=outcome, confidence=confidence, user_id=user_id)
         except Exception:
             log.debug("feedback record skipped", exc_info=True)
 
@@ -170,11 +261,14 @@ class ResponseEngine:
 
     def respond(self, chat_id: int, text: str, names: list[str], *,
                 reply_to_bot: bool = False, replied_to_text: str = "",
-                use_llm: bool = True, speaker_name: str = "") -> str:
+                use_llm: bool = True, speaker_name: str = "",
+                user_id: int | None = None) -> str:
         group_id = make_group_id(chat_id)
         query = _clean_query(text, names)
         learned = self.repository.get_learned_replies(group_id) if hasattr(self.repository, "get_learned_replies") else []
-        history = list(deque(self.repository.iter_messages(group_id), maxlen=13))
+        # Keep enough recent messages for the 30-participant roster and the
+        # local retriever's 200-message evidence window.
+        history = list(deque(self.repository.iter_messages(group_id), maxlen=201))
         previous = [message.text for message in history[:-1] if message.text][-12:]
         context = " ".join(previous)
         research_match = re.search(
@@ -235,7 +329,15 @@ class ResponseEngine:
                 )
                 if isinstance(answer, str) and answer.strip():
                     cleaned = answer.strip()
-                    cleaned = self._sanitize_identity_guess(cleaned, query=query, speaker_name=speaker_name)
+                    cleaned = self._sanitize_identity_guess(
+                        cleaned,
+                        query=query,
+                        speaker_name=speaker_name,
+                        known_names=known_participants,
+                        bot_names=names,
+                    )
+                    if cleaned != answer.strip():
+                        self._record_feedback(group_id, query, cleaned, outcome="identity_guard", confidence=1.0, user_id=user_id)
                     return cleaned
             except Exception as error:
                 log.warning("Groq conversational responder failed: %s", type(error).__name__)
@@ -250,19 +352,59 @@ class ResponseEngine:
 
         # Deterministic identity/addressing guard (works without Groq).
         norm_q = query.casefold().replace("ё", "е")
+        bot_forms = {normalize_text(n) for n in names if str(n).strip()}
+        bot_forms.add("бубен")
         name_map = {}
         for msg in history[-30:]:
             author = str(getattr(msg, "author_name", "") or "").strip()
             if author:
-                name_map[author.casefold().replace("ё", "е")] = author
+                name_map[normalize_text(author)] = author
+        identity_match = re.search(
+            r"(?<!\w)([a-zа-я0-9_]{2,30})\s*(?:[-–—,:]\s*)?это\s+ты(?!\w)",
+            norm_q,
+        )
+        if identity_match and identity_match.group(1) not in _IDENTITY_NON_NAMES:
+            name_norm = identity_match.group(1)
+            if name_norm in bot_forms:
+                answer = "Да, это я, Бубен."
+            else:
+                original = name_map.get(name_norm, name_norm[:1].upper() + name_norm[1:])
+                answer = (
+                    f"Нет, я Бубен. {original} — это участник чата, не я."
+                    if name_norm in name_map
+                    else f"Нет, я Бубен. Я не {original}."
+                )
+            self._record_feedback(group_id, query, answer, outcome="identity_guard", confidence=1.0, user_id=user_id)
+            return answer
+        if re.fullmatch(
+            r"(?:а\s+)?(?:это\s+ты|ты\s+это|ты\s+ли(?:\s+это)?|это\s+ли\s+ты)\s*\??",
+            norm_q,
+        ):
+            answer = "Да, это я, Бубен."
+            self._record_feedback(group_id, query, answer, outcome="identity_guard", confidence=1.0, user_id=user_id)
+            return answer
+        bot_pattern = "|".join(re.escape(form) for form in sorted(bot_forms, key=len, reverse=True))
+        bot_identity = re.search(
+            rf"(?<!\w)ты\s*(?:[-–—,:]\s*)?(?:это\s+|и\s+есть\s+)?(не\s+)?(?:{bot_pattern})(?!\w)",
+            norm_q,
+        )
+        if bot_identity:
+            answer = "Нет, я Бубен." if bot_identity.group(1) else "Да, я Бубен."
+            self._record_feedback(group_id, query, answer, outcome="identity_guard", confidence=1.0, user_id=user_id)
+            return answer
         for norm_name, original in name_map.items():
-            if not norm_name or norm_name in {n.casefold().replace("ё","е") for n in names}:
+            if not norm_name or norm_name in bot_forms:
                 continue
-            if re.search(rf"(?<!\w){re.escape(norm_name)}(?!\w)", norm_q):
-                if re.search(r"\b(это ты|ты\s+" + re.escape(norm_name) + r"|ты ли)\b", norm_q):
-                    answer = f"Нет, я Бубен. {original} — это участник чата, не я."
-                    self._record_feedback(group_id, query, answer, outcome="identity_guard", confidence=1.0)
-                    return answer
+            if not re.search(rf"(?<!\w){re.escape(norm_name)}(?!\w)", norm_q):
+                continue
+            if re.search(
+                r"(?<!\w)ты\s*(?:[-–—,:]\s*)?(?:это\s+|и\s+есть\s+)?"
+                + re.escape(norm_name) + r"(?!\w)",
+                norm_q,
+            ):
+                answer = f"Нет, я Бубен. {original} — это участник чата, не я."
+                self._record_feedback(group_id, query, answer, outcome="identity_guard", confidence=1.0, user_id=user_id)
+                return answer
         if reply_to_bot:
             normalized_query = query.casefold().replace("ё", "е").strip(" .,!?:;")
             parent = replied_to_text.casefold().replace("ё", "е")
@@ -409,13 +551,13 @@ class ResponseEngine:
         local_ctx = self._build_context(history, replied_to_text=replied_to_text, current_text=query, speaker_name=speaker_name, bot_name='Бубен')
         local_answer, confidence = self._local_answer(group_id, query, context=local_ctx, history=history)
         if local_answer:
-            self._record_feedback(group_id, query, local_answer, outcome="local_answer", confidence=confidence)
+            self._record_feedback(group_id, query, local_answer, outcome="local_answer", confidence=confidence, user_id=user_id)
             return local_answer
 
         # If we had candidates but low confidence, ask for clarification instead of guessing.
         if confidence > 0:
             clarify = make_clarification(query, context=local_ctx)
-            self._record_feedback(group_id, query, clarify, outcome="clarify", confidence=confidence)
+            self._record_feedback(group_id, query, clarify, outcome="clarify", confidence=confidence, user_id=user_id)
             return clarify
 
         fallback = random.choice((
@@ -424,5 +566,5 @@ class ResponseEngine:
             "А можешь немного раскрыть, что имеешь в виду?",
             "Слушаю 🙂",
         ))
-        self._record_feedback(group_id, query, fallback, outcome="fallback", confidence=0.0)
+        self._record_feedback(group_id, query, fallback, outcome="fallback", confidence=0.0, user_id=user_id)
         return fallback

@@ -5,7 +5,9 @@ from pathlib import Path
 from group_intelligence.memory import InMemoryMessageRepository
 from group_intelligence.bot.core import Bot
 from group_intelligence.bot.state import State
+from group_intelligence.bot.responses import ResponseEngine
 from group_intelligence.ids import make_group_id
+from group_intelligence.postgres import MIGRATIONS
 from tests.test_bot import FakeApi, update, CHAT
 
 
@@ -23,6 +25,18 @@ class LocalKnowledgeTests(unittest.TestCase):
         repo.record_response_feedback(group_id, prompt_text="когда встреча?", reply_text="в пятницу",
                                       outcome="answered", confidence=0.8)
         self.assertEqual(len(repo._response_feedback), 1)
+
+    def test_forget_user_removes_their_response_feedback(self):
+        repo = InMemoryMessageRepository()
+        group_id = make_group_id(CHAT)
+        repo.record_response_feedback(group_id, prompt_text="вопрос 1", reply_text="ответ 1",
+                                      outcome="local_answer", confidence=0.8, user_id=42)
+        repo.record_response_feedback(group_id, prompt_text="вопрос 2", reply_text="ответ 2",
+                                      outcome="local_answer", confidence=0.8, user_id=43)
+        self.assertEqual(len(repo._response_feedback), 2)
+        repo.forget_telegram_user(42, evidence="user_requested_forget_me")
+        self.assertEqual(len(repo._response_feedback), 1)
+        self.assertEqual(repo._response_feedback[0]["prompt_text"], "вопрос 2")
 
     def test_offline_does_not_confuse_named_person_identity(self):
         folder = tempfile.TemporaryDirectory()
@@ -43,3 +57,120 @@ class LocalKnowledgeTests(unittest.TestCase):
         self.assertIn("я бубен", answer)
         self.assertNotIn("да, я масек", answer)
         self.assertNotIn("масек это я", answer)
+
+    def test_local_knowledge_feedback_migration_is_packaged(self):
+        migration = MIGRATIONS / "010_local_knowledge_feedback.sql"
+        self.assertTrue(migration.exists())
+        sql = migration.read_text(encoding="utf-8")
+        self.assertIn("bot_knowledge_items", sql)
+        self.assertIn("bot_response_feedback", sql)
+
+    def test_offline_identity_question_about_unknown_name_is_safe(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        api = FakeApi()
+        bot = Bot(api, State(Path(folder.name) / "state.json"), "BubenBot", {CHAT},
+                  clock=lambda: 0.0, now=lambda: 1000)
+        bot.responses.llm = None
+        ask = update("Бубен, Масек это ты?", number=1, user=2)
+        ask["message"]["from"] = {"id": 2, "is_bot": False, "first_name": "Друг"}
+        bot.handle(ask)
+        answer = api.sent[-1].casefold()
+        self.assertIn("я бубен", answer)
+        self.assertNotIn("да, я масек", answer)
+
+    def test_offline_bot_identity_questions_are_answered_without_groq(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        api = FakeApi()
+        bot = Bot(api, State(Path(folder.name) / "state.json"), "BubenBot", {CHAT},
+                  clock=lambda: 0.0, now=lambda: 1000)
+        bot.responses.llm = None
+        cases = {
+            "Бубен, это ты?": "Да, это я, Бубен.",
+            "Бубен, ты Бубен?": "Да, я Бубен.",
+            "Бубен, ты не Бубен?": "Нет, я Бубен.",
+        }
+        for number, (question, expected) in enumerate(cases.items(), 1):
+            ask = update(question, number=number, user=2)
+            ask["message"]["from"] = {"id": 2, "is_bot": False, "first_name": "Друг"}
+            bot.handle(ask)
+            self.assertTrue(api.sent[-1].casefold().endswith(expected.casefold()), api.sent[-1])
+
+    def test_groq_identity_hallucination_is_blocked(self):
+        engine = ResponseEngine(InMemoryMessageRepository())
+
+        class FakeLLM:
+            def __init__(self):
+                self.kwargs = None
+
+            def generate_reply(self, query, **kwargs):
+                self.kwargs = kwargs
+                return "зелень, масек - это ты, брат, наш кореш в чате"
+
+        fake = FakeLLM()
+        engine.llm = fake
+        answer = engine.respond(
+            12345, "Бубен, что скажешь насчёт масека?", ["бубен"], speaker_name="зелень",
+        )
+        self.assertNotIn("это ты", answer.casefold())
+        self.assertIn("не уверен", answer.casefold())
+        self.assertIn("зелень", fake.kwargs["participants"])
+
+    def test_identity_filter_allows_normal_phrases_and_bot_identity(self):
+        engine = ResponseEngine(InMemoryMessageRepository())
+        for original, query in (
+            ("Я думаю, это ты.", "Кто это сделал?"),
+            ("Мне кажется, это ты.", "Кто это?"),
+            ("Нет, это ты.", "Кто?"),
+            ("Да, я Бубен.", "Бубен, это ты?"),
+            ("Ты молодец.", "Как дела?"),
+            ("Ты скажешь, что это он.", "Что скажешь насчёт масека?"),
+            ("Блин, это ты?", "Кто это сделал?"),
+            ("Ребята, это ты сделали?", "Кто это?"),
+        ):
+            with self.subTest(original=original):
+                self.assertEqual(
+                    engine._sanitize_identity_guess(
+                        original, query=query, speaker_name="Друг",
+                        known_names=["Друг", "Масек"], bot_names=["бубен"],
+                    ),
+                    original,
+                )
+        blocked = engine._sanitize_identity_guess(
+            "Да, я Масек.", query="Масек это ты?", speaker_name="Друг",
+            known_names=["Друг"], bot_names=["бубен"],
+        )
+        self.assertNotEqual(blocked, "Да, я Масек.")
+        self.assertIn("не уверен", blocked.casefold())
+
+    def test_groq_receives_participants_from_beyond_last_dozen_messages(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        api = FakeApi()
+        bot = Bot(api, State(Path(folder.name) / "state.json"), "BubenBot", {CHAT},
+                  clock=lambda: 0.0, now=lambda: 1000)
+
+        class FakeLLM:
+            def __init__(self):
+                self.kwargs = None
+
+            def generate_reply(self, query, **kwargs):
+                self.kwargs = kwargs
+                return "Нормально общаемся."
+
+        fake = FakeLLM()
+        bot.responses.llm = fake
+
+        first = update("я тут", number=1, user=5)
+        first["message"]["from"] = {"id": 5, "is_bot": False, "first_name": "Масек"}
+        bot.handle(first)
+        for number in range(2, 16):
+            noise = update("обычное сообщение", number=number, user=6)
+            noise["message"]["from"] = {"id": 6, "is_bot": False, "first_name": "Шум"}
+            bot.handle(noise)
+        ask = update("Бубен, что нового?", number=16, user=7)
+        ask["message"]["from"] = {"id": 7, "is_bot": False, "first_name": "Друг"}
+        bot.handle(ask)
+        self.assertIn("Масек", fake.kwargs["participants"])
+        self.assertIn("Друг", fake.kwargs["participants"])

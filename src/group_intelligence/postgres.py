@@ -472,6 +472,10 @@ class PostgresMessageRepository:
                     "DELETE FROM group_word_knowledge WHERE contributor_key = %s",
                     (contributor_key,),
                 )
+                conn.execute(
+                    "DELETE FROM bot_response_feedback WHERE contributor_key = %s",
+                    (contributor_key,),
+                )
             return sum(
                 self.forget_participant_messages(group_id, participant_id, evidence=evidence)
                 for group_id, participant_id in participants
@@ -1345,15 +1349,21 @@ class PostgresMessageRepository:
         ]
 
     def record_response_feedback(self, group_id: UUID, *, prompt_text: str, reply_text: str,
-                                 outcome: str, confidence: float = 0.0) -> None:
+                                 outcome: str, confidence: float = 0.0,
+                                 user_id: int | None = None) -> None:
+        contributor_key = (
+            self._privacy_digest("user", int(user_id)) if user_id is not None else ""
+        )
         with self._connection() as conn:
             conn.execute(
                 """
-                INSERT INTO bot_response_feedback(group_id, prompt_text, reply_text, outcome, confidence)
-                VALUES (%s, %s, %s, %s, %s)
+                INSERT INTO bot_response_feedback(
+                    group_id, prompt_text, reply_text, outcome, confidence, contributor_key
+                )
+                VALUES (%s, %s, %s, %s, %s, %s)
                 """,
                 (group_id, str(prompt_text or "")[:500], str(reply_text or "")[:1000],
-                 str(outcome or "unknown")[:40], float(confidence)),
+                 str(outcome or "unknown")[:40], float(confidence), contributor_key),
             )
 
 
