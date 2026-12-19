@@ -258,6 +258,9 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                 if not user_message:
                     return self._send(400, {"error": "no user message"})
                 mode = chat[0]
+                requested_mode = body.get("mode")
+                if requested_mode is not None and requested_mode != mode:
+                    return self._send(409, {"error": "selected mode does not match this chat"})
                 answer = None
                 if mode == "base":
                     from .responses import ResponseEngine
