@@ -30,6 +30,12 @@ class SharedMiniAppKnowledgeTests(unittest.TestCase):
     def setUp(self):
         self.repository = SharedKnowledgeRepository()
 
+    def test_base_mode_recognizes_natural_greetings(self):
+        engine = ResponseEngine(self.repository)
+        expected = "Привет! Я на связи. Что обсудим?"
+        self.assertEqual(engine.respond_shared("Привет"), expected)
+        self.assertEqual(engine.respond_shared("Привет говорю"), expected)
+
     def test_base_mode_uses_shared_learned_replies_and_chat_context(self):
         engine = ResponseEngine(self.repository)
         answer = engine.respond_shared(
