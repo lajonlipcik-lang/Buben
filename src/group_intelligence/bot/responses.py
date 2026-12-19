@@ -99,6 +99,21 @@ class ResponseEngine:
                 ctx.append(Utterance(text=replied_to_text.strip(), author=bot_name or "Бубен", is_bot=True))
         return ctx[-10:]
 
+    def _sanitize_identity_guess(self, answer: str, *, query: str, speaker_name: str) -> str:
+        # Safety: don't let the model guess identities/relations.
+        norm = answer.casefold().replace("ё", "е")
+        qnorm = query.casefold().replace("ё", "е")
+        # catches "X это ты/я/он" or "ты X"
+        m = re.search(r"(?<!\w)([a-zа-я0-9_]{2,30})\s*[-—,]*\s*это\s+(?:ты|я|он|она)(?!\w)", norm)
+        if m:
+            name = m.group(1)
+            if name not in {"это", "кто", "что", "где", "как", "он", "она", "я", "ты"}:
+                return f"Не уверен, кто такой {name}. Если пояснишь — отвечу по делу."
+        if re.search(r"(?<!\w)ты\s+[a-zа-я0-9_]{2,30}(?!\w)", norm) and "?" not in qnorm:
+            # risky identity assertion
+            pass
+        return answer
+
     def _record_feedback(self, group_id, query: str, reply: str, *, outcome: str, confidence: float) -> None:
         fn = getattr(self.repository, "record_response_feedback", None)
         if not callable(fn):
@@ -198,6 +213,13 @@ class ResponseEngine:
                     llm_context.append(f"{author}: {mtext[:500]}")
                 if replied_to_text.strip():
                     llm_context.append("Бубен (ты): " + replied_to_text[:500])
+                known_participants = []
+                for msg in history[-30:]:
+                    author = str(getattr(msg, "author_name", "") or "").strip()
+                    if author and author not in known_participants:
+                        known_participants.append(author)
+                if speaker_name and speaker_name not in known_participants:
+                    known_participants.append(speaker_name)
                 answer = self.llm.generate_reply(
                     query,
                     context=llm_context,
@@ -209,9 +231,12 @@ class ResponseEngine:
                         if insult_word else ""
                     ),
                     speaker_name=speaker_name,
+                    participants=known_participants,
                 )
                 if isinstance(answer, str) and answer.strip():
-                    return answer.strip()
+                    cleaned = answer.strip()
+                    cleaned = self._sanitize_identity_guess(cleaned, query=query, speaker_name=speaker_name)
+                    return cleaned
             except Exception as error:
                 log.warning("Groq conversational responder failed: %s", type(error).__name__)
         if insult_fallback:
