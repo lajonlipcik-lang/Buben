@@ -50,10 +50,11 @@ class MiniAppServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
-    def __init__(self, address, handler, *, repository, bot_token):
+    def __init__(self, address, handler, *, repository, bot_token, responder=None):
         super().__init__(address, handler)
         self.repository = repository
         self.bot_token = bot_token
+        self.responder = responder
 
 
 class MiniAppHandler(BaseHTTPRequestHandler):
@@ -208,8 +209,114 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                 return self._send(201, {"chat": {
                     "id": str(chat_id), "title": title, "model": model
                 }})
+            if path.startswith("/api/chats/"):
+                try:
+                    chat_id = UUID(path.rsplit("/", 1)[1])
+                except ValueError:
+                    return self._send(400, {"error": "invalid chat id"})
+                if self.command == "DELETE":
+                    with self._db() as conn:
+                        deleted = conn.execute(
+                            "DELETE FROM miniapp_chats WHERE id = %s AND telegram_user_id = %s RETURNING id",
+                            (chat_id, user["id"]),
+                        ).fetchone()
+                    return self._send(200 if deleted else 404, {"ok": bool(deleted)})
+                title = str(body.get("title", "")).strip()[:80]
+                if not title:
+                    return self._send(400, {"error": "title is required"})
+                with self._db() as conn:
+                    row = conn.execute(
+                        """UPDATE miniapp_chats SET title = %s, updated_at = now()
+                           WHERE id = %s AND telegram_user_id = %s RETURNING id::text, title, model""",
+                        (title, chat_id, user["id"]),
+                    ).fetchone()
+                return self._send(200 if row else 404, {"chat": {
+                    "id": row[0], "title": row[1], "model": row[2]
+                }} if row else {"error": "chat not found"})
             if path == "/api/chat":
-                return self._send(501, {"error": "chat replies are not connected yet"})
+                try:
+                    chat_id = UUID(str(body.get("chat_id", "")))
+                except ValueError:
+                    return self._send(400, {"error": "invalid chat id"})
+                message = str(body.get("message", "")).strip()
+                regenerate = bool(body.get("regenerate", False))
+                if not regenerate and (not message or len(message) > 8000):
+                    return self._send(400, {"error": "message must contain 1-8000 characters"})
+                with self._db() as conn:
+                    chat = conn.execute(
+                        """SELECT model FROM miniapp_chats
+                           WHERE id = %s AND telegram_user_id = %s""",
+                        (chat_id, user["id"]),
+                    ).fetchone()
+                    if not chat:
+                        return self._send(404, {"error": "chat not found"})
+                    if not regenerate:
+                        conn.execute(
+                            "INSERT INTO miniapp_messages(chat_id, role, content) VALUES (%s, 'user', %s)",
+                            (chat_id, message),
+                        )
+                        conn.execute(
+                            "UPDATE miniapp_chats SET updated_at = now() WHERE id = %s",
+                            (chat_id,),
+                        )
+                    rows = conn.execute(
+                        """SELECT role, content FROM miniapp_messages
+                           WHERE chat_id = %s ORDER BY id DESC LIMIT 12""", (chat_id,)
+                    ).fetchall()
+                history = list(reversed(rows))
+                if regenerate:
+                    if not history or history[-1][0] != "assistant":
+                        return self._send(400, {"error": "nothing to regenerate"})
+                    history = history[:-1]
+                user_message = next((content for role, content in reversed(history) if role == "user"), "")
+                if not user_message:
+                    return self._send(400, {"error": "no user message"})
+                mode = chat[0]
+                answer = None
+                if mode == "base":
+                    from .responses import ResponseEngine
+                    engine = ResponseEngine(self.server.repository)
+                    synthetic_chat_id = -int(chat_id.int % 2_000_000_000)
+                    answer = engine.respond(
+                        synthetic_chat_id, user_message, ["бубен"], use_llm=False,
+                        speaker_name=(user.get("first_name") or "Пользователь"),
+                        user_id=user["id"],
+                    )
+                else:
+                    responder = self.server.responder
+                    if responder is None or not responder.enabled:
+                        return self._send(503, {"error": "режим временно недоступен: нет подключения генератора ответов"})
+                    context = [
+                        ("Пользователь" if role == "user" else "Бубен") + ": " + content[:500]
+                        for role, content in history[:-1]
+                    ]
+                    hint = (
+                        "Режим Buben Human. Общайся естественно, как живой собеседник. "
+                        "Поддерживай диалог, помни контекст, не превращай ответы в справочную статью. "
+                        "Не утверждай, что ты реальный человек; просто сохраняй живую манеру."
+                        if mode == "human" else
+                        "Режим Buben Code. Ты опытный разработчик. Разбирай задачу по существу, "
+                        "пиши корректный код, учитывай стек и ограничения пользователя. "
+                        "Если данных достаточно, сразу предлагай рабочее решение. "
+                        "При ошибке объясняй причину и показывай исправленный вариант."
+                    )
+                    answer = responder.generate_reply(
+                        user_message, context=context, interaction_hint=hint,
+                        speaker_name=(user.get("first_name") or "Пользователь"),
+                    )
+                if not isinstance(answer, str) or not answer.strip():
+                    return self._send(502, {"error": "не удалось получить ответ, попробуйте ещё раз"})
+                answer = answer.strip()[:3500]
+                with self._db() as conn:
+                    conn.execute(
+                        "INSERT INTO miniapp_messages(chat_id, role, content) VALUES (%s, 'assistant', %s)",
+                        (chat_id, answer),
+                    )
+                    conn.execute(
+                        "UPDATE miniapp_chats SET updated_at = now() WHERE id = %s",
+                        (chat_id,),
+                    )
+                return self._send(200, {"answer": answer, "model": mode})
             return self._send(404, {"error": "not found"})
         except ValueError as error:
             return self._send(400, {"error": str(error)})
@@ -218,11 +325,11 @@ class MiniAppHandler(BaseHTTPRequestHandler):
             return self._send(500, {"error": "internal server error"})
 
 
-def start_miniapp_server(repository: PostgresMessageRepository, bot_token: str):
+def start_miniapp_server(repository: PostgresMessageRepository, bot_token: str, responder=None):
     host = os.environ.get("MINIAPP_HOST", "0.0.0.0")
     port = int(os.environ.get("PORT", "8080"))
     server = MiniAppServer((host, port), MiniAppHandler,
-                           repository=repository, bot_token=bot_token)
+                           repository=repository, bot_token=bot_token, responder=responder)
     import threading
     thread = threading.Thread(target=server.serve_forever,
                               name="buben-miniapp-http", daemon=True)
