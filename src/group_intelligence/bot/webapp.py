@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import hmac
 import json
 import logging
 import os
 import time
+import threading
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -15,6 +18,40 @@ from uuid import UUID, uuid4
 from ..postgres import PostgresMessageRepository
 
 log = logging.getLogger("group_intelligence.miniapp")
+
+# IP geolocation cache: (country_code, expires_at), shared by request threads.
+_GEOIP_CACHE: dict[str, tuple[str | None, float]] = {}
+_GEOIP_CACHE_LOCK = threading.Lock()
+_GEOIP_CACHE_TTL = 6 * 60 * 60
+_GEOIP_CACHE_MAX = 2048
+
+
+def _country_for_ip(ip: str) -> str | None:
+    now = time.monotonic()
+    with _GEOIP_CACHE_LOCK:
+        cached = _GEOIP_CACHE.get(ip)
+        if cached and cached[1] > now:
+            return cached[0]
+    country = None
+    try:
+        request = urllib.request.Request(
+            f"https://ipwho.is/{ip}",
+            headers={"Accept": "application/json", "User-Agent": "Buben-MiniApp/1.0"},
+        )
+        with urllib.request.urlopen(request, timeout=3) as response:
+            data = json.loads(response.read(16_384).decode("utf-8"))
+        if data.get("success") is True:
+            country = str(data.get("country_code") or "").upper() or None
+    except Exception as error:
+        log.warning("IP geolocation lookup failed: %s", error)
+        return None
+    with _GEOIP_CACHE_LOCK:
+        if len(_GEOIP_CACHE) >= _GEOIP_CACHE_MAX:
+            _GEOIP_CACHE.clear()
+        _GEOIP_CACHE[ip] = (country, now + _GEOIP_CACHE_TTL)
+    return country
+
+
 
 
 def validate_init_data(init_data: str, bot_token: str, *, now: int | None = None,
@@ -94,6 +131,25 @@ class MiniAppHandler(BaseHTTPRequestHandler):
             raise ValueError("JSON object required")
         return value
 
+    def _is_region_blocked(self) -> bool:
+        """Block requests whose public client IP geolocates to Russia."""
+        forwarded = self.headers.get("X-Forwarded-For", "")
+        candidate = forwarded.split(",", 1)[0].strip() if forwarded else ""
+        if not candidate:
+            candidate = self.headers.get("X-Real-IP", "").strip()
+        if not candidate:
+            candidate = self.client_address[0]
+        try:
+            address = ipaddress.ip_address(candidate)
+        except ValueError:
+            log.warning("Could not determine client IP for regional check")
+            return False
+        if not address.is_global:
+            # Railway's proxy headers should carry the public client IP.
+            log.warning("Regional check received a non-public client IP")
+            return False
+        return _country_for_ip(str(address)) == "RU"
+
     def _user(self):
         header = self.headers.get("X-Telegram-Init-Data", "")
         if not header:
@@ -172,6 +228,11 @@ class MiniAppHandler(BaseHTTPRequestHandler):
         if path == "/region.html":
             return self._serve_page("region.html")
         if path in ("/", "/app.html"):
+            if self._is_region_blocked():
+                return self._serve_page("region.html")
+        elif path.startswith("/api/") and self._is_region_blocked():
+            return self._send(403, {"error": "Сервис недоступен в вашем регионе", "region_blocked": True})
+        if path in ("/", "/app.html"):
             try:
                 if self._maintenance_enabled():
                     return self._serve_page("maintenance.html")
@@ -185,6 +246,8 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                 log.exception("Could not read maintenance status")
                 return self._send(500, {"error": "could not read maintenance status"})
         try:
+            if self._is_region_blocked():
+                return self._send(403, {"error": "Сервис недоступен в вашем регионе", "region_blocked": True})
             if self._maintenance_enabled():
                 return self._send(503, {"error": "Технические работы", "maintenance": True})
             user = self._require_user()
@@ -245,6 +308,8 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                     return self._send(400, {"error": "enabled must be boolean"})
                 self._set_maintenance(enabled)
                 return self._send(200, {"ok": True, "enabled": enabled})
+            if self._is_region_blocked():
+                return self._send(403, {"error": "Сервис недоступен в вашем регионе", "region_blocked": True})
             if self._maintenance_enabled():
                 return self._send(503, {"error": "Технические работы", "maintenance": True})
             body = self._body()
@@ -388,6 +453,8 @@ class MiniAppHandler(BaseHTTPRequestHandler):
     def do_PATCH(self):
         path = urlparse(self.path).path
         try:
+            if self._is_region_blocked():
+                return self._send(403, {"error": "Сервис недоступен в вашем регионе", "region_blocked": True})
             if self._maintenance_enabled():
                 return self._send(503, {"error": "Технические работы", "maintenance": True})
             user = self._require_user()
