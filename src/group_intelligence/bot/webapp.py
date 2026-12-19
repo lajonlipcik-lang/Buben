@@ -24,6 +24,8 @@ def validate_init_data(init_data: str, bot_token: str, *, now: int | None = None
         raise ValueError("missing or oversized Telegram initData")
     from urllib.parse import parse_qsl
     pairs = parse_qsl(init_data, keep_blank_values=True, strict_parsing=True)
+    if len({key for key, _ in pairs}) != len(pairs):
+        raise ValueError("duplicate Telegram initData fields")
     values = dict(pairs)
     received_hash = values.pop("hash", "")
     if not received_hash or len(received_hash) != 64:
@@ -41,7 +43,7 @@ def validate_init_data(init_data: str, bot_token: str, *, now: int | None = None
     current = int(time.time()) if now is None else int(now)
     if auth_date > current + 60 or current - auth_date > max_age:
         raise ValueError("Telegram initData has expired")
-    if not isinstance(user, dict) or not isinstance(user.get("id"), int):
+    if not isinstance(user, dict) or type(user.get("id")) is not int:
         raise ValueError("Telegram user is missing")
     return user
 
@@ -209,30 +211,6 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                 return self._send(201, {"chat": {
                     "id": str(chat_id), "title": title, "model": model
                 }})
-            if path.startswith("/api/chats/"):
-                try:
-                    chat_id = UUID(path.rsplit("/", 1)[1])
-                except ValueError:
-                    return self._send(400, {"error": "invalid chat id"})
-                if self.command == "DELETE":
-                    with self._db() as conn:
-                        deleted = conn.execute(
-                            "DELETE FROM miniapp_chats WHERE id = %s AND telegram_user_id = %s RETURNING id",
-                            (chat_id, user["id"]),
-                        ).fetchone()
-                    return self._send(200 if deleted else 404, {"ok": bool(deleted)})
-                title = str(body.get("title", "")).strip()[:80]
-                if not title:
-                    return self._send(400, {"error": "title is required"})
-                with self._db() as conn:
-                    row = conn.execute(
-                        """UPDATE miniapp_chats SET title = %s, updated_at = now()
-                           WHERE id = %s AND telegram_user_id = %s RETURNING id::text, title, model""",
-                        (title, chat_id, user["id"]),
-                    ).fetchone()
-                return self._send(200 if row else 404, {"chat": {
-                    "id": row[0], "title": row[1], "model": row[2]
-                }} if row else {"error": "chat not found"})
             if path == "/api/chat":
                 try:
                     chat_id = UUID(str(body.get("chat_id", "")))
@@ -330,6 +308,10 @@ class MiniAppHandler(BaseHTTPRequestHandler):
         try:
             user = self._require_user()
             body = self._body()
+            if path == "/api/chats":
+                with self._db() as conn:
+                    conn.execute("DELETE FROM miniapp_chats WHERE telegram_user_id = %s", (user["id"],))
+                return self._send(200, {"ok": True})
             if not path.startswith("/api/chats/"):
                 return self._send(404, {"error": "not found"})
             try:
