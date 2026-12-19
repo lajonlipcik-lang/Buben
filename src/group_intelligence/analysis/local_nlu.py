@@ -251,6 +251,13 @@ def resolve_followup(query: str, context: Sequence[Utterance]) -> str:
     q_terms = term_set(query)
     if not intent.is_followup and len(q_terms) > 2:
         return query
+    # A short but complete question like «когда встреча?» or «где документы?»
+    # is already self-contained; enriching it with the previous unrelated turn
+    # breaks exact retrieval of learned answers.
+    tokens = tokenize(query)
+    lead = next((t for t in tokens if t not in {"а", "ну", "и", "так", "да", "же"}), "")
+    if q_terms and lead in QUESTION_MARKERS:
+        return query
     focus = extract_focus_question(context)
     if not focus:
         return query

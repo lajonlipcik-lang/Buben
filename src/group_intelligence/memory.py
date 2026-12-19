@@ -5,6 +5,7 @@
 """
 import json
 import threading
+from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -128,6 +129,7 @@ class InMemoryMessageRepository:
         self._events: dict[UUID, list[ChangeEvent]] = {}
         self._corrections: dict[UUID, list[IdentityCorrection]] = {}
         self._learned_replies: dict[UUID, dict[tuple[str, str], dict]] = {}
+        self._local_learned_replies: dict[tuple, dict] = {}
 
     # --- запись ---
     @_locked
@@ -295,6 +297,13 @@ class InMemoryMessageRepository:
         ]
         for key in shared_keys:
             del shared[key]
+        local = self._local_learned_replies
+        local_keys = [
+            key for key in local
+            if key[1] == int(user_id) or key[2] == int(user_id)
+        ]
+        for key in local_keys:
+            del local[key]
         word_bucket = getattr(self, "_group_word_knowledge", {})
         word_keys = [key for key in word_bucket if key[1] == int(user_id)]
         for key in word_keys:
@@ -666,6 +675,24 @@ class InMemoryMessageRepository:
         return len(words)
 
     @_locked
+    def remove_group_word_observations(self, group_id: UUID, contributor_user_id: int,
+                                       words: list[str]) -> int:
+        """Undo one message's word contribution, e.g. after a Telegram edit."""
+        bucket = getattr(self, "_group_word_knowledge", {})
+        removed = 0
+        for word in words:
+            normalized = str(word).strip().casefold().replace("ё", "е")
+            key = (group_id, int(contributor_user_id), normalized)
+            item = bucket.get(key)
+            if item is None:
+                continue
+            item["occurrences"] -= 1
+            removed += 1
+            if item["occurrences"] <= 0:
+                del bucket[key]
+        return removed
+
+    @_locked
     def get_group_words(self, group_id: UUID, word: str | None = None,
                         limit: int = 30) -> list[dict]:
         bucket = getattr(self, "_group_word_knowledge", {})
@@ -701,9 +728,46 @@ class InMemoryMessageRepository:
         return len(examples)
 
     @_locked
+    def add_local_learned_replies(
+        self, group_id: UUID, contributor_user_id: int,
+        examples: list[tuple[str, str, str]], prompt_user_id: int = 0,
+    ) -> int:
+        """Learn explicit human-to-human reply pairs inside the same group."""
+        for prompt, reply, intent in examples:
+            prompt_text = str(prompt or "").strip()
+            reply_text = str(reply or "").strip()
+            if not prompt_text or not reply_text:
+                continue
+            key = (group_id, int(contributor_user_id), int(prompt_user_id),
+                   prompt_text, reply_text)
+            item = self._local_learned_replies.setdefault(key, {
+                "prompt": prompt_text, "reply": reply_text,
+                "intent": intent, "occurrences": 0,
+            })
+            item["occurrences"] += 1
+            if intent:
+                item["intent"] = intent
+        return len(examples)
+
+    @_locked
     def get_learned_replies(self, group_id: UUID, limit: int = 50000) -> list[dict]:
-        bucket = self._learned_replies.get(group_id, {})
-        return sorted(bucket.values(),
+        # Merge TXT-imported/local examples, offline dialogue pairs and
+        # teacher-created variants by prompt+reply so retrieval sees one entry.
+        combined: dict[tuple[str, str], dict] = {}
+        for item in self._learned_replies.get(group_id, {}).values():
+            combined[(item["prompt"], item["reply"])] = dict(item)
+        for key, item in self._local_learned_replies.items():
+            if key[0] != group_id:
+                continue
+            pair = (item["prompt"], item["reply"])
+            aggregate = combined.setdefault(pair, {
+                "prompt": item["prompt"], "reply": item["reply"],
+                "intent": item["intent"], "occurrences": 0,
+            })
+            aggregate["occurrences"] += int(item.get("occurrences") or 0)
+            if item.get("intent"):
+                aggregate["intent"] = item["intent"]
+        return sorted(combined.values(),
                       key=lambda item: (item["occurrences"], len(item["reply"])),
                       reverse=True)[:max(1, min(int(limit), 50000))]
 
@@ -747,11 +811,22 @@ class InMemoryMessageRepository:
         keys = [key for key in bucket if key[1] == int(user_id) or key[2] == int(user_id)]
         for key in keys:
             del bucket[key]
+        local_keys = [key for key in self._local_learned_replies
+                      if key[1] == int(user_id) or key[2] == int(user_id)]
+        for key in local_keys:
+            del self._local_learned_replies[key]
         word_bucket = getattr(self, "_group_word_knowledge", {})
         word_keys = [key for key in word_bucket if key[1] == int(user_id)]
         for key in word_keys:
             del word_bucket[key]
-        return len(keys) + len(word_keys)
+        feedback_key = sha256(f"feedback-user:{int(user_id)}".encode("utf-8")).hexdigest()
+        feedback = getattr(self, "_response_feedback", [])
+        before = len(feedback)
+        self._response_feedback = [
+            item for item in feedback if item.get("contributor_key") != feedback_key
+        ]
+        feedback_removed = before - len(self._response_feedback)
+        return len(keys) + len(local_keys) + len(word_keys) + feedback_removed
 
 
     @_locked
@@ -838,3 +913,44 @@ class InMemoryMessageRepository:
         })
         if len(bucket) > 5000:
             del bucket[:len(bucket) - 5000]
+
+    @_locked
+    def get_learning_progress(self, group_id: UUID) -> dict[str, int]:
+        """Counts for offline learning progress without exposing message text."""
+        messages = len(self._timeline(group_id))
+        participants = sum(
+            1 for p in self._participants.values()
+            if p.group_id == group_id and p.id not in self._merged
+        )
+        words = {}
+        word_observations = 0
+        for (stored_group, _author, word), item in getattr(
+            self, "_group_word_knowledge", {}
+        ).items():
+            if stored_group != group_id:
+                continue
+            word_observations += int(item.get("occurrences") or 0)
+            words[word] = max(words.get(word, 0), int(item.get("occurrences") or 0))
+        learned = self.get_learned_replies(group_id, limit=50000)
+        learned_count = len(learned)
+        learned_occurrences = sum(int(item.get("occurrences") or 0) for item in learned)
+        knowledge_count = len(self.get_knowledge_items(group_id, limit=500))
+        feedback = [
+            item for item in getattr(self, "_response_feedback", [])
+            if item.get("group_id") == str(group_id)
+        ]
+        outcomes = Counter(str(item.get("outcome") or "unknown") for item in feedback)
+        return {
+            "messages": messages,
+            "participants": participants,
+            "unique_words": len(words),
+            "word_observations": word_observations,
+            "learned_replies": learned_count,
+            "learned_occurrences": learned_occurrences,
+            "knowledge_items": knowledge_count,
+            "feedback_total": len(feedback),
+            "local_answers": outcomes.get("local_answer", 0),
+            "clarifications": outcomes.get("clarify", 0),
+            "fallbacks": outcomes.get("fallback", 0),
+            "identity_guards": outcomes.get("identity_guard", 0),
+        }

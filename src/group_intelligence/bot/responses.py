@@ -244,20 +244,26 @@ class ResponseEngine:
             tokens = {normalize_word(token) for token in re.findall(r"[^\W_]+", message.text, re.UNICODE)}
             if word in tokens:
                 matching.append(message)
-        count = len(matching)
         if records:
             category = records[0]["category"]
-        if not matching:
+            count = int(records[0].get("occurrences") or 0)
+        else:
+            # Legacy archive without durable word rows: derive the count from
+            # saved history until new observations are recorded.
+            count = len(matching)
+        if not records and not matching:
             return (f"Слово «{word}» пока не встречалось в сохранённой истории этой группы. "
                     f"По моему словарю категория: «{category}». Я продолжу отслеживать его в новых сообщениях.")
-        samples = "\n".join(
-            f"• {message.text[:150].replace(chr(10), ' ')}"
-            for message in matching[-3:]
-        )
-        return (f"Исследование слова «{word}»\n"
-                f"Категория: {category}.\n"
-                f"Встречалось примерно в {count} сообщениях этой группы.\n"
-                f"Примеры из переписки:\n{samples}")
+        lines = [f"Исследование слова «{word}»",
+                 f"Категория: {category}.",
+                 f"Встречалось примерно в {count} сообщениях этой группы."]
+        if matching:
+            lines.append("Примеры из переписки:")
+            lines.extend(
+                f"• {message.text[:150].replace(chr(10), ' ')}"
+                for message in matching[-3:]
+            )
+        return "\n".join(lines)
 
     def respond(self, chat_id: int, text: str, names: list[str], *,
                 reply_to_bot: bool = False, replied_to_text: str = "",

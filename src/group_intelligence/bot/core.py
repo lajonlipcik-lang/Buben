@@ -8,7 +8,7 @@ from pathlib import Path
 from collections import Counter
 from datetime import UTC, datetime
 
-from ..ids import make_group_id, telegram_desktop_chat_id
+from ..ids import make_group_id, make_message_id, telegram_desktop_chat_id
 from ..memory import InMemoryMessageRepository
 from .api import ApiError
 from .history import TelegramLiveHistory
@@ -32,6 +32,7 @@ COMMANDS = [
     ("analyze", "темы и активность переписки"),
     ("understoodwhat", "что я узнал и что хранится в этой группе"),
     ("teacherstatus", "статус фонового обучения Teacher"),
+    ("progress", "прогресс обучения: слова, выученные пары и ответы без Groq"),
     ("search", "поиск: /search слово"),
     ("word", "исследовать слово: /word слово"),
     ("words", "словарь слов этой группы: /words"),
@@ -128,6 +129,9 @@ class Bot:
         self.repository = repository or InMemoryMessageRepository()
         self.history = TelegramLiveHistory(self.repository)
         self.responses = ResponseEngine(self.repository)
+        # The production entrypoint disables this when GROQ_API_KEY is absent,
+        # so the teacher queue does not grow forever without a worker.
+        self.queue_for_teacher = True
         self.last_reply: dict[int, float] = {}
         self.pending_txt: dict[tuple[int, int], float] = {}
         self.pending_private_upload: dict[int, tuple[str, str, float]] = {}
@@ -191,7 +195,7 @@ class Bot:
             pass
         # Сохраняем и сообщения без текста: фото, видео, документы и другие
         # вложения являются частью истории, даже если у них нет подписи.
-        self._store(message, user, learn_words=not edited)
+        self._store(message, user)
         if text and not edited:
             self._react(message, text)
 
@@ -485,12 +489,23 @@ class Bot:
         if user.get("id") in self.state.opted_out:
             return
         try:
+            group_id = make_group_id(message["chat"]["id"])
+            previous_text = ""
+            if (message.get("edit_date") and user.get("id") is not None
+                    and message.get("message_id") is not None):
+                get_message = getattr(self.repository, "get_message", None)
+                if callable(get_message):
+                    previous = get_message(make_message_id(
+                        group_id, int(message["message_id"])
+                    ))
+                    previous_text = str(getattr(previous, "text", "") or "")
             self.history.store(message)
             # Queue every opted-in human text message for asynchronous group study.
             # Groq runs in a separate worker and never delays this Telegram update.
             enqueue_teacher = getattr(self.repository, "enqueue_teacher_message", None)
             message_text = str(message.get("text") or message.get("caption") or "")
-            if callable(enqueue_teacher) and message_text.strip() and message.get("message_id") is not None:
+            if (self.queue_for_teacher and callable(enqueue_teacher)
+                    and message_text.strip() and message.get("message_id") is not None):
                 parent = message.get("reply_to_message") or {}
                 parent_user = parent.get("from") or {}
                 parent_opted_out = parent_user.get("id") in self.state.opted_out
@@ -517,9 +532,25 @@ class Bot:
                 text = str(message.get("text") or message.get("caption") or "")
                 observations = extract_word_observations(text)
                 observe = getattr(self.repository, "observe_group_words", None)
-                if callable(observe) and observations:
+                remove_words = getattr(
+                    self.repository, "remove_group_word_observations", None
+                )
+                if callable(observe) or callable(remove_words):
                     try:
-                        observe(make_group_id(message["chat"]["id"]), int(user["id"]), observations)
+                        old_words = (
+                            {word for word, _ in extract_word_observations(previous_text)}
+                            if previous_text else set()
+                        )
+                        new_words = {word for word, _ in observations}
+                        removed = sorted(old_words - new_words)
+                        added = [
+                            (word, category) for word, category in observations
+                            if word not in old_words
+                        ]
+                        if removed and callable(remove_words):
+                            remove_words(group_id, int(user["id"]), removed)
+                        if added and callable(observe):
+                            observe(group_id, int(user["id"]), added)
                     except Exception as error:
                         # Word indexing must not block ordinary message/reply learning.
                         log.warning("не удалось обновить словарь группы: %s", type(error).__name__)
@@ -537,7 +568,10 @@ class Bot:
                 prompt, reply = " ".join(prompt.split()), " ".join(reply.split())
                 entry = classify_phrase(prompt)
                 examples = [(prompt, reply, entry.intent if entry else "")]
-                group_id = make_group_id(message["chat"]["id"])
+                local_add = getattr(self.repository, "add_local_learned_replies", None)
+                if callable(local_add):
+                    local_add(group_id, int(user['id']), examples,
+                              prompt_user_id=int(parent_id or 0))
                 shared_add = getattr(self.repository, "add_shared_learned_replies", None)
                 if callable(shared_add):
                     shared_add(group_id, int(user['id']), examples, prompt_user_id=int(parent_id or 0))
@@ -599,7 +633,8 @@ class Bot:
                 self.history.store(bot_message)
                 bot_author = bot_message.get("from") or {}
                 enqueue_teacher = getattr(self.repository, "enqueue_teacher_message", None)
-                if callable(enqueue_teacher) and bot_author.get("id") is not None:
+                if (self.queue_for_teacher and callable(enqueue_teacher)
+                        and bot_author.get("id") is not None):
                     queued = enqueue_teacher(
                         make_group_id(chat), int(bot_message["message_id"]),
                         int(bot_author["id"]),
@@ -947,6 +982,44 @@ class Bot:
                 "Я не буду утверждать, что знаю то, чего в переписке нет."
             )
             self._send(message, report)
+        elif name == "progress":
+            get_progress = getattr(self.repository, "get_learning_progress", None)
+            if not callable(get_progress):
+                self._send(message, "Статистика обучения недоступна в этом хранилище.")
+                return
+            progress = get_progress(group_id)
+            get_teacher = getattr(self.repository, "get_teacher_status", None)
+            teacher = get_teacher(group_id) if callable(get_teacher) else None
+            lines = [
+                "Прогресс обучения в этой группе:",
+                f"• В истории: {progress['messages']} сообщений, "
+                f"{progress['participants']} участников.",
+                f"• Словарь слов: {progress['unique_words']} уникальных, "
+                f"{progress['word_observations']} наблюдений.",
+                f"• Выученные пары «вопрос → ответ»: {progress['learned_replies']} "
+                f"({progress['learned_occurrences']} повторов). Они работают без Groq.",
+                f"• Локальные заметки знаний: {progress['knowledge_items']}.",
+                f"• Ответы без Groq: {progress['local_answers']}, уточнений: "
+                f"{progress['clarifications']}, запасных ответов: {progress['fallbacks']}, "
+                f"защита от путаницы личностей: {progress['identity_guards']}.",
+            ]
+            if teacher:
+                lines.append(
+                    f"• Фоновый Groq Teacher: обработано {teacher['processed_jobs']}, "
+                    f"ожидает {teacher['pending_jobs']}, ошибок/застрявших "
+                    f"{teacher['jobs_with_errors']}/{teacher['stalled_jobs']}."
+                )
+            else:
+                lines.append(
+                    "• Фоновый Groq Teacher: статистика недоступна "
+                    "(локальное обучение работает без него)."
+                )
+            lines.append("")
+            lines.append(
+                "Без Groq бот запоминает слова, явные пары ответов из Telegram-ответов "
+                "и историю группы; выученные пары используются при похожих вопросах."
+            )
+            self._send(message, "\n".join(lines))
         elif name == "teacherstatus":
             get_status = getattr(self.repository, "get_teacher_status", None)
             if not callable(get_status):
@@ -997,23 +1070,24 @@ class Bot:
                 return
             self._send(message, self.responses.research_word(chat, argument))
         elif name == "words":
-            # Build the displayed list from the full saved history, including
-            # Telegram archives imported before word-learning was introduced.
-            counts = Counter()
-            categories = {}
-            for stored_message in self.repository.iter_messages(group_id):
-                for observed_word, category in extract_word_observations(stored_message.text):
-                    counts[observed_word] += 1
-                    if category != "прочее":
-                        categories[observed_word] = category
-            found = [
-                {"word": word, "category": categories.get(word, "прочее"),
-                 "occurrences": count}
-                for word, count in counts.most_common(25)
-            ]
+            # Prefer the durable per-group word ledger so edits, removals and
+            # progress counters share one source of truth. Fall back to saved
+            # history for legacy archives imported before word learning existed.
+            get_words = getattr(self.repository, "get_group_words", None)
+            found = get_words(group_id, limit=25) if callable(get_words) else []
             if not found:
-                get_words = getattr(self.repository, "get_group_words", None)
-                found = get_words(group_id, limit=25) if callable(get_words) else []
+                counts = Counter()
+                categories = {}
+                for stored_message in self.repository.iter_messages(group_id):
+                    for observed_word, category in extract_word_observations(stored_message.text):
+                        counts[observed_word] += 1
+                        if category != "прочее":
+                            categories[observed_word] = category
+                found = [
+                    {"word": word, "category": categories.get(word, "прочее"),
+                     "occurrences": count}
+                    for word, count in counts.most_common(25)
+                ]
             if not found:
                 self._send(message, "Пока в истории этой группы нет слов для словаря. Я начну собирать их из новых сообщений.")
                 return

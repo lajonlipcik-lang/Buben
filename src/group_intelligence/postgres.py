@@ -462,9 +462,24 @@ class PostgresMessageRepository:
                     "SELECT group_id, id FROM participants WHERE telegram_peer_id = %s",
                     (peer_id,),
                 ).fetchall()
+                # Group observations are model summaries derived from batches that
+                # may contain this user's messages and have no per-user provenance;
+                # erase them for every affected group to keep /forget_me complete.
+                affected_groups = list({row[0] for row in participants})
+                if affected_groups:
+                    conn.execute(
+                        "DELETE FROM teacher_group_observations "
+                        "WHERE group_id = ANY(%s)",
+                        (affected_groups,),
+                    )
                 contributor_key = self._privacy_digest("user", int(user_id))
                 conn.execute(
                     "DELETE FROM shared_learned_replies "
+                    "WHERE contributor_key = %s OR prompt_author_key = %s",
+                    (contributor_key, contributor_key),
+                )
+                conn.execute(
+                    "DELETE FROM local_learned_replies "
                     "WHERE contributor_key = %s OR prompt_author_key = %s",
                     (contributor_key, contributor_key),
                 )
@@ -475,6 +490,16 @@ class PostgresMessageRepository:
                 conn.execute(
                     "DELETE FROM bot_response_feedback WHERE contributor_key = %s",
                     (contributor_key,),
+                )
+                conn.execute(
+                    "DELETE FROM teacher_message_queue "
+                    "WHERE contributor_key = %s OR prompt_author_key = %s",
+                    (contributor_key, contributor_key),
+                )
+                conn.execute(
+                    "DELETE FROM teacher_learned_replies "
+                    "WHERE contributor_key = %s OR prompt_author_key = %s",
+                    (contributor_key, contributor_key),
                 )
             return sum(
                 self.forget_participant_messages(group_id, participant_id, evidence=evidence)
@@ -699,19 +724,48 @@ class PostgresMessageRepository:
                 )
         return len(rows)
 
+    def remove_group_word_observations(self, group_id: UUID, contributor_user_id: int,
+                                       words: list[str]) -> int:
+        """Undo one message's word contribution after an edit."""
+        if not words:
+            return 0
+        contributor_key = self._privacy_digest("user", int(contributor_user_id))
+        rows = [
+            (group_id, contributor_key, str(word).strip().casefold().replace("ё", "е"))
+            for word in words if len(str(word).strip()) >= 2
+        ]
+        if not rows:
+            return 0
+        with self._connection() as conn:
+            with conn.cursor() as cursor:
+                cursor.executemany(
+                    "UPDATE group_word_knowledge SET occurrences = occurrences - 1 "
+                    "WHERE group_id = %s AND contributor_key = %s AND word = %s "
+                    "AND occurrences > 1",
+                    rows,
+                )
+                cursor.executemany(
+                    "DELETE FROM group_word_knowledge WHERE group_id = %s "
+                    "AND contributor_key = %s AND word = %s AND occurrences <= 1",
+                    rows,
+                )
+        return len(rows)
+
     def get_group_words(self, group_id: UUID, word: str | None = None,
                         limit: int = 30) -> list[dict[str, Any]]:
         with self._connection() as conn:
             if word:
                 rows = conn.execute(
-                    "SELECT word, max(category), sum(occurrences)::bigint, "
+                    "SELECT word, COALESCE(max(category) FILTER (WHERE category <> 'прочее'), "
+                    "'прочее'), sum(occurrences)::bigint, "
                     "min(first_seen), max(last_seen) FROM group_word_knowledge "
                     "WHERE group_id = %s AND word = %s GROUP BY word",
                     (group_id, str(word).casefold().replace("ё", "е")),
                 ).fetchall()
             else:
                 rows = conn.execute(
-                    "SELECT word, max(category), sum(occurrences)::bigint, "
+                    "SELECT word, COALESCE(max(category) FILTER (WHERE category <> 'прочее'), "
+                    "'прочее'), sum(occurrences)::bigint, "
                     "min(first_seen), max(last_seen) FROM group_word_knowledge "
                     "WHERE group_id = %s GROUP BY word "
                     "ORDER BY sum(occurrences) DESC, max(last_seen) DESC, word LIMIT %s",
@@ -739,19 +793,52 @@ class PostgresMessageRepository:
                 )
         return len(examples)
 
+    def add_local_learned_replies(
+        self, group_id: UUID, contributor_user_id: int,
+        examples: list[tuple[str, str, str]], prompt_user_id: int = 0,
+    ) -> int:
+        """Persist explicit same-group human reply pairs with erasable provenance."""
+        if not examples:
+            return 0
+        contributor_key = self._privacy_digest("user", int(contributor_user_id))
+        prompt_author_key = (
+            self._privacy_digest("user", int(prompt_user_id)) if prompt_user_id else ""
+        )
+        with self._connection() as conn:
+            for prompt, reply, intent in examples:
+                prompt_text = str(prompt or "").strip()
+                reply_text = str(reply or "").strip()
+                if not prompt_text or not reply_text:
+                    continue
+                conn.execute(
+                    "INSERT INTO local_learned_replies(group_id, contributor_key, "
+                    "prompt_author_key, prompt, reply, intent) VALUES (%s, %s, %s, %s, %s, %s) "
+                    "ON CONFLICT (group_id, contributor_key, prompt_author_key, prompt, reply) "
+                    "DO UPDATE SET occurrences = local_learned_replies.occurrences + 1, "
+                    "intent = CASE WHEN EXCLUDED.intent <> '' THEN EXCLUDED.intent "
+                    "ELSE local_learned_replies.intent END, updated_at = now()",
+                    (group_id, contributor_key, prompt_author_key,
+                     prompt_text, reply_text, intent),
+                )
+        return len(examples)
+
     def get_learned_replies(self, group_id: UUID, limit: int = 50000) -> list[dict[str, Any]]:
         with self._connection() as conn:
             rows = conn.execute(
-                "SELECT prompt, reply, intent, occurrences FROM ("
+                "SELECT prompt, reply, max(intent), sum(occurrences)::bigint "
+                "FROM ("
                 "SELECT prompt, reply, intent, occurrences, updated_at FROM learned_replies "
                 "WHERE group_id = %s UNION ALL "
                 "SELECT prompt, reply, intent, occurrences, updated_at FROM teacher_learned_replies "
+                "WHERE group_id = %s UNION ALL "
+                "SELECT prompt, reply, intent, occurrences, updated_at FROM local_learned_replies "
                 "WHERE group_id = %s) learned "
-                "ORDER BY occurrences DESC, updated_at DESC LIMIT %s",
-                (group_id, group_id, min(max(int(limit), 1), 50000)),
+                "GROUP BY prompt, reply "
+                "ORDER BY sum(occurrences) DESC, max(updated_at) DESC LIMIT %s",
+                (group_id, group_id, group_id, min(max(int(limit), 1), 50000)),
             ).fetchall()
         return [
-            {"prompt": row[0], "reply": row[1], "intent": row[2], "occurrences": row[3]}
+            {"prompt": row[0], "reply": row[1], "intent": row[2], "occurrences": int(row[3])}
             for row in rows
         ]
 
@@ -804,13 +891,34 @@ class PostgresMessageRepository:
     def forget_shared_knowledge_user(self, user_id: int) -> int:
         user_key = self._privacy_digest("user", int(user_id))
         with self._connection() as conn:
+            queued_groups = [
+                row[0] for row in conn.execute(
+                    "SELECT DISTINCT group_id FROM teacher_message_queue "
+                    "WHERE contributor_key = %s OR prompt_author_key = %s",
+                    (user_key, user_key),
+                ).fetchall()
+            ]
+            if queued_groups:
+                conn.execute(
+                    "DELETE FROM teacher_group_observations WHERE group_id = ANY(%s)",
+                    (queued_groups,),
+                )
             result = conn.execute(
                 "DELETE FROM shared_learned_replies "
                 "WHERE contributor_key = %s OR prompt_author_key = %s",
                 (user_key, user_key),
             )
+            local = conn.execute(
+                "DELETE FROM local_learned_replies "
+                "WHERE contributor_key = %s OR prompt_author_key = %s",
+                (user_key, user_key),
+            )
             words = conn.execute(
                 "DELETE FROM group_word_knowledge WHERE contributor_key = %s",
+                (user_key,),
+            )
+            feedback = conn.execute(
+                "DELETE FROM bot_response_feedback WHERE contributor_key = %s",
                 (user_key,),
             )
             queued = conn.execute(
@@ -821,7 +929,8 @@ class PostgresMessageRepository:
                 "DELETE FROM teacher_learned_replies WHERE contributor_key = %s "
                 "OR prompt_author_key = %s", (user_key, user_key)
             )
-            return result.rowcount + words.rowcount + queued.rowcount + taught.rowcount
+            return (result.rowcount + local.rowcount + words.rowcount +
+                    feedback.rowcount + queued.rowcount + taught.rowcount)
 
     def load_bot_state(self) -> dict[str, Any]:
         with self._connection() as conn:
@@ -1365,6 +1474,59 @@ class PostgresMessageRepository:
                 (group_id, str(prompt_text or "")[:500], str(reply_text or "")[:1000],
                  str(outcome or "unknown")[:40], float(confidence), contributor_key),
             )
+
+    def get_learning_progress(self, group_id: UUID) -> dict[str, int]:
+        """Counts for offline learning progress without exposing message text."""
+        with self._connection() as conn:
+            messages = conn.execute(
+                "SELECT COUNT(*) FROM message_versions v JOIN messages m "
+                "ON m.id = v.message_id WHERE v.group_id = %s AND v.is_current "
+                "AND m.is_deleted = FALSE", (group_id,),
+            ).fetchone()[0]
+            participants = conn.execute(
+                "SELECT COUNT(*) FROM participants WHERE group_id = %s "
+                "AND merged_into IS NULL", (group_id,),
+            ).fetchone()[0]
+            words = conn.execute(
+                "SELECT COUNT(DISTINCT word), COALESCE(SUM(occurrences), 0) "
+                "FROM group_word_knowledge WHERE group_id = %s", (group_id,),
+            ).fetchone()
+            learned = conn.execute(
+                "SELECT COUNT(*), COALESCE(SUM(occurrences), 0) FROM ("
+                "SELECT prompt, reply, SUM(occurrences)::bigint AS occurrences FROM ("
+                "SELECT prompt, reply, occurrences FROM learned_replies WHERE group_id = %s "
+                "UNION ALL SELECT prompt, reply, occurrences FROM teacher_learned_replies "
+                "WHERE group_id = %s "
+                "UNION ALL SELECT prompt, reply, occurrences FROM local_learned_replies "
+                "WHERE group_id = %s) all_learned GROUP BY prompt, reply) grouped",
+                (group_id, group_id, group_id),
+            ).fetchone()
+            knowledge = conn.execute(
+                "SELECT COUNT(*) FROM bot_knowledge_items WHERE group_id = %s AND active = TRUE",
+                (group_id,),
+            ).fetchone()[0]
+            feedback = conn.execute(
+                "SELECT COUNT(*), "
+                "COUNT(*) FILTER (WHERE outcome = 'local_answer'), "
+                "COUNT(*) FILTER (WHERE outcome = 'clarify'), "
+                "COUNT(*) FILTER (WHERE outcome = 'fallback'), "
+                "COUNT(*) FILTER (WHERE outcome = 'identity_guard') "
+                "FROM bot_response_feedback WHERE group_id = %s", (group_id,),
+            ).fetchone()
+        return {
+            "messages": int(messages),
+            "participants": int(participants),
+            "unique_words": int(words[0] or 0),
+            "word_observations": int(words[1] or 0),
+            "learned_replies": int(learned[0] or 0),
+            "learned_occurrences": int(learned[1] or 0),
+            "knowledge_items": int(knowledge),
+            "feedback_total": int(feedback[0] or 0),
+            "local_answers": int(feedback[1] or 0),
+            "clarifications": int(feedback[2] or 0),
+            "fallbacks": int(feedback[3] or 0),
+            "identity_guards": int(feedback[4] or 0),
+        }
 
 
 def main() -> None:

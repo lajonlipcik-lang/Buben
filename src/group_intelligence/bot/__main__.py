@@ -61,6 +61,8 @@ def main() -> None:
     responder = GroqResponder()
     bot.responses.llm = responder if responder.enabled else None
     teacher = GroqTeacher(repository)
+    # Without a Groq worker nobody would drain the queue, so do not let it grow.
+    bot.queue_for_teacher = teacher.enabled
     if responder.enabled:
         log.info("Groq conversational responder enabled (model=%s)", responder.model)
     else:
@@ -70,7 +72,7 @@ def main() -> None:
         threading.Thread(target=teacher.run_forever, name="buben-groq-teacher",
                          daemon=True).start()
     else:
-        log.info("GROQ_API_KEY is not set; automatic local history storage remains active")
+        log.info("GROQ_API_KEY is not set; offline word/reply learning remains active")
     log.info("запущен; принимает любые группы и супергруппы")
     offset, delay = 0, 1
     while True:
