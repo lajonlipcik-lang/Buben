@@ -103,6 +103,15 @@ class ResponseEngine:
     def respond_shared(self, text: str, history=()) -> str:
         """Answer a private Mini App turn from the shared offline knowledge base."""
         query = str(text or "").strip()
+        normalized_query = normalize_text(query)
+        # Recognize conversational greetings such as "привет говорю" before
+        # learned-answer retrieval can turn them into an unrelated clarification.
+        greeting_words = re.findall(r"[^\W_]+", normalized_query, re.UNICODE)
+        if greeting_words and len(greeting_words) <= 4 and greeting_words[0] in {
+            "привет", "прив", "приветик", "здравствуй", "здравствуйте",
+            "хай", "салют", "здорово", "дарова", "ку", "йо",
+        }:
+            return "Привет! Я на связи. Что обсудим?"
         utterances = [
             Utterance(
                 text=str(content or "")[:500],
