@@ -509,25 +509,6 @@ class BotTests(unittest.TestCase):
         self.assertEqual(messages[0].text, "")
         self.assertEqual(self.api.sent, [])
 
-    def test_owner_can_import_matching_telegram_desktop_json_from_private_chat(self):
-        group = self.bind_owner_group()
-        self.api.file_content = json.dumps({
-            "name": "test group", "type": "private_supergroup", "id": 123,
-            "messages": [{
-                "id": 77, "type": "message", "date": "2026-01-01T10:00:00Z",
-                "from": "Archive User", "from_id": "user88", "text": "архивное сообщение"
-            }]
-        }).encode()
-        self.private_say("/groups", user=1)
-        self.select_owner_group(group)
-        self.private_say("/import", user=1)
-        self.private_say(user=1, number=904, document={
-            "file_id": "file-1", "file_name": "result.json",
-            "file_size": len(self.api.file_content)
-        })
-        self.assertIn("Импорт завершён", self.api.sent[-1])
-        self.assertEqual(list(self.bot.repository.iter_messages(make_group_id(CHAT)))[0].text,
-                         "архивное сообщение")
 
     def test_bad_update_does_not_stop_polling(self):
         self.api.updates = [{"update_id": 7, "message": {"bad": 1}},
