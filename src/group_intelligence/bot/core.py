@@ -30,7 +30,7 @@ COMMANDS = [
     ("model", "доступные режимы Бубена"),
 ]
 # Telegram command names must be lowercase ASCII.
-PRIVATE_COMMANDS = COMMANDS
+PRIVATE_COMMANDS = [("models", "доступные режимы Бубена")]
 ADMIN_COMMANDS = set()
 
 # Команды, которые бот обслуживает как команды. Неизвестные строки
@@ -150,8 +150,9 @@ class Bot:
                 return
             # Игнорируем команды, адресованные другому боту (name == "").
             if command:
-                if command[0] and command[0] in KNOWN_COMMANDS and not edited:
-                    self._run_private(message, *command)
+                # В личке оставлена только команда /models. Остальные slash-команды игнорируются.
+                if command[0] == "models" and not edited:
+                    self._send_command_info(message, "model")
                 return
             if message.get("document") and not edited:
                 self._receive_private_upload(message, int(owner_id))
