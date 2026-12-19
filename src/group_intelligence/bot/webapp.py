@@ -325,6 +325,59 @@ class MiniAppHandler(BaseHTTPRequestHandler):
             return self._send(500, {"error": "internal server error"})
 
 
+    def do_PATCH(self):
+        path = urlparse(self.path).path
+        try:
+            user = self._require_user()
+            body = self._body()
+            if not path.startswith("/api/chats/"):
+                return self._send(404, {"error": "not found"})
+            try:
+                chat_id = UUID(path.rsplit("/", 1)[1])
+            except ValueError:
+                return self._send(400, {"error": "invalid chat id"})
+            title = str(body.get("title", "")).strip()[:80]
+            if not title:
+                return self._send(400, {"error": "title is required"})
+            with self._db() as conn:
+                row = conn.execute(
+                    """UPDATE miniapp_chats SET title = %s, updated_at = now()
+                       WHERE id = %s AND telegram_user_id = %s
+                       RETURNING id::text, title, model""",
+                    (title, chat_id, user["id"]),
+                ).fetchone()
+            if not row:
+                return self._send(404, {"error": "chat not found"})
+            return self._send(200, {"chat": {"id": row[0], "title": row[1], "model": row[2]}})
+        except ValueError as error:
+            return self._send(401, {"error": str(error)})
+        except Exception:
+            log.exception("Mini App PATCH request failed")
+            return self._send(500, {"error": "internal server error"})
+
+    def do_DELETE(self):
+        path = urlparse(self.path).path
+        try:
+            user = self._require_user()
+            if not path.startswith("/api/chats/"):
+                return self._send(404, {"error": "not found"})
+            try:
+                chat_id = UUID(path.rsplit("/", 1)[1])
+            except ValueError:
+                return self._send(400, {"error": "invalid chat id"})
+            with self._db() as conn:
+                deleted = conn.execute(
+                    """DELETE FROM miniapp_chats
+                       WHERE id = %s AND telegram_user_id = %s RETURNING id""",
+                    (chat_id, user["id"]),
+                ).fetchone()
+            return self._send(200 if deleted else 404, {"ok": bool(deleted)})
+        except ValueError as error:
+            return self._send(401, {"error": str(error)})
+        except Exception:
+            log.exception("Mini App DELETE request failed")
+            return self._send(500, {"error": "internal server error"})
+
 def start_miniapp_server(repository: PostgresMessageRepository, bot_token: str, responder=None):
     host = os.environ.get("MINIAPP_HOST", "0.0.0.0")
     port = int(os.environ.get("PORT", "8080"))
