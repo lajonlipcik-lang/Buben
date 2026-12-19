@@ -1304,6 +1304,59 @@ class PostgresMessageRepository:
         }
 
 
+    # --- local knowledge / feedback (additive, safe) ---
+    def add_knowledge_item(self, group_id: UUID, *, kind: str, subject: str, content: str,
+                           source: str = "dialogue", confidence: float = 0.5) -> bool:
+        content = " ".join(str(content or "").split()).strip()
+        if not content:
+            return False
+        fp = hashlib.sha256(f"{group_id}|{kind}|{subject}|{content}".casefold().encode("utf-8")).hexdigest()
+        with self._connection() as conn:
+            row = conn.execute(
+                """
+                INSERT INTO bot_knowledge_items(group_id, kind, subject, content, source, confidence, fingerprint)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (group_id, fingerprint) DO UPDATE SET
+                    confidence = GREATEST(bot_knowledge_items.confidence, EXCLUDED.confidence),
+                    updated_at = now(),
+                    active = TRUE
+                RETURNING (xmax = 0) AS inserted
+                """,
+                (group_id, str(kind)[:40], str(subject)[:200], content[:2000], str(source)[:80], float(confidence), fp),
+            ).fetchone()
+        return bool(row and row[0])
+
+    def get_knowledge_items(self, group_id: UUID, *, limit: int = 100) -> list[dict[str, Any]]:
+        with self._connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT kind, subject, content, source, confidence, created_at, updated_at
+                FROM bot_knowledge_items
+                WHERE group_id = %s AND active = TRUE
+                ORDER BY confidence DESC, updated_at DESC
+                LIMIT %s
+                """,
+                (group_id, min(max(int(limit), 1), 500)),
+            ).fetchall()
+        return [
+            {"kind": r[0], "subject": r[1], "content": r[2], "source": r[3],
+             "confidence": float(r[4]), "created_at": r[5], "updated_at": r[6]}
+            for r in rows
+        ]
+
+    def record_response_feedback(self, group_id: UUID, *, prompt_text: str, reply_text: str,
+                                 outcome: str, confidence: float = 0.0) -> None:
+        with self._connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO bot_response_feedback(group_id, prompt_text, reply_text, outcome, confidence)
+                VALUES (%s, %s, %s, %s, %s)
+                """,
+                (group_id, str(prompt_text or "")[:500], str(reply_text or "")[:1000],
+                 str(outcome or "unknown")[:40], float(confidence)),
+            )
+
+
 def main() -> None:
     """CLI: python -m group_intelligence.postgres --migrate."""
     import argparse

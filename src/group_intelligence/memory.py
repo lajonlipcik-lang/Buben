@@ -777,3 +777,53 @@ class InMemoryMessageRepository:
     @_locked
     def get_latest_position(self, group_id: UUID) -> int:
         return len(self._events.get(group_id, ()))
+
+    # --- local knowledge / feedback (additive, safe) ---
+    @_locked
+    def add_knowledge_item(self, group_id: UUID, *, kind: str, subject: str, content: str,
+                           source: str = "dialogue", confidence: float = 0.5) -> bool:
+        content = " ".join(str(content or "").split()).strip()
+        if not content:
+            return False
+        bucket = getattr(self, "_knowledge_items", None)
+        if bucket is None:
+            self._knowledge_items = bucket = {}
+        fp = sha256(f"{group_id}|{kind}|{subject}|{content}".casefold().encode("utf-8")).hexdigest()
+        key = (str(group_id), fp)
+        now = datetime.now(UTC)
+        item = bucket.get(key)
+        if item:
+            item["confidence"] = max(float(item.get("confidence", 0.5)), float(confidence))
+            item["updated_at"] = now
+            item["active"] = True
+            return False
+        bucket[key] = {
+            "group_id": str(group_id), "kind": str(kind)[:40], "subject": str(subject)[:200],
+            "content": content[:2000], "source": str(source)[:80], "confidence": float(confidence),
+            "active": True, "created_at": now, "updated_at": now, "fingerprint": fp,
+        }
+        return True
+
+    @_locked
+    def get_knowledge_items(self, group_id: UUID, *, limit: int = 100) -> list[dict]:
+        bucket = getattr(self, "_knowledge_items", {})
+        items = [dict(v) for v in bucket.values() if v.get("group_id") == str(group_id) and v.get("active")]
+        items.sort(key=lambda x: (float(x.get("confidence", 0)), x.get("updated_at", datetime.min.replace(tzinfo=UTC))), reverse=True)
+        return items[:max(1, min(int(limit), 500))]
+
+    @_locked
+    def record_response_feedback(self, group_id: UUID, *, prompt_text: str, reply_text: str,
+                                 outcome: str, confidence: float = 0.0) -> None:
+        bucket = getattr(self, "_response_feedback", None)
+        if bucket is None:
+            self._response_feedback = bucket = []
+        bucket.append({
+            "group_id": str(group_id),
+            "prompt_text": str(prompt_text or "")[:500],
+            "reply_text": str(reply_text or "")[:1000],
+            "outcome": str(outcome or "unknown")[:40],
+            "confidence": float(confidence),
+            "created_at": datetime.now(UTC),
+        })
+        if len(bucket) > 5000:
+            del bucket[:len(bucket) - 5000]
