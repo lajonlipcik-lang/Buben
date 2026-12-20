@@ -224,6 +224,12 @@ class MiniAppHandler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path == "/health":
             return self._send(200, {"ok": True, "service": "buben-miniapp"})
+        if path == "/apple-touch-icon.png":
+            icon_path = Path(__file__).resolve().parents[3] / "miniapp" / "apple-touch-icon.png"
+            try:
+                return self._send(200, icon_path.read_bytes(), "image/png")
+            except OSError:
+                return self._send(404, {"error": "icon not found"})
         if path == "/admin.html":
             return self._serve_page("admin.html")
         if path == "/maintenance.html":
