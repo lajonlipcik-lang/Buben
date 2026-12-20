@@ -338,6 +338,13 @@ html,body{height:100%;min-height:0}
  #attach,#models{-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
 }
 
+/* iOS keyboard performance: keep the glass appearance, but avoid live
+   backdrop-filter and animated shadow recalculation on composer focus. */
+.box,.chat .box{transition:none!important}
+.box::before{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+.box:focus-within{box-shadow:0 10px 30px rgba(0,0,0,.55)!important}
+#inp{-webkit-appearance:none;appearance:none;transition:none!important;transform:none;will-change:auto}
+
 /* Markdown rendering in assistant messages */
 .a .md-heading{font-weight:700;line-height:1.3;margin:16px 0 7px;color:#f5f5f5}.a h1.md-heading{font-size:1.35em}.a h2.md-heading{font-size:1.2em}.a h3.md-heading,.a h4.md-heading{font-size:1.08em}
 .a .md-paragraph{margin:0 0 9px;white-space:normal;overflow-wrap:anywhere}.a strong{font-weight:700;color:#fff}.a em{font-style:italic}.a del{opacity:.7}.a a{color:#8eb0ff;text-decoration:underline;text-underline-offset:2px}
@@ -396,28 +403,31 @@ html,body{height:100%;min-height:0}
 const tg=window.Telegram&&window.Telegram.WebApp;
 if(tg){try{tg.ready();tg.expand()}catch(_){}}
 const $=s=>document.querySelector(s),app=$('#app'),msgs=$('#msgs'),inp=$('#inp'),box=$('#box');
-/* Keep the chat composer attached to the actually visible iOS/Telegram viewport. */
+/* Keep the app height stable while the iOS keyboard animates.
+   visualViewport scroll/resize fires repeatedly during focus changes and can
+   force the whole Mini App to relayout on every keyboard frame. */
 (function(){
  let raf=0,last=0;
+ const editorFocused=()=>document.activeElement===inp;
  const sync=()=>{
-  if(raf)return;
+  if(raf||editorFocused())return;
   raf=requestAnimationFrame(()=>{
    raf=0;
-   const vv=window.visualViewport;
-   const candidates=[vv&&vv.height,window.innerHeight,tg&&tg.viewportHeight].filter(v=>Number.isFinite(v)&&v>120);
-   const height=candidates.length?Math.round(candidates[0]):0;
-   if(height&&Math.abs(height-last)>1){
+   if(editorFocused())return;
+   const stable=tg&&Number.isFinite(tg.viewportStableHeight)?tg.viewportStableHeight:window.innerHeight;
+   const height=Math.round(stable);
+   if(height>120&&Math.abs(height-last)>1){
     last=height;
     document.documentElement.style.setProperty('--app-height',height+'px');
    }
   });
  };
  window.addEventListener('resize',sync,{passive:true});
- if(window.visualViewport){
-  window.visualViewport.addEventListener('resize',sync,{passive:true});
-  window.visualViewport.addEventListener('scroll',sync,{passive:true});
- }
- if(tg&&tg.onEvent)tg.onEvent('viewportChanged',sync);
+ if(tg&&tg.onEvent)tg.onEvent('viewportChanged',event=>{
+  if(event&&event.isStateStable===false)return;
+  sync();
+ });
+ inp.addEventListener('blur',sync);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
  sync();
 })();
