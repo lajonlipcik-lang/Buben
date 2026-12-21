@@ -330,6 +330,7 @@ class MiniAppHandler(BaseHTTPRequestHandler):
 
     def _request_log_list(self):
         with self._db() as conn:
+            self._age_tables(conn)
             conn.execute("""CREATE TABLE IF NOT EXISTS buben_request_log (
                 id BIGSERIAL PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
                 mode TEXT NOT NULL, status TEXT NOT NULL, duration_ms BIGINT NOT NULL,
@@ -342,8 +343,10 @@ class MiniAppHandler(BaseHTTPRequestHandler):
             conn.execute("ALTER TABLE buben_request_log ADD COLUMN IF NOT EXISTS replied_at TIMESTAMPTZ")
             rows = conn.execute("""SELECT created_at, mode, status, duration_ms,
                 prompt, answer, generated_at, replied_at, telegram_user_id,
-                (SELECT likelihood FROM buben_age_assessments aa WHERE aa.telegram_user_id = buben_request_log.telegram_user_id) AS age_likelihood
-                FROM buben_request_log ORDER BY id DESC LIMIT 100""").fetchall()
+                (SELECT likelihood FROM buben_age_assessments aa WHERE aa.telegram_user_id = buben_request_log.telegram_user_id) AS age_likelihood,
+                u.username, u.first_name, u.last_name
+                FROM buben_request_log LEFT JOIN miniapp_users u ON u.telegram_user_id = buben_request_log.telegram_user_id
+                ORDER BY buben_request_log.id DESC LIMIT 100""").fetchall()
         return [{
             "time": r[0].isoformat(), "mode": r[1], "status": r[2],
             "duration_ms": r[3], "prompt": r[4] or "", "answer": r[5] or "",
@@ -351,6 +354,9 @@ class MiniAppHandler(BaseHTTPRequestHandler):
             "replied_at": r[7].isoformat() if r[7] else None,
             "user_id": str(r[8]) if r[8] is not None else None,
             "age_likelihood": float(r[9]) if r[9] is not None else None,
+            "username": r[10] or "",
+            "first_name": r[11] or "",
+            "last_name": r[12] or "",
         } for r in rows]
 
     def _admin_session_valid(self) -> bool:
