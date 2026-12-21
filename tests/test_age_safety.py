@@ -120,6 +120,26 @@ class AssessAgeRiskTests(unittest.TestCase):
         self.assertEqual(assessed["recommended_action"], "ask_age")
         self.assertEqual(assessed["evidence_count"], 1)
 
+    def test_school_grade_reply_is_explicitly_mandatory_age_question_in_prompt(self):
+        result = {
+            "under_18_likelihood": 0.7, "evidence_count": 1,
+            "evidence": ["The user states their own school grade"],
+            "needs_review": False, "recommended_action": "ask_age",
+        }
+        with patch("group_intelligence.age_safety.urllib.request.urlopen",
+                   return_value=_FakeResponse(_groq_response(result))) as urlopen:
+            assessed = assess_age_risk([
+                "Чё конкретно по математике? задача, тема, формула?",
+                "7 класс",
+                "То есть тебе всё равно, что я в 7 классе?",
+            ])
+        self.assertEqual(assessed["recommended_action"], "ask_age")
+        request = urlopen.call_args.args[0]
+        payload = json.loads(request.data.decode("utf-8"))
+        system_prompt = payload["messages"][0]["content"]
+        self.assertIn("MANDATORY RULE", system_prompt)
+        self.assertIn("Do not continue tutoring", system_prompt)
+
     def test_quoted_age_is_not_treated_as_users_self_report(self):
         self.assertIsNone(extract_self_reported_age('Друг сказал: «мне 15 лет»'))
 
