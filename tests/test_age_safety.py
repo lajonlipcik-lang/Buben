@@ -126,6 +126,13 @@ class AssessAgeRiskTests(unittest.TestCase):
     def test_hypothetical_age_is_not_treated_as_users_self_report(self):
         self.assertIsNone(extract_self_reported_age("Допустим, мне 15 лет"))
 
+    def test_quoted_age_without_named_speaker_is_not_self_report(self):
+        self.assertIsNone(extract_self_reported_age("Цитата: «мне 15 лет»"))
+
+    def test_corrected_age_statement_uses_the_actual_age(self):
+        self.assertEqual(extract_self_reported_age("Мне не 15, мне 18"),
+                         {"age": 18, "explicit_minor": False})
+
     def test_classifier_cannot_return_restrict_action(self):
         result = {
             "under_18_likelihood": 0.99, "evidence_count": 5,
