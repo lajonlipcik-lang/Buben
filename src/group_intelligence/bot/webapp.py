@@ -164,6 +164,7 @@ class MiniAppHandler(BaseHTTPRequestHandler):
         return psycopg.connect(self.server.repository.dsn)
 
     def _save_user(self, user):
+        country = self._client_country()
         with self._db() as conn:
             conn.execute(
                 """INSERT INTO miniapp_users
@@ -175,6 +176,17 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                 (user["id"], user.get("username"), user.get("first_name", ""),
                  user.get("last_name", "")),
             )
+            conn.execute("""CREATE TABLE IF NOT EXISTS buben_user_profiles (
+                telegram_user_id BIGINT PRIMARY KEY, country_code TEXT,
+                country_source TEXT, updated_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
+            if country:
+                conn.execute("""INSERT INTO buben_user_profiles
+                    (telegram_user_id, country_code, country_source)
+                    VALUES (%s, %s, 'ip_geolocation')
+                    ON CONFLICT (telegram_user_id) DO UPDATE SET
+                    country_code = EXCLUDED.country_code,
+                    country_source = EXCLUDED.country_source, updated_at = now()""",
+                    (user["id"], country))
 
     def _age_tables(self, conn):
         conn.execute("""CREATE TABLE IF NOT EXISTS buben_age_restrictions (
@@ -451,10 +463,17 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                 return self._send(503, {"error": "Технические работы", "maintenance": True})
             user = self._require_user()
             if path == "/api/me":
+                with self._db() as conn:
+                    conn.execute("""CREATE TABLE IF NOT EXISTS buben_user_profiles (
+                        telegram_user_id BIGINT PRIMARY KEY, country_code TEXT,
+                        country_source TEXT, updated_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
+                    profile = conn.execute("SELECT country_code, country_source FROM buben_user_profiles WHERE telegram_user_id = %s", (user["id"],)).fetchone()
                 return self._send(200, {"user": {
                     "id": user["id"], "username": user.get("username"),
                     "first_name": user.get("first_name", ""),
                     "last_name": user.get("last_name", ""),
+                    "country": profile[0] if profile else None,
+                    "country_source": profile[1] if profile else None,
                 }, "restriction": self._age_restriction(user["id"])})
             if path == "/api/chats":
                 with self._db() as conn:
