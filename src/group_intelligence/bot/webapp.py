@@ -271,9 +271,11 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                         status = 'restricted', updated_at = now(), lifted_at = NULL""",
                         (user_id, json.dumps(result.get("evidence", []), ensure_ascii=False)))
                 return {"action": "restrict", "likelihood": 1.0}
-            if action == "ask_age" and previous and previous[0] == "age_question_sent":
+            already_asked = bool(previous and previous[0] in {"age_question_sent", "age_question_pending"})
+            if action == "ask_age" and already_asked:
                 action = "review"
-            decision = "age_question_sent" if action == "ask_age" else action
+            decision = ("age_question_sent" if action == "ask_age" else
+                        "age_question_pending" if already_asked else action)
             with self._db() as conn:
                 self._age_tables(conn)
                 conn.execute("""INSERT INTO buben_age_assessments
