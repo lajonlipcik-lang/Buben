@@ -437,6 +437,12 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                 self.end_headers()
                 self.wfile.write(response)
                 return
+            if path == "/api/admin/request-log/clear":
+                if not self._admin_session_valid():
+                    return self._send(401, {"error": "admin authorization required"})
+                with self._db() as conn:
+                    conn.execute("TRUNCATE TABLE buben_request_log RESTART IDENTITY")
+                return self._send(200, {"ok": True})
             if path == "/api/admin/maintenance":
                 if not self._admin_session_valid():
                     return self._send(401, {"error": "admin authorization required"})
