@@ -539,11 +539,13 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                 with self._db() as conn:
                     chat = conn.execute(
                         """SELECT model FROM miniapp_chats
-                           WHERE id = %s AND telegram_user_id = %s""",
+                           WHERE id = %s AND telegram_user_id = %s FOR UPDATE""",
                         (chat_id, user["id"]),
                     ).fetchone()
                     if not chat:
                         return self._send(404, {"error": "chat not found"})
+                    if body.get("mode") is not None and body["mode"] != chat[0]:
+                        return self._send(409, {"error": "selected mode does not match this chat"})
                     if not regenerate:
                         conn.execute(
                             "INSERT INTO miniapp_messages(chat_id, role, content) VALUES (%s, 'user', %s)",
@@ -561,14 +563,7 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                 if regenerate:
                     if not history or history[-1][0] != "assistant":
                         return self._send(400, {"error": "nothing to regenerate"})
-                    with self._db() as conn:
-                        conn.execute(
-                            """DELETE FROM miniapp_messages WHERE id = (
-                                 SELECT id FROM miniapp_messages
-                                 WHERE chat_id = %s AND role = 'assistant'
-                                 ORDER BY id DESC LIMIT 1
-                               )""", (chat_id,)
-                        )
+                    # Preserve the previous answer until its replacement is ready.
                     history = history[:-1]
                 user_message = next((content for role, content in reversed(history) if role == "user"), "")
                 if not user_message:
@@ -634,6 +629,21 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                     return self._send(502, {"error": "не удалось получить ответ, попробуйте ещё раз"})
                 answer = answer.strip()[:3500]
                 with self._db() as conn:
+                    current = conn.execute(
+                        """SELECT id FROM miniapp_chats
+                           WHERE id = %s AND telegram_user_id = %s FOR UPDATE""",
+                        (chat_id, user["id"]),
+                    ).fetchone()
+                    if not current:
+                        return self._send(404, {"error": "chat not found"})
+                    if regenerate:
+                        last = conn.execute(
+                            """SELECT id, role, content FROM miniapp_messages
+                               WHERE chat_id = %s ORDER BY id DESC LIMIT 1""", (chat_id,)
+                        ).fetchone()
+                        if not last or last[1] != "assistant" or last[2] != rows[0][1]:
+                            return self._send(409, {"error": "история чата изменилась"})
+                        conn.execute("DELETE FROM miniapp_messages WHERE id = %s", (last[0],))
                     conn.execute(
                         "INSERT INTO miniapp_messages(chat_id, role, content) VALUES (%s, 'assistant', %s)",
                         (chat_id, answer),
