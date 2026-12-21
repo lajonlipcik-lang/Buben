@@ -38,6 +38,21 @@ class AssessAgeRiskTests(unittest.TestCase):
         self.assertEqual(result["self_reported_age"], 15)
         urlopen.assert_not_called()
 
+    def test_direct_colloquial_age_disclosure_restricts_without_groq(self):
+        examples = [
+            "Ну мне щас 15, и учиться не хочу",
+            "Мне сейчас 15",
+            "Мне уже 15, скоро 16",
+            "Мне щас 17 лет",
+        ]
+        for message in examples:
+            with self.subTest(message=message):
+                result = assess_age_risk([message])
+                self.assertEqual(result["recommended_action"], "restrict")
+                self.assertEqual(result["self_reported_age"], int(
+                    __import__("re").search(r"\d{1,2}", message).group()
+                ))
+
     def test_direct_adult_disclosure_allows(self):
         result = assess_age_risk(["Мне 22 года"])
         self.assertEqual(result["recommended_action"], "allow")
