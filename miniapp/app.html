@@ -771,9 +771,7 @@ $('#lp').onclick=()=>window.open(PRIVACY_URL,'_blank','noopener');
 $('#lx').onclick=()=>$('#lmodal').classList.remove('open');
 $('#lmodal').onclick=e=>{if(e.target.id==='lmodal')e.target.classList.remove('open')};
 document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#lmodal').classList.remove('open')});
-const CHANNEL_URL='',SUPPORT_URL='';
-$('#chan').onclick=()=>{if(CHANNEL_URL)window.open(CHANNEL_URL,'_blank','noopener')};
-$('#sup').onclick=()=>{if(SUPPORT_URL)window.open(SUPPORT_URL,'_blank','noopener')};
+
 msgs.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
  if(b.classList.contains('cc')){copyText(b.closest('.cb').querySelector('code').textContent,b);return}
  const d=b.closest('.ans');if(!d)return;
