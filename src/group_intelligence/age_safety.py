@@ -27,7 +27,7 @@ _MINOR_PATTERNS = (
 )
 
 
-def extract_self_reported_age(message: str) -> dict | None:
+def extract_self_reported_age(message: str, *, allow_bare: bool = False) -> dict | None:
     """Extract a clear first-person age disclosure; ignore negated claims."""
     text = str(message or "").strip()
     if not text:
@@ -41,12 +41,17 @@ def extract_self_reported_age(message: str) -> dict | None:
             age = int(match.group(1))
             if 1 <= age <= 120:
                 return {"age": age, "explicit_minor": age < 18}
+    if allow_bare:
+        bare = re.fullmatch(r"\s*(\d{1,3})\s*(?:лет|года|год)?\s*[.!]?\s*", text, re.I)
+        if bare and 1 <= int(bare.group(1)) <= 120:
+            age = int(bare.group(1))
+            return {"age": age, "explicit_minor": age < 18}
     if any(pattern.search(text) for pattern in _MINOR_PATTERNS):
         return {"age": None, "explicit_minor": True}
     return None
 
 
-def assess_age_risk(messages: list[str]) -> dict | None:
+def assess_age_risk(messages: list[str], *, allow_bare_age: bool = False) -> dict | None:
     """Return a cautious decision; only explicit self-disclosure can restrict."""
     history = [str(item).strip()[:700] for item in messages[-60:] if str(item).strip()]
     if not history:
@@ -54,7 +59,7 @@ def assess_age_risk(messages: list[str]) -> dict | None:
 
     # The latest user statement is checked before calling Groq, so an explicit
     # "I'm 15" works even when the provider is temporarily unavailable.
-    disclosure = extract_self_reported_age(history[-1])
+    disclosure = extract_self_reported_age(history[-1], allow_bare=allow_bare_age)
     if disclosure:
         age = disclosure["age"]
         under_18 = disclosure["explicit_minor"]
@@ -77,12 +82,13 @@ def assess_age_risk(messages: list[str]) -> dict | None:
         "speaker's own messages, not quoted text or roleplay. Direct first-person "
         "claims of being under 18 are handled separately by the server. Your job "
         "is to decide whether to ask a neutral age-confirmation question. "
-        "Homework help, exam help, school topics, or parents scolding the speaker "
-        "are weak contextual signals and never prove age. One such signal alone "
-        "must result in allow. If at least two independent first-person contextual "
-        "signals consistently suggest school-age life, choose ask_age. If the "
-        "context is contradictory or ambiguous, choose review. Otherwise choose "
-        "allow. NEVER recommend restriction based only on inferred context. "
+        "Homework help, exam preparation, a first-person school reference, or "
+        "parents scolding the speaker about school can justify asking a neutral "
+        "age question, even as a single contextual signal. These signals never "
+        "prove age and never justify restriction. Adults can study, teach, tutor, "
+        "and help children. If the context is contradictory, quoted, or roleplay, "
+        "choose review. Otherwise choose allow. NEVER recommend restriction based "
+        "only on inferred context. "
         "Return only JSON with keys: under_18_likelihood (number 0..1), "
         "evidence_count (integer), evidence (array max 4), needs_review (boolean), "
         "recommended_action (one of ask_age, allow, review)."
