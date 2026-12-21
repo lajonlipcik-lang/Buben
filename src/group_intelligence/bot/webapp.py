@@ -234,15 +234,14 @@ class MiniAppHandler(BaseHTTPRequestHandler):
         if not messages:
             return None
         try:
-            from ..age_safety import assess_age_risk
-            latest = messages[-1]
-            # Direct self-disclosures are checked on every message. Contextual
-            # classification is throttled to every fifth user message.
-            from ..age_safety import extract_self_reported_age
-            disclosure = extract_self_reported_age(latest)
+            from ..age_safety import assess_age_risk, extract_self_reported_age
+            pending_question = bool(previous and previous[0] in {"age_question_sent", "age_question_pending"})
+            disclosure = extract_self_reported_age(messages[-1], allow_bare=pending_question)
+            # Direct statements and answers to the age question are checked
+            # immediately; contextual classification runs every fifth message.
             if not disclosure and (not count or count % 5):
                 return None
-            result = assess_age_risk(messages)
+            result = assess_age_risk(messages, allow_bare_age=pending_question)
             if not result:
                 return None
             action = result.get("recommended_action", "review")
