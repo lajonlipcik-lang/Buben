@@ -51,6 +51,14 @@ button:active{transform:scale(.985)}button.off{background:#353535;color:#f2f2f2}
  <div class="message" id="message" aria-live="polite"></div>
 </section>
 <p class="note">Переключение применяется сразу. При включении пользователи увидят экран технических работ, а запросы Mini App будут временно заблокированы.</p>
+<section class="panel ai-panel" style="margin-top:16px">
+ <div class="statusrow"><div class="state"><i class="dot" id="ai-dot"></i><span id="ai-state">Проверяем доступ…</span></div><span class="pill" id="ai-pill">Загрузка</span></div>
+ <h2 style="font:600 16px 'Unbounded',sans-serif;margin:18px 0 8px">Доступ к ИИ</h2>
+ <p class="desc" id="ai-desc">Управление доступом к чату для всех пользователей.</p>
+ <button id="ai-toggle" disabled>Загрузка…</button>
+ <div class="message" id="ai-message" aria-live="polite"></div>
+</section>
+
 <section class="panel" style="margin-top:16px">
 <h2>Терминал Buben</h2>
 <p class="sub">Живой журнал запросов Mini App: сообщения пользователей, ответы Бубена и временные отметки.</p>
@@ -96,6 +104,28 @@ $('toggle').addEventListener('click',async()=>{
   enabled=!!d.enabled;render();$('message').textContent='Изменение сохранено на сервере.';
  }catch(e){$('message').textContent='Не удалось изменить состояние: '+e.message}
  finally{busy=false;$('toggle').disabled=false}
+});
+let aiBlocked=false,aiBusy=false;
+function renderAiBlock(){
+ $('ai-dot').classList.toggle('on',aiBlocked);
+ $('ai-state').textContent=aiBlocked?'Чат закрыт для всех':'Чат доступен всем';
+ $('ai-pill').textContent=aiBlocked?'Доступ закрыт':'Доступ открыт';
+ $('ai-desc').textContent=aiBlocked?'Все пользователи увидят в чате небольшое сообщение о превышении лимита.':'Пользователи могут отправлять сообщения в ИИ-чат.';
+ $('ai-toggle').textContent=aiBlocked?'Разблокировать для всех':'Заблокировать для всех';
+ $('ai-toggle').classList.toggle('off',aiBlocked);
+}
+async function loadAiBlock(){
+ try{const r=await fetch('/api/admin/ai-block',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();aiBlocked=!!d.enabled;renderAiBlock();$('ai-toggle').disabled=false;$('ai-message').textContent='Состояние получено с сервера.'}
+ catch(e){$('ai-state').textContent='Нет связи с сервером';$('ai-pill').textContent='Ошибка';$('ai-message').textContent='Не удалось получить состояние.';$('ai-toggle').disabled=true}
+}
+$('ai-toggle').addEventListener('click',async()=>{
+ if(aiBusy)return;
+ const next=!aiBlocked;
+ if(!confirm(next?'Заблокировать ИИ-чат для всех пользователей?':'Снова открыть ИИ-чат для всех пользователей?'))return;
+ aiBusy=true;$('ai-toggle').disabled=true;$('ai-message').textContent='Сохраняем…';
+ try{const r=await fetch('/api/admin/ai-block',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:next})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'HTTP '+r.status);aiBlocked=!!d.enabled;renderAiBlock();$('ai-message').textContent='Изменение сохранено на сервере.'}
+ catch(e){$('ai-message').textContent='Не удалось изменить доступ: '+e.message}
+ finally{aiBusy=false;$('ai-toggle').disabled=false}
 });
 function showOverlay(id){$(id).classList.add('open');$(id).setAttribute('aria-hidden','false')}
 function hideOverlay(id){$(id).classList.remove('open');$(id).setAttribute('aria-hidden','true')}
