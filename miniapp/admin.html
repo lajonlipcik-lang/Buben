@@ -67,20 +67,6 @@ button:active{transform:scale(.985)}button.off{background:#353535;color:#f2f2f2}
   <div class="terminal-foot">BUBEN / ADMIN CONSOLE</div>
  </section>
 </div>
-<div class="consent-overlay" id="terminal-consent" aria-hidden="true">
- <section class="consent-card" role="dialog" aria-modal="true" aria-labelledby="consent-title">
-  <div class="consent-kicker">ПЕРЕД НАЧАЛОМ РАБОТЫ</div>
-  <h2 id="consent-title">Условия использования терминала</h2>
-  <p>Перед использованием ознакомьтесь с <a href="https://t.me/Privacybubeny/3" target="_blank" rel="noopener noreferrer">Условиями использования</a>.</p>
-  <p>В терминале сохраняются тексты запросов пользователей Mini App и ответы Бубена. Специалисты Buben могут просматривать эти тексты для проверки качества ответов, работы системы и соблюдения правил использования.</p>
-  <p>Нажимая «ОК, принимаю», вы подтверждаете, что прочитали и принимаете Условия использования, а также понимаете, что запросы и ответы доступны уполномоченным специалистам Buben.</p>
-  <div class="consent-actions">
-   <button id="decline-consent" class="off" type="button">Отмена</button>
-   <button id="accept-consent" type="button">ОК, принимаю</button>
-  </div>
-  <div class="message" id="consent-message" aria-live="polite"></div>
- </section>
-</div>
 <div class="foot">AETHER × BUBEN</div>
 </main>
 <script>
@@ -141,16 +127,6 @@ function openTerminal(){showOverlay('terminal-overlay');loadTerminal();}
 $('open-terminal').addEventListener('click',openTerminal);
 $('close-terminal').addEventListener('click',()=>hideOverlay('terminal-overlay'));
 $('refresh-terminal').addEventListener('click',loadTerminal);
-$('decline-consent').addEventListener('click',()=>hideOverlay('terminal-consent'));
-$('accept-consent').addEventListener('click',async()=>{
- const b=$('accept-consent');b.disabled=true;$('consent-message').textContent='Сохраняем согласие…';
- try{
-  const r=await fetch('/api/admin/terminal-consent',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
-  const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'HTTP '+r.status);
-  hideOverlay('terminal-consent');showOverlay('terminal-overlay');loadTerminal();
- }catch(e){$('consent-message').textContent='Не удалось сохранить согласие: '+e.message}
- finally{b.disabled=false}
-});
 $('terminal-overlay').addEventListener('click',e=>{if(e.target===$('terminal-overlay'))hideOverlay('terminal-overlay')});
 setInterval(()=>{if($('terminal-overlay').classList.contains('open'))loadTerminal()},5000);
 load();
