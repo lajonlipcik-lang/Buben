@@ -133,6 +133,14 @@ class AssessAgeRiskTests(unittest.TestCase):
         self.assertEqual(extract_self_reported_age("Мне не 15, мне 18"),
                          {"age": 18, "explicit_minor": False})
 
+    def test_upcoming_eighteenth_birthday_is_still_underage(self):
+        self.assertEqual(extract_self_reported_age("Мне завтра исполнится 18"),
+                         {"age": 17, "explicit_minor": True})
+        self.assertEqual(extract_self_reported_age("Мне 18 будет через месяц"),
+                         {"age": 17, "explicit_minor": True})
+        self.assertEqual(extract_self_reported_age("Мне уже 18 лет"),
+                         {"age": 18, "explicit_minor": False})
+
     def test_classifier_cannot_return_restrict_action(self):
         result = {
             "under_18_likelihood": 0.99, "evidence_count": 5,
