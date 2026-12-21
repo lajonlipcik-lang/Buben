@@ -341,12 +341,13 @@ class MiniAppHandler(BaseHTTPRequestHandler):
             conn.execute("ALTER TABLE buben_request_log ADD COLUMN IF NOT EXISTS answer TEXT")
             conn.execute("ALTER TABLE buben_request_log ADD COLUMN IF NOT EXISTS generated_at TIMESTAMPTZ")
             conn.execute("ALTER TABLE buben_request_log ADD COLUMN IF NOT EXISTS replied_at TIMESTAMPTZ")
-            rows = conn.execute("""SELECT created_at, mode, status, duration_ms,
-                prompt, answer, generated_at, replied_at, telegram_user_id,
-                (SELECT likelihood FROM buben_age_assessments aa WHERE aa.telegram_user_id = buben_request_log.telegram_user_id) AS age_likelihood,
+            rows = conn.execute("""SELECT rl.created_at, rl.mode, rl.status, rl.duration_ms,
+                rl.prompt, rl.answer, rl.generated_at, rl.replied_at, rl.telegram_user_id,
+                (SELECT aa.likelihood FROM buben_age_assessments aa WHERE aa.telegram_user_id = rl.telegram_user_id) AS age_likelihood,
                 u.username, u.first_name, u.last_name
-                FROM buben_request_log LEFT JOIN miniapp_users u ON u.telegram_user_id = buben_request_log.telegram_user_id
-                ORDER BY buben_request_log.id DESC LIMIT 100""").fetchall()
+                FROM buben_request_log rl
+                LEFT JOIN miniapp_users u ON u.telegram_user_id = rl.telegram_user_id
+                ORDER BY rl.id DESC LIMIT 100""").fetchall()
         return [{
             "time": r[0].isoformat(), "mode": r[1], "status": r[2],
             "duration_ms": r[3], "prompt": r[4] or "", "answer": r[5] or "",
