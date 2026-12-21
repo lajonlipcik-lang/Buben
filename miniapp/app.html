@@ -806,7 +806,8 @@ html.ios-kb #home{
 
   const safe = () => parseFloat(getComputedStyle(app).paddingBottom) || 0;
   const focused = () => document.activeElement === inp;
-  const saved = () => { try { return +localStorage.getItem('buben_kb') || 0; } catch (_) { return 0; } };
+  const maxKb = () => Math.round(app.offsetHeight * .55);
+  const saved = () => { try { const v = +localStorage.getItem('buben_kb2'); return v > 150 && v <= maxKb() ? v : 0; } catch (_) { return 0; } };
   const real = () => {
     const gap = app.offsetHeight - vv.height - vv.offsetTop;
     return gap > 100 ? Math.round(gap - safe()) : 0;
@@ -840,8 +841,9 @@ html.ios-kb #home{
   function measure() {
     if (!focused()) return;
     const h = real();
+    if (h > maxKb()) return; // ложное значение во время анимации iOS
     go(h);
-    if (h) try { localStorage.setItem('buben_kb', h); } catch (_) {}
+    if (h) try { localStorage.setItem('buben_kb2', h); } catch (_) {}
   }
 
   inp.addEventListener('focus', () => {
