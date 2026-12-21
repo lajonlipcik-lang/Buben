@@ -38,8 +38,6 @@ def extract_self_reported_age(message: str, *, allow_bare: bool = False) -> dict
     if not text:
         return None
     lowered = text.lower()
-    if re.search(r"\b(?:мне не|я не|не мне)\s+\d{1,3}\b", lowered):
-        return None
     if _REPORTED_BY_OTHER.search(lowered):
         return None
 
