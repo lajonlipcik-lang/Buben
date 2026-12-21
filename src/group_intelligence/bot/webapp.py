@@ -762,6 +762,11 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                     changed = conn.execute("""UPDATE buben_age_restrictions SET status = 'lifted',
                         lifted_at = now(), updated_at = now() WHERE telegram_user_id = %s
                         AND status = 'restricted' RETURNING telegram_user_id""", (user_id,)).fetchone()
+                    if changed:
+                        conn.execute("""UPDATE buben_age_assessments
+                            SET decision = 'admin_cleared', self_reported_age = NULL,
+                                question_attempts = 0, assessed_at = now()
+                            WHERE telegram_user_id = %s""", (user_id,))
                 return self._send(200, {"ok": bool(changed)})
             if path == "/api/admin/ai-block":
                 if not self._admin_session_valid():
