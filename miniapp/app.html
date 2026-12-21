@@ -350,6 +350,11 @@ html,body{height:100%;min-height:0}
 .a .md-list{margin:4px 0 12px;padding-left:23px}.a .md-list li{padding:2px 0}.a blockquote{margin:8px 0;padding:7px 12px;border-left:3px solid #6c91e8;background:#ffffff09;color:#d0d0d0;border-radius:0 8px 8px 0}.a hr{border:0;border-top:1px solid #ffffff20;margin:13px 0}
 .a .md-table-wrap{max-width:100%;overflow-x:auto;margin:10px 0 14px;border:1px solid #ffffff18;border-radius:10px}.a .md-table{border-collapse:collapse;width:100%;min-width:260px;font-size:13px;line-height:1.4}.a .md-table th,.a .md-table td{padding:9px 10px;text-align:left;vertical-align:top;border-bottom:1px solid #ffffff15}.a .md-table th{background:#ffffff0d;font-weight:650}.a .md-table tr:last-child td{border-bottom:0}
 .a .cb{margin:10px 0 14px;overflow:hidden;border:1px solid #ffffff18;border-radius:12px;background:#0c0c0e}.a .cb .ch{display:flex;align-items:center;justify-content:space-between;padding:6px 10px;background:#ffffff09;color:#aeb5c5;font-size:12px}.a .cb pre{margin:0;padding:12px;overflow-x:auto;white-space:pre}.a .cb pre code{font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;color:#e5e8ef}
+/* Suspend decorative animations while the Mini App is in the background. */
+html.buben-background *,html.buben-background *::before,html.buben-background *::after{animation-play-state:paused!important}
+@media (prefers-reduced-motion:reduce){
+ *,*::before,*::after{animation-duration:0.01ms!important;animation-iteration-count:1!important}
+}
 </style>
 </head>
 <body>
@@ -672,10 +677,15 @@ function moveHl(b){
  if(!hl.classList.contains('on')){hl.classList.remove('anim');hl.style.transform='translate('+b.offsetLeft+'px,'+b.offsetTop+'px)';hl.style.width=b.offsetWidth+'px';hl.style.height=b.offsetHeight+'px';void hl.offsetWidth;hl.classList.add('on','anim');return}
  hl.style.transform='translate('+b.offsetLeft+'px,'+b.offsetTop+'px)';hl.style.width=b.offsetWidth+'px';hl.style.height=b.offsetHeight+'px'}
 let hy=0,ty=0,hX=0,hW=0,hH=0,hraf=0,following=false;
-function lensTick(){hraf=0;if(!following)return;
+function lensTick(){hraf=0;if(!following||document.hidden)return;
  const d=ty-hy;hy+=d*.26;const st=Math.min(Math.abs(d)/180,.1);
  hl.style.transform='translate('+hX+'px,'+hy+'px) scale('+(1.03-st*.4)+','+(1.03+st)+')';
  if(Math.abs(d)>.4)hraf=requestAnimationFrame(lensTick)}
+document.addEventListener("visibilitychange",()=>{
+ document.documentElement.classList.toggle("buben-background",document.hidden);
+ if(document.hidden){if(hraf)cancelAnimationFrame(hraf);hraf=0;following=false;}
+});
+document.documentElement.classList.toggle("buben-background",document.hidden);
 function followHl(y){
  if(!hov){hl.classList.remove('on');following=false;return}
  if(!hl.classList.contains('on')){moveHl(hov);hy=hov.offsetTop}
