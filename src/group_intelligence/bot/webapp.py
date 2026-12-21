@@ -194,6 +194,9 @@ class MiniAppHandler(BaseHTTPRequestHandler):
             evidence_count INTEGER NOT NULL DEFAULT 0, evidence JSONB NOT NULL DEFAULT '[]'::jsonb,
             status TEXT NOT NULL DEFAULT 'restricted', created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
             updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), lifted_at TIMESTAMPTZ)""")
+        conn.execute(\"\"\"CREATE TABLE IF NOT EXISTS buben_age_assessments (
+            telegram_user_id BIGINT PRIMARY KEY, likelihood DOUBLE PRECISION NOT NULL,
+            evidence_count INTEGER NOT NULL DEFAULT 0, assessed_at TIMESTAMPTZ NOT NULL DEFAULT now())\"\"\")
 
     def _age_restriction(self, user_id):
         with self._db() as conn:
@@ -218,6 +221,16 @@ class MiniAppHandler(BaseHTTPRequestHandler):
         try:
             from ..age_safety import assess_age_risk
             result = assess_age_risk([x[0] for x in reversed(rows)])
+            if result:
+                with self._db() as conn:
+                    self._age_tables(conn)
+                    conn.execute(\"\"\"INSERT INTO buben_age_assessments
+                        (telegram_user_id, likelihood, evidence_count, assessed_at)
+                        VALUES (%s, %s, %s, now())
+                        ON CONFLICT (telegram_user_id) DO UPDATE SET
+                        likelihood = EXCLUDED.likelihood, evidence_count = EXCLUDED.evidence_count,
+                        assessed_at = now()\"\"\",
+                        (user_id, result[\"likelihood\"], result[\"evidence_count\"]))
             if result and result["likelihood"] >= 0.94 and result["evidence_count"] >= 3:
                 with self._db() as conn:
                     self._age_tables(conn)
@@ -294,23 +307,24 @@ class MiniAppHandler(BaseHTTPRequestHandler):
             """, (enabled,))
 
     def _request_log(self, mode, status, duration_ms, prompt="", answer=None,
-                     generated_at=None, replied_at=None):
+                     generated_at=None, replied_at=None, user_id=None):
         try:
             with self._db() as conn:
                 conn.execute("""CREATE TABLE IF NOT EXISTS buben_request_log (
                     id BIGSERIAL PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
                     mode TEXT NOT NULL, status TEXT NOT NULL, duration_ms BIGINT NOT NULL,
-                    prompt TEXT, answer TEXT, generated_at TIMESTAMPTZ, replied_at TIMESTAMPTZ
+                    prompt TEXT, answer TEXT, generated_at TIMESTAMPTZ, replied_at TIMESTAMPTZ, telegram_user_id BIGINT
                 )""")
+                conn.execute("ALTER TABLE buben_request_log ADD COLUMN IF NOT EXISTS telegram_user_id BIGINT")
                 conn.execute("ALTER TABLE buben_request_log ADD COLUMN IF NOT EXISTS prompt TEXT")
                 conn.execute("ALTER TABLE buben_request_log ADD COLUMN IF NOT EXISTS answer TEXT")
                 conn.execute("ALTER TABLE buben_request_log ADD COLUMN IF NOT EXISTS generated_at TIMESTAMPTZ")
                 conn.execute("ALTER TABLE buben_request_log ADD COLUMN IF NOT EXISTS replied_at TIMESTAMPTZ")
                 conn.execute("""INSERT INTO buben_request_log
-                    (mode,status,duration_ms,prompt,answer,generated_at,replied_at)
-                    VALUES (%s,%s,%s,%s,%s,%s,%s)""",
+                    (mode,status,duration_ms,prompt,answer,generated_at,replied_at,telegram_user_id)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
                     (mode, status, duration_ms, str(prompt)[:8000],
-                     str(answer)[:3500] if answer else None, generated_at, replied_at))
+                     str(answer)[:3500] if answer else None, generated_at, replied_at, user_id))
         except Exception:
             log.exception("Could not save request metadata")
 
@@ -319,20 +333,24 @@ class MiniAppHandler(BaseHTTPRequestHandler):
             conn.execute("""CREATE TABLE IF NOT EXISTS buben_request_log (
                 id BIGSERIAL PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
                 mode TEXT NOT NULL, status TEXT NOT NULL, duration_ms BIGINT NOT NULL,
-                prompt TEXT, answer TEXT, generated_at TIMESTAMPTZ, replied_at TIMESTAMPTZ
+                prompt TEXT, answer TEXT, generated_at TIMESTAMPTZ, replied_at TIMESTAMPTZ, telegram_user_id BIGINT
             )""")
+            conn.execute("ALTER TABLE buben_request_log ADD COLUMN IF NOT EXISTS telegram_user_id BIGINT")
             conn.execute("ALTER TABLE buben_request_log ADD COLUMN IF NOT EXISTS prompt TEXT")
             conn.execute("ALTER TABLE buben_request_log ADD COLUMN IF NOT EXISTS answer TEXT")
             conn.execute("ALTER TABLE buben_request_log ADD COLUMN IF NOT EXISTS generated_at TIMESTAMPTZ")
             conn.execute("ALTER TABLE buben_request_log ADD COLUMN IF NOT EXISTS replied_at TIMESTAMPTZ")
             rows = conn.execute("""SELECT created_at, mode, status, duration_ms,
-                prompt, answer, generated_at, replied_at
+                prompt, answer, generated_at, replied_at, telegram_user_id,
+                (SELECT likelihood FROM buben_age_assessments aa WHERE aa.telegram_user_id = buben_request_log.telegram_user_id) AS age_likelihood
                 FROM buben_request_log ORDER BY id DESC LIMIT 100""").fetchall()
         return [{
             "time": r[0].isoformat(), "mode": r[1], "status": r[2],
             "duration_ms": r[3], "prompt": r[4] or "", "answer": r[5] or "",
             "generated_at": r[6].isoformat() if r[6] else None,
             "replied_at": r[7].isoformat() if r[7] else None,
+            "user_id": str(r[8]) if r[8] is not None else None,
+            "age_likelihood": float(r[9]) if r[9] is not None else None,
         } for r in rows]
 
     def _admin_session_valid(self) -> bool:
@@ -723,7 +741,7 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                 finally:
                     duration_ms = int((time.monotonic() - started) * 1000)
                     if status != "ok":
-                        self._request_log(mode, status, duration_ms, user_message)
+                        self._request_log(mode, status, duration_ms, user_message, user_id=user["id"])
                 if not isinstance(answer, str) or not answer.strip():
                     return self._send(502, {"error": "не удалось получить ответ, попробуйте ещё раз"})
                 answer = answer.strip()[:3500]
@@ -754,7 +772,7 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                 from datetime import datetime, timezone
                 replied_at = datetime.now(timezone.utc)
                 self._request_log(mode, status, duration_ms, user_message, answer,
-                                  generated_at, replied_at)
+                                  generated_at, replied_at, user["id"])
                 return self._send(200, {"answer": answer, "model": mode})
             return self._send(404, {"error": "not found"})
         except ValueError as error:
