@@ -274,18 +274,20 @@ class MiniAppHandler(BaseHTTPRequestHandler):
             already_asked = bool(previous and previous[0] in {"age_question_sent", "age_question_pending"})
             if action == "ask_age" and already_asked:
                 action = "review"
-            decision = ("age_question_sent" if action == "ask_age" else
+            self_reported_age = result.get("self_reported_age")
+            decision = ("adult_self_reported" if action == "allow" and self_reported_age is not None else
+                        "age_question_sent" if action == "ask_age" else
                         "age_question_pending" if already_asked else action)
             with self._db() as conn:
                 self._age_tables(conn)
                 conn.execute("""INSERT INTO buben_age_assessments
                     (telegram_user_id, likelihood, evidence_count, assessed_at, decision, self_reported_age)
-                    VALUES (%s, %s, %s, now(), %s, NULL)
+                    VALUES (%s, %s, %s, now(), %s, %s)
                     ON CONFLICT (telegram_user_id) DO UPDATE SET
                     likelihood = EXCLUDED.likelihood, evidence_count = EXCLUDED.evidence_count,
                     assessed_at = now(), decision = EXCLUDED.decision,
-                    self_reported_age = NULL""",
-                    (user_id, result["likelihood"], result["evidence_count"], decision))
+                    self_reported_age = EXCLUDED.self_reported_age""",
+                    (user_id, result["likelihood"], result["evidence_count"], decision, self_reported_age))
             return {"action": action, "likelihood": result["likelihood"],
                     "evidence": result.get("evidence", [])}
         except Exception:
