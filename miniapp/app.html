@@ -463,16 +463,16 @@ function stream(el,txt,act){const w=txt.split(/(\s+)/),code=txt.includes('```');
 function mkAns(txt,done){const d=document.createElement('div');d.className='ans';d.dataset.t=txt;
  d.innerHTML=`<div class="a"></div><div class="act"${done?' style="opacity:1"':''}><button class="up">${svg(IC.up)}</button><button class="dn">${svg(IC.dn)}</button><button class="cp">${svg(IC.cp)}</button><button class="rg">${svg(IC.re)}</button></div>`;
  if(done)fmt(d.querySelector('.a'),txt);return d}
-async function answer(q,regenerate=false){
+async function answer(q,regenerate=false,previous=null){
  const th=document.createElement('div');th.className='think';th.innerHTML='<i></i>Думаю над ответом';msgs.appendChild(th);msgs.scrollTop=1e5;busy(true);
  try{
   const data=await api('/api/chat',{method:'POST',body:{chat_id:cur.id,message:q,regenerate,mode:cur.model}});
-  th.remove();busy(false);const txt=data.answer,d=mkAns(txt,false);hAdd('a',txt);msgs.appendChild(d);stream(d.querySelector('.a'),txt,d.querySelector('.act'));msgs.scrollTop=1e5;
+  th.remove();busy(false);const txt=data.answer,d=mkAns(txt,false);if(regenerate&&previous){cur.m.pop();previous.remove()}hAdd('a',txt);msgs.appendChild(d);stream(d.querySelector('.a'),txt,d.querySelector('.act'));msgs.scrollTop=1e5;
  }catch(error){th.remove();busy(false);if(error.limit_reached){const note=document.createElement('div');note.className='limit-note';note.innerHTML='<img class="limit-note-mark" src="/apple-touch-icon.png" alt="" aria-hidden="true"><span class="limit-note-text">Вы превысили лимит</span>';msgs.appendChild(note)}else{const d=mkAns('Не удалось получить ответ: '+error.message,true);msgs.appendChild(d)}msgs.scrollTop=1e5}
 }
 function regen(d){if(!cur||$('#send').dataset.busy||d!==msgs.lastElementChild)return;const l=cur.m[cur.m.length-1];if(!l||l.r!=='a')return;
  let q='';for(let i=cur.m.length-2;i>=0;i--)if(cur.m[i].r==='u'){q=cur.m[i].t;break}
- cur.m.pop();save();d.remove();answer(q,true)}
+ answer(q,true,d)}
 function copyText(t,b){const ok=()=>{if(!b)return;if(!b._h)b._h=b.innerHTML;b.innerHTML=svg(IC.ck);b.classList.add('ok');clearTimeout(b._t);b._t=setTimeout(()=>{b.innerHTML=b._h;b._h=null;b.classList.remove('ok')},1400)};
  const fb=()=>{const x=document.createElement('textarea');x.value=t;x.style.cssText='position:fixed;opacity:0';document.body.appendChild(x);x.select();try{document.execCommand('copy');ok()}catch(_){}x.remove()};
  try{navigator.clipboard.writeText(t).then(ok,fb)}catch(_){fb()}}
