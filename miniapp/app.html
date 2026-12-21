@@ -806,7 +806,6 @@ html.ios-kb #home{
 
   const safe = () => parseFloat(getComputedStyle(app).paddingBottom) || 0;
   const focused = () => document.activeElement === inp;
-  const saved = () => { try { return +localStorage.getItem('buben_kb') || 0; } catch (_) { return 0; } };
   const real = () => {
     const gap = app.offsetHeight - vv.height - vv.offsetTop;
     return gap > 100 ? Math.round(gap - safe()) : 0;
@@ -841,14 +840,12 @@ html.ios-kb #home{
     if (!focused()) return;
     const h = real();
     go(h);
-    if (h) try { localStorage.setItem('buben_kb', h); } catch (_) {}
   }
 
   inp.addEventListener('focus', () => {
     clearTimeout(closing);
-    go(saved() || Math.round(innerHeight * .4));
     clearTimeout(check);
-    check = setTimeout(measure, 600);
+    check = setTimeout(measure, 80);
   });
   inp.addEventListener('blur', () => {
     clearTimeout(check); clearTimeout(settle);
@@ -857,20 +854,6 @@ html.ios-kb #home{
   vv.addEventListener('resize', () => {
     clearTimeout(settle);
     settle = setTimeout(measure, 80);
-  });
-  const pin = () => { if (focused() && (scrollY || vv.offsetTop)) scrollTo(0, 0); };
-  vv.addEventListener('scroll', pin);
-  addEventListener('scroll', pin);
-
-  let y0 = 0;
-  inp.addEventListener('touchstart', e => { y0 = e.touches[0].clientY; }, { passive: true });
-  inp.addEventListener('touchend', e => {
-    if (focused() || Math.abs(e.changedTouches[0].clientY - y0) > 10) return;
-    e.preventDefault();
-    inp.style.transform = 'translateY(-2000px)';
-    inp.focus({ preventScroll: true });
-    inp.setSelectionRange(inp.value.length, inp.value.length);
-    setTimeout(() => { inp.style.transform = ''; }, 50);
   });
 
   ['send', 'plus', 'mic', 'model'].forEach(id =>
