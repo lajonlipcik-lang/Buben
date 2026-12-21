@@ -776,41 +776,56 @@ if(!consentAccepted){$('#consent-gate').classList.add('show');document.body.styl
 $('#consent-ok').addEventListener('click',()=>{try{localStorage.setItem(CONSENT_KEY,'accepted')}catch(_){}$('#consent-gate').classList.remove('show');document.body.style.overflow=''});
 renderHist();setModel(model,true);refreshChats().catch(error=>{console.error(error);const h=$('#hist');h.textContent='Откройте Mini App через Telegram, чтобы войти в аккаунт.'});
 </script>
-<!-- Бубен: плавная клавиатура на iPhone -->
+<!-- Бубен: плавная клавиатура на iPhone (v2) -->
 <style>
 html.ios-kb #app{padding-bottom:env(safe-area-inset-bottom,0px)!important}
 html.ios-kb #app .box{
   transform:translate3d(0,calc(-1 * var(--kb,0px)),0)!important;
-  transition:transform .27s cubic-bezier(.2,.7,.2,1)!important}
+  transition:transform .32s cubic-bezier(.38,.7,.125,1)!important}
 html.ios-kb #app .box::before{
   -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
   background:rgba(34,34,40,.97)!important}
 html.ios-kb #app.chat #msgs{clip-path:none!important;padding-bottom:calc(16px + var(--kb,0px))}
 html.ios-kb #home{
   translate:0 calc(var(--kb,0px) * -.5);
-  transition:translate .27s cubic-bezier(.2,.7,.2,1),opacity .28s,transform .28s,filter .28s}
+  transition:translate .32s cubic-bezier(.38,.7,.125,1),opacity .28s,transform .28s,filter .28s}
 </style>
 <script>
 (() => {
-  const app_ = window.Telegram?.WebApp;
-  const isIOS = app_?.platform === 'ios' || /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const tgApp = window.Telegram?.WebApp;
+  const isIOS = tgApp?.platform === 'ios' || /iPhone|iPad|iPod/.test(navigator.userAgent);
   const vv = window.visualViewport;
   if (!isIOS || !vv) return;
 
   document.documentElement.classList.add('ios-kb');
-  try { app_.disableVerticalSwipes(); } catch (_) {}
+  try { tgApp.disableVerticalSwipes(); } catch (_) {}
 
   const $ = id => document.getElementById(id);
   const app = $('app'), box = $('box'), msgs = $('msgs'), home = $('home'), inp = $('inp');
-  let kb = 0, raf = 0, settle = 0, check = 0, closing = 0;
+  let kb = 0, full = 0, raf = 0, settle = 0, check = 0, closing = 0, relock = 0;
 
-  const safe = () => parseFloat(getComputedStyle(app).paddingBottom) || 0;
   const focused = () => document.activeElement === inp;
-  const maxKb = () => Math.round(app.offsetHeight * .55);
-  const saved = () => { try { const v = +localStorage.getItem('buben_kb2'); return v > 150 && v <= maxKb() ? v : 0; } catch (_) { return 0; } };
-  const real = () => {
-    const gap = app.offsetHeight - vv.height - vv.offsetTop;
-    return gap > 100 ? Math.round(gap - safe()) : 0;
+  const safe = () => parseFloat(getComputedStyle(app).paddingBottom) || 0;
+
+  // Высота экрана фиксируется только при закрытой клавиатуре
+  function lock() {
+    if (focused() || kb) return;
+    const h = Math.round(Math.max(innerHeight, vv.height));
+    if (h === full) return;
+    full = h;
+    app.style.setProperty('height', h + 'px', 'important');
+  }
+  const lockLater = () => { clearTimeout(relock); relock = setTimeout(lock, 450); };
+  lock();
+  addEventListener('resize', lockLater);
+  try { tgApp.onEvent('viewportChanged', lockLater); } catch (_) {}
+
+  const maxKb = () => Math.round(full * .48);
+  const saved = () => {
+    try {
+      const v = +localStorage.getItem('buben_kb3');
+      return v > 150 && v <= maxKb() ? v : 0;
+    } catch (_) { return 0; }
   };
   const maxScroll = () => msgs.scrollHeight - msgs.clientHeight;
 
@@ -818,7 +833,7 @@ html.ios-kb #home{
     cancelAnimationFrame(raf);
     const from = msgs.scrollTop, t0 = performance.now();
     const step = t => {
-      const p = Math.max(0, Math.min((t - t0) / 270, 1));
+      const p = Math.max(0, Math.min((t - t0) / 320, 1));
       msgs.scrollTop = from + (to - from) * (1 - Math.pow(1 - p, 3));
       if (p < 1) raf = requestAnimationFrame(step);
       else if (done) done();
@@ -838,46 +853,52 @@ html.ios-kb #home{
     else pad();
   }
 
+  // Замер только после того, как iOS закончила анимацию
   function measure() {
     if (!focused()) return;
-    const h = real();
-    if (h > maxKb()) return; // ложное значение во время анимации iOS
-    go(h);
-    if (h) try { localStorage.setItem('buben_kb2', h); } catch (_) {}
+    const gap = full - vv.height - vv.offsetTop;
+    const h = Math.round(gap - safe());
+    if (gap < 100 || h > maxKb()) return;
+    if (Math.abs(h - kb) > 8) go(h);
+    try { localStorage.setItem('buben_kb3', h); } catch (_) {}
   }
 
   inp.addEventListener('focus', () => {
-    clearTimeout(closing);
-    go(saved() || Math.round(innerHeight * .4));
+    clearTimeout(closing); clearTimeout(relock);
+    go(saved() || Math.round(full * .42));
     clearTimeout(check);
-    check = setTimeout(measure, 600);
+    check = setTimeout(() => {
+      // клавиатура не появилась (например, внешняя)
+      if (focused() && full - vv.height < 100) go(0); else measure();
+    }, 800);
   });
   inp.addEventListener('blur', () => {
     clearTimeout(check); clearTimeout(settle);
-    closing = setTimeout(() => { if (!focused()) go(0); }, 30);
+    closing = setTimeout(() => { if (!focused()) { go(0); lockLater(); } }, 30);
   });
   vv.addEventListener('resize', () => {
     clearTimeout(settle);
-    settle = setTimeout(measure, 80);
+    settle = setTimeout(measure, 280);
+    if (!focused()) lockLater();
   });
-  const pin = () => { if (focused() && (scrollY || vv.offsetTop)) scrollTo(0, 0); };
+  const pin = () => { if (scrollY || vv.offsetTop) scrollTo(0, 0); };
   vv.addEventListener('scroll', pin);
   addEventListener('scroll', pin);
 
+  // Невидимое на миг поле: iOS не сдвигает страницу и курсор не прыгает
   let y0 = 0;
   inp.addEventListener('touchstart', e => { y0 = e.touches[0].clientY; }, { passive: true });
   inp.addEventListener('touchend', e => {
     if (focused() || Math.abs(e.changedTouches[0].clientY - y0) > 10) return;
     e.preventDefault();
-    inp.style.transform = 'translateY(-2000px)';
+    inp.style.opacity = '0';
     inp.focus({ preventScroll: true });
     inp.setSelectionRange(inp.value.length, inp.value.length);
-    setTimeout(() => { inp.style.transform = ''; }, 50);
+    setTimeout(() => { inp.style.opacity = ''; }, 60);
   });
 
   ['send', 'plus', 'mic', 'model'].forEach(id =>
     $(id)?.addEventListener('mousedown', e => { if (focused()) e.preventDefault(); }));
-
   [msgs, home].forEach(el => el.addEventListener('click', e => {
     if (!e.target.closest('button,a,.cb')) inp.blur();
   }));
