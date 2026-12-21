@@ -614,7 +614,6 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                     if status != "ok":
                         self._request_log(mode, status, duration_ms, user_message)
                 if not isinstance(answer, str) or not answer.strip():
-                    self._request_log(mode, status, duration_ms, user_message)
                     return self._send(502, {"error": "не удалось получить ответ, попробуйте ещё раз"})
                 answer = answer.strip()[:3500]
                 with self._db() as conn:
