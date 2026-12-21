@@ -329,7 +329,8 @@ header{animation:fade .6s both}
 :root{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Arial,sans-serif}
 .brand b,.hello{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",Arial,sans-serif}
 html,body{height:100%;min-height:0}
-#app{height:var(--app-height,100dvh);min-height:0;transition:none}
+#app{height:var(--app-height,100dvh);top:var(--app-top,0px);min-height:0;transition:none}
+html.keyboard-visible #app{padding-bottom:0}
 #app::before{animation:none!important}
 .hero,.hero img,.ring,.orb,.voice span{animation:none!important}
 .box{animation:none!important}
@@ -407,20 +408,25 @@ html.buben-background *,html.buben-background *::before,html.buben-background *:
 const tg=window.Telegram&&window.Telegram.WebApp;
 if(tg){try{tg.ready();tg.expand()}catch(_){}}
 const $=s=>document.querySelector(s),app=$('#app'),msgs=$('#msgs'),inp=$('#inp'),box=$('#box');
-/* Keep the chat composer attached to the actually visible iOS/Telegram viewport. */
+/* Fit the app to the visible viewport; keep one owner of its height. */
 (function(){
- let raf=0,last=0;
+ let raf=0,lastHeight=0,lastTop=0;
+ const root=document.documentElement;
  const sync=()=>{
-  if(raf)return;
+  if(raf||document.hidden)return;
   raf=requestAnimationFrame(()=>{
    raf=0;
    const vv=window.visualViewport;
-   const candidates=[vv&&vv.height,window.innerHeight,tg&&tg.viewportHeight].filter(v=>Number.isFinite(v)&&v>120);
-   const height=candidates.length?Math.round(candidates[0]):0;
-   if(height&&Math.abs(height-last)>1){
-    last=height;
-    document.documentElement.style.setProperty('--app-height',height+'px');
-   }
+   // Visual viewport dimensions are already in CSS pixels. Do not subtract
+   // a keyboard height again when the layout viewport has already resized.
+   const height=Math.round((vv&&vv.height)||window.innerHeight||root.clientHeight);
+   const top=Math.max(0,Math.round((vv&&vv.offsetTop)||0));
+   if(!Number.isFinite(height)||height<120)return;
+   if(height!==lastHeight){root.style.setProperty('--app-height',height+'px');lastHeight=height;}
+   if(top!==lastTop){root.style.setProperty('--app-top',top+'px');lastTop=top;}
+   const layoutHeight=root.clientHeight||window.innerHeight;
+   const keyboard=!!(vv&&Math.abs(vv.scale-1)<0.05&&layoutHeight-height>120&&document.activeElement===inp);
+   root.classList.toggle('keyboard-visible',keyboard);
   });
  };
  window.addEventListener('resize',sync,{passive:true});
@@ -429,6 +435,8 @@ const $=s=>document.querySelector(s),app=$('#app'),msgs=$('#msgs'),inp=$('#inp')
   window.visualViewport.addEventListener('scroll',sync,{passive:true});
  }
  if(tg&&tg.onEvent)tg.onEvent('viewportChanged',sync);
+ inp.addEventListener('focus',sync);
+ inp.addEventListener('blur',sync);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
  sync();
 })();
