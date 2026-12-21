@@ -32,6 +32,12 @@ button:active{transform:scale(.985)}button.off{background:#353535;color:#f2f2f2}
  <div class="message" id="message" aria-live="polite"></div>
 </section>
 <p class="note">Переключение применяется сразу. При включении пользователи увидят экран технических работ, а запросы Mini App будут временно заблокированы. Пароль для этой панели не предусмотрен.</p>
+<section class="panel" style="margin-top:16px">
+<h2>Журнал запросов</h2>
+<p class="sub">Последние 100 запросов: время, режим, статус и длительность. Без текстов и данных пользователей.</p>
+<button id="reload-log" type="button">Обновить журнал</button>
+<div id="request-log" style="overflow-wrap:anywhere;white-space:pre-wrap;font-size:13px;margin-top:12px" aria-live="polite"></div>
+</section>
 <div class="foot">AETHER × BUBEN</div>
 </main>
 <script>
@@ -61,5 +67,15 @@ $('toggle').addEventListener('click',async()=>{
  }catch(e){$('message').textContent='Не удалось изменить состояние: '+e.message}
  finally{busy=false;$('toggle').disabled=false}
 });
+async function loadLog(){
+ const el=$('request-log');el.textContent='Загрузка…';
+ try{
+  const r=await fetch('/api/request-log',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);
+  const d=await r.json();
+  el.textContent=d.logs.length?d.logs.map(x=>new Date(x.time).toLocaleString()+' | '+x.mode+' | '+x.status+' | '+x.duration_ms+' мс').join('\n'):'Записей пока нет.';
+ }catch(e){el.textContent='Не удалось загрузить журнал: '+e.message}
+}
+$('reload-log').addEventListener('click',loadLog);
+loadLog();
 load();
 </script></body></html>
