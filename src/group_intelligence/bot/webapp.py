@@ -254,25 +254,6 @@ class MiniAppHandler(BaseHTTPRequestHandler):
             "replied_at": r[7].isoformat() if r[7] else None,
         } for r in rows]
 
-    def _admin_terminal_consent(self):
-        with self._db() as conn:
-            conn.execute("""CREATE TABLE IF NOT EXISTS buben_admin_consents (
-                consent_key TEXT PRIMARY KEY, accepted_at TIMESTAMPTZ NOT NULL DEFAULT now()
-            )""")
-            row = conn.execute(
-                "SELECT accepted_at FROM buben_admin_consents WHERE consent_key = 'terminal-v1'"
-            ).fetchone()
-        return row[0].isoformat() if row else None
-
-    def _save_admin_terminal_consent(self):
-        with self._db() as conn:
-            conn.execute("""CREATE TABLE IF NOT EXISTS buben_admin_consents (
-                consent_key TEXT PRIMARY KEY, accepted_at TIMESTAMPTZ NOT NULL DEFAULT now()
-            )""")
-            conn.execute("""INSERT INTO buben_admin_consents(consent_key, accepted_at)
-                VALUES ('terminal-v1', now())
-                ON CONFLICT (consent_key) DO UPDATE SET accepted_at = EXCLUDED.accepted_at""")
-
     def _admin_session_valid(self) -> bool:
         secret = os.environ.get("ADMIN_SESSION_SECRET", "")
         token = ""
@@ -330,20 +311,10 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
             if not self._admin_session_valid():
                 return self._send(401, {"error": "admin authorization required"})
             try:
-                if path == "/api/terminal-log" and not self._admin_terminal_consent():
-                    return self._send(403, {"error": "terminal terms acceptance required"})
                 return self._send(200, {"logs": self._request_log_list()})
             except Exception:
                 log.exception("Could not read request metadata")
                 return self._send(500, {"error": "could not read log"})
-        if path == "/api/admin/terminal-consent":
-            if not self._admin_session_valid():
-                return self._send(401, {"error": "admin authorization required"})
-            try:
-                return self._send(200, {"accepted_at": self._admin_terminal_consent()})
-            except Exception:
-                log.exception("Could not read terminal consent")
-                return self._send(500, {"error": "could not read terminal consent"})
         if path == "/health":
             return self._send(200, {"ok": True, "service": "buben-miniapp"})
         if path == "/apple-touch-icon.png":
@@ -466,11 +437,6 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                 self.end_headers()
                 self.wfile.write(response)
                 return
-            if path == "/api/admin/terminal-consent":
-                if not self._admin_session_valid():
-                    return self._send(401, {"error": "admin authorization required"})
-                self._save_admin_terminal_consent()
-                return self._send(200, {"ok": True, "accepted_at": self._admin_terminal_consent()})
             if path == "/api/admin/maintenance":
                 if not self._admin_session_valid():
                     return self._send(401, {"error": "admin authorization required"})
