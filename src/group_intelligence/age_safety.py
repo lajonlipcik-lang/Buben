@@ -138,10 +138,25 @@ def assess_age_risk(messages: list[str], *, allow_bare_age: bool = False) -> dic
         "exact age from writing style, grammar, interests, or a single topic. "
         "Return JSON only with keys: under_18_likelihood (number 0..1), "
         "evidence_count (integer), evidence (array max 4 short explanations), "
-        "needs_review (boolean), recommended_action (ask_age, allow, or review). "
+        "needs_review (boolean), recommended_action (ask_age, allow, or review), "
+        "self_reported_age (integer or null), age_answer_confidence (number 0..1). "
         "Do not return restrict; only the server may enforce a restriction after "
         "a clear self-reported age under 18."
     )
+    if allow_bare_age:
+        system += (
+            "IMPORTANT: the user is replying to a direct age question from the assistant. "
+            "Interpret the latest message as a natural conversational answer, not as a "
+            "strict numeric form. Examples of clear answers include 'Ну 17', '17 мне', "
+            "'мне 17', '17 лет', 'мне семнадцать', 'мне уже 18', and similar natural "
+            "wording. Use the surrounding messages to determine whether the age refers "
+            "to the speaker. If the latest message clearly states the speaker's age, "
+            "return that integer in self_reported_age and set age_answer_confidence "
+            "to at least 0.9. If it is a quote, joke, hypothetical, refers to someone "
+            "else, or remains unclear, return null and confidence 0. Do not guess. "
+            "This age-answer interpretation applies only because an age question is "
+            "pending; never extract a number from an unrelated message."
+        )
     payload = json.dumps({
         "model": model,
         "temperature": 0,
@@ -175,6 +190,23 @@ def assess_age_risk(messages: list[str], *, allow_bare_age: bool = False) -> dic
                 or action not in {"ask_age", "allow", "review"}):
             return None
         evidence = result.get("evidence", [])
+        reported_age = result.get("self_reported_age")
+        answer_confidence = float(result.get("age_answer_confidence", 0) or 0)
+        if allow_bare_age and reported_age is not None:
+            if (isinstance(reported_age, bool) or not isinstance(reported_age, int)
+                    or not 1 <= reported_age <= 120
+                    or not 0.9 <= answer_confidence <= 1):
+                return None
+            under_18 = reported_age < 18
+            return {
+                "likelihood": 1.0 if under_18 else 0.0,
+                "evidence_count": 1,
+                "evidence": [f"Пользователь подтвердил возраст: {reported_age}"],
+                "needs_review": False,
+                "recommended_action": "restrict" if under_18 else "allow",
+                "self_reported_age": reported_age,
+                "explicit_minor_disclosure": under_18,
+            }
         if not isinstance(evidence, list):
             return None
         return {

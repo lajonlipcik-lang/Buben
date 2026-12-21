@@ -92,6 +92,68 @@ class AssessAgeRiskTests(unittest.TestCase):
         self.assertEqual(assessed["recommended_action"], "ask_age")
         self.assertEqual(assessed["likelihood"], 0.72)
 
+    def test_groq_understands_natural_age_answer_while_question_is_pending(self):
+        for answer in ("Ну 17", "17 мне", "мне семнадцать"):
+            with self.subTest(answer=answer):
+                result = {
+                    "under_18_likelihood": 1.0, "evidence_count": 1,
+                    "evidence": ["The user answers the pending age question"],
+                    "needs_review": False, "recommended_action": "allow",
+                    "self_reported_age": 17, "age_answer_confidence": 0.98,
+                }
+                with patch("group_intelligence.age_safety.urllib.request.urlopen",
+                           return_value=_FakeResponse(_groq_response(result))) as urlopen:
+                    assessed = assess_age_risk(
+                        ["Прежде чем продолжить, уточни, сколько тебе лет?", answer],
+                        allow_bare_age=True,
+                    )
+                self.assertEqual(assessed["recommended_action"], "restrict")
+                self.assertEqual(assessed["self_reported_age"], 17)
+                prompt = json.loads(urlopen.call_args.args[0].data.decode())["messages"][0]["content"]
+                self.assertIn("natural conversational answer", prompt)
+
+    def test_groq_understands_adult_natural_age_answer_while_question_is_pending(self):
+        result = {
+            "under_18_likelihood": 0.0, "evidence_count": 1,
+            "evidence": ["The user answers the pending age question"],
+            "needs_review": False, "recommended_action": "allow",
+            "self_reported_age": 24, "age_answer_confidence": 0.97,
+        }
+        with patch("group_intelligence.age_safety.urllib.request.urlopen",
+                   return_value=_FakeResponse(_groq_response(result))):
+            assessed = assess_age_risk(
+                ["Сколько тебе лет?", "Ну, мне 24"],
+                allow_bare_age=True,
+            )
+        self.assertEqual(assessed["recommended_action"], "allow")
+        self.assertEqual(assessed["self_reported_age"], 24)
+
+    def test_groq_age_answer_is_ignored_without_pending_question(self):
+        result = {
+            "under_18_likelihood": 0.7, "evidence_count": 1,
+            "evidence": ["School context"], "needs_review": False,
+            "recommended_action": "ask_age",
+            "self_reported_age": 17, "age_answer_confidence": 0.99,
+        }
+        with patch("group_intelligence.age_safety.urllib.request.urlopen",
+                   return_value=_FakeResponse(_groq_response(result))):
+            assessed = assess_age_risk(["Сегодня было 17 задач"])
+        self.assertEqual(assessed["recommended_action"], "ask_age")
+        self.assertIsNone(assessed["self_reported_age"])
+
+    def test_unclear_pending_age_answer_does_not_guess(self):
+        result = {
+            "under_18_likelihood": 0.7, "evidence_count": 1,
+            "evidence": ["The answer is unclear"], "needs_review": True,
+            "recommended_action": "review",
+            "self_reported_age": None, "age_answer_confidence": 0,
+        }
+        with patch("group_intelligence.age_safety.urllib.request.urlopen",
+                   return_value=_FakeResponse(_groq_response(result))):
+            assessed = assess_age_risk(["Сколько тебе лет?", "А зачем?"], allow_bare_age=True)
+        self.assertEqual(assessed["recommended_action"], "review")
+        self.assertIsNone(assessed["self_reported_age"])
+
     def test_rejects_invalid_classifier_response(self):
         result = {"under_18_likelihood": 1.5, "evidence_count": 3,
                   "recommended_action": "restrict", "evidence": []}
