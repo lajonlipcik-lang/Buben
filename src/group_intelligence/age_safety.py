@@ -60,6 +60,13 @@ def extract_self_reported_age(message: str, *, allow_bare: bool = False) -> dict
             continue
         age = int(match.group(1))
         if 1 <= age <= 120:
+            # "Мне завтра исполнится 18" means the user is still 17 today.
+            future_eighteenth = age == 18 and (
+                re.search(r"\bмне\s+(?:завтра|скоро|через\s+\w+)\b.{0,35}\b(?:исполнится|будет)\b", text, re.I)
+                or re.search(r"\b(?:исполнится|будет)\s+18\b", text, re.I)
+            )
+            if future_eighteenth:
+                return {"age": 17, "explicit_minor": True}
             return {"age": age, "explicit_minor": age < 18}
 
     if allow_bare:
