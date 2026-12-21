@@ -50,7 +50,13 @@ def extract_self_reported_age(message: str, *, allow_bare: bool = False) -> dict
         # Do not treat a quoted example or hypothetical as the user's own age.
         before = text[:match.start()]
         after = text[match.end():]
-        if any(mark in before and mark in after for mark in _QUOTE_MARKS):
+        quoted = (
+            ('"' in before and '"' in after)
+            or ("'" in before and "'" in after)
+            or ("«" in before and "»" in after)
+            or ("“" in before and "”" in after)
+        )
+        if quoted:
             continue
         if re.search(r"\b(?:если бы|допустим|представим|цитирую|например)\b", before, re.I):
             continue
