@@ -611,6 +611,8 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                         generated_at = datetime.now(timezone.utc)
                 finally:
                     duration_ms = int((time.monotonic() - started) * 1000)
+                    if status != "ok":
+                        self._request_log(mode, status, duration_ms, user_message)
                 if not isinstance(answer, str) or not answer.strip():
                     self._request_log(mode, status, duration_ms, user_message)
                     return self._send(502, {"error": "не удалось получить ответ, попробуйте ещё раз"})
