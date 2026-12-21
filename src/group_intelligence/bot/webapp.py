@@ -234,6 +234,43 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                 FROM buben_request_log ORDER BY id DESC LIMIT 100""").fetchall()
         return [{"time": r[0].isoformat(), "mode": r[1], "status": r[2], "duration_ms": r[3]} for r in rows]
 
+    def _admin_session_valid(self) -> bool:
+        secret = os.environ.get("ADMIN_SESSION_SECRET", "")
+        token = ""
+        for part in self.headers.get("Cookie", "").split(";"):
+            key, _, value = part.strip().partition("=")
+            if key == "buben_admin":
+                token = value
+                break
+        if not secret or not token or "." not in token:
+            return False
+        expires, signature = token.split(".", 1)
+        if not expires.isdigit() or int(expires) < int(time.time()):
+            return False
+        expected = hmac.new(secret.encode("utf-8"), expires.encode("ascii"), hashlib.sha256).hexdigest()
+        return hmac.compare_digest(expected, signature)
+
+    def _admin_login_page(self):
+        html = """<!doctype html><html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Buben — вход</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#090b0e;color:#f4f5f6;font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;display:grid;place-items:center;padding:22px}
+main{width:min(100%,390px);padding:30px;border:1px solid #252a31;border-radius:22px;background:#11151a}
+h1{font-size:22px;margin:0 0 8px}p{color:#8c949f;font-size:13px;line-height:1.5;margin:0 0 24px}
+input{width:100%;padding:15px;border:1px solid #343b45;border-radius:13px;background:#090c10;color:white;font-size:16px;outline:none}
+button{width:100%;padding:15px;margin-top:13px;border:0;border-radius:13px;background:#f2f3f4;color:#101216;font-weight:700}
+#msg{min-height:20px;margin:14px 0 0;text-align:center;color:#f08c8c;font-size:12px}
+</style><main><h1>Buben Admin</h1><p>Введите пароль администратора, чтобы продолжить.</p>
+<form id="f"><input id="p" type="password" autocomplete="current-password" placeholder="Пароль" required><button id="b">Войти</button></form><div id="msg"></div></main>
+<script>
+const f=document.getElementById('f'),p=document.getElementById('p'),b=document.getElementById('b'),m=document.getElementById('msg');
+f.addEventListener('submit',async e=>{e.preventDefault();b.disabled=true;m.textContent='Проверяем…';
+try{const r=await fetch('/api/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:p.value})});
+const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка входа');location.replace('/admin.html');
+}catch(x){m.textContent=x.message;p.select()}finally{b.disabled=false}});
+</script></html>"""
+        return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
+
     def _serve_page(self, filename: str):
         file_path = Path(__file__).resolve().parents[3] / "miniapp" / filename
         try:
@@ -244,7 +281,15 @@ class MiniAppHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlparse(self.path).path
+        if path in ("/admin.html", "/admin-login.html"):
+            if not self._admin_session_valid():
+                return self._admin_login_page()
+            return self._serve_page("admin.html")
+        if path == "/api/admin/status":
+            return self._send(200, {"authenticated": self._admin_session_valid()})
         if path == "/api/request-log":
+            if not self._admin_session_valid():
+                return self._send(401, {"error": "admin authorization required"})
             try:
                 return self._send(200, {"logs": self._request_log_list()})
             except Exception:
@@ -258,8 +303,6 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                 return self._send(200, icon_path.read_bytes(), "image/png")
             except OSError:
                 return self._send(404, {"error": "icon not found"})
-        if path == "/admin.html":
-            return self._serve_page("admin.html")
         if path == "/maintenance.html":
             country = self._client_country()
             page = "maintenance-en.html" if country in {"US", "GB"} else "maintenance.html"
@@ -343,7 +386,40 @@ class MiniAppHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = urlparse(self.path).path
         try:
+            if path == "/api/admin/login":
+                password = os.environ.get("ADMIN_PASSWORD", "")
+                secret = os.environ.get("ADMIN_SESSION_SECRET", "")
+                if not password or not secret:
+                    return self._send(503, {"error": "admin authentication is not configured"})
+                body = self._body()
+                supplied = body.get("password", "")
+                if not isinstance(supplied, str) or not hmac.compare_digest(supplied.encode("utf-8"), password.encode("utf-8")):
+                    time.sleep(0.35)
+                    return self._send(401, {"error": "Неверный пароль"})
+                expires = str(int(time.time()) + 12 * 60 * 60)
+                signature = hmac.new(secret.encode("utf-8"), expires.encode("ascii"), hashlib.sha256).hexdigest()
+                token = expires + "." + signature
+                response = json.dumps({"ok": True}, separators=(",", ":")).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Set-Cookie", f"buben_admin={token}; Path=/; Max-Age=43200; HttpOnly; Secure; SameSite=Strict")
+                self.send_header("Content-Length", str(len(response)))
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                self.wfile.write(response)
+                return
+            if path == "/api/admin/logout":
+                response = b'{"ok":true}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Set-Cookie", "buben_admin=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict")
+                self.send_header("Content-Length", str(len(response)))
+                self.end_headers()
+                self.wfile.write(response)
+                return
             if path == "/api/admin/maintenance":
+                if not self._admin_session_valid():
+                    return self._send(401, {"error": "admin authorization required"})
                 body = self._body()
                 enabled = body.get("enabled")
                 if not isinstance(enabled, bool):
