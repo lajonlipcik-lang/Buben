@@ -181,7 +181,8 @@ $('clear-terminal').addEventListener('click',async()=>{
 $('terminal-overlay').addEventListener('click',e=>{if(e.target===$('terminal-overlay'))hideOverlay('terminal-overlay')});
 setInterval(()=>{if($('terminal-overlay').classList.contains('open'))loadTerminal()},5000);
 load();
-loadAiBlock();\nasync function loadAgeRestrictions(){
+loadAiBlock();
+async function loadAgeRestrictions(){
  const root=$('age-users');root.textContent='Загружаем список…';
  try{
   const r=await fetch('/api/admin/age-restrictions',{cache:'no-store'});
@@ -206,5 +207,5 @@ loadAiBlock();\nasync function loadAgeRestrictions(){
  }catch(e){root.textContent='Не удалось загрузить список: '+e.message}
 }
 $('refresh-age').addEventListener('click',loadAgeRestrictions);
-\nloadAgeRestrictions();
+loadAgeRestrictions();
 </script></body></html>
