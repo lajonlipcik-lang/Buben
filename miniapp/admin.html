@@ -153,7 +153,7 @@ async function loadTerminal(){
    const prompt=esc(x.prompt||'Текст запроса не сохранён').replace(/\n/g,'<br>');
    const answer=esc(x.answer||'Ответ не был сформирован').replace(/\n/g,'<br>');
    return '<section class="terminal-entry">'+
-    '<div class="terminal-entry-head"><img class="terminal-entry-logo" src="/apple-touch-icon.png" alt=""><span>BUBEN / REQUEST '+String(i+1).padStart(3,'0')+' &nbsp; ['+esc(x.mode)+' · '+esc(x.status)+' · '+esc(x.duration_ms)+' ms]</span></div>'+
+    '<div class="terminal-entry-head"><img class="terminal-entry-logo" src="/apple-touch-icon.png" alt=""><span>BUBEN / REQUEST '+String(i+1).padStart(3,'0')+' &nbsp; ['+esc(x.mode)+' · '+esc(x.status)+' · '+esc(x.duration_ms)+' ms]</span></div>'+\n    '<div class="terminal-entry-meta">USER ID: '+esc(x.user_id||'не сохранён')+' &nbsp; | &nbsp; РИСК ВОЗРАСТА: '+(x.age_likelihood===null||x.age_likelihood===undefined?'ещё не оценён':Math.round(x.age_likelihood*100)+'%')+'</div>'+
     '<div class="terminal-entry-body">  '+esc(terminalTime(x.time))+'  ЗАПРОС ПОЛУЧЕН\n\n  USER &gt; '+prompt+'\n\n  BUBEN &gt; '+answer+'\n\n  <span class="terminal-entry-meta">'+esc(terminalTime(x.generated_at))+'  ОТВЕТ СГЕНЕРИРОВАН\n  '+esc(terminalTime(x.replied_at))+'  ОТВЕТ ОТПРАВЛЕН</span></div>'+
     '</section>';
   }).join('');
