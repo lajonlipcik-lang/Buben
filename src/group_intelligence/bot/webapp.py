@@ -565,9 +565,27 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                         FROM buben_age_restrictions r LEFT JOIN miniapp_users u
                         ON u.telegram_user_id = r.telegram_user_id
                         WHERE r.status = 'restricted' ORDER BY r.updated_at DESC LIMIT 500""").fetchall()
-                return self._send(200, {"users": [{"id": str(x[0]), "username": x[1],
-                    "first_name": x[2] or "", "last_name": x[3] or "", "likelihood": float(x[4]),
-                    "evidence_count": int(x[5]), "evidence": x[6] or [], "created_at": x[7].isoformat()} for x in rows]})
+                    pending_rows = conn.execute("""SELECT a.telegram_user_id, u.username,
+                        u.first_name, u.last_name, a.likelihood, a.evidence_count,
+                        a.evidence, a.decision, a.question_attempts, a.assessed_at
+                        FROM buben_age_assessments a LEFT JOIN miniapp_users u
+                        ON u.telegram_user_id = a.telegram_user_id
+                        WHERE a.decision IN ('age_question_sent', 'age_question_pending',
+                                             'age_review_pending', 'review')
+                        ORDER BY a.assessed_at DESC LIMIT 500""").fetchall()
+                return self._send(200, {
+                    "users": [{"id": str(x[0]), "username": x[1],
+                        "first_name": x[2] or "", "last_name": x[3] or "",
+                        "likelihood": float(x[4]), "evidence_count": int(x[5]),
+                        "evidence": x[6] or [], "created_at": x[7].isoformat()}
+                        for x in rows],
+                    "pending": [{"id": str(x[0]), "username": x[1],
+                        "first_name": x[2] or "", "last_name": x[3] or "",
+                        "likelihood": float(x[4]), "evidence_count": int(x[5]),
+                        "evidence": x[6] or [], "decision": x[7],
+                        "question_attempts": int(x[8] or 0),
+                        "assessed_at": x[9].isoformat()} for x in pending_rows],
+                })
             except Exception:
                 log.exception("Could not list age restrictions")
                 return self._send(500, {"error": "could not list restrictions"})
@@ -634,13 +652,23 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                         telegram_user_id BIGINT PRIMARY KEY, country_code TEXT,
                         country_source TEXT, updated_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
                     profile = conn.execute("SELECT country_code, country_source FROM buben_user_profiles WHERE telegram_user_id = %s", (user["id"],)).fetchone()
+                    self._age_tables(conn)
+                    age_row = conn.execute("""SELECT decision, likelihood, evidence_count,
+                        evidence, question_attempts FROM buben_age_assessments
+                        WHERE telegram_user_id = %s""", (user["id"],)).fetchone()
+                age_check = ({
+                    "status": age_row[0], "likelihood": float(age_row[1]),
+                    "evidence_count": int(age_row[2]), "evidence": age_row[3] or [],
+                    "question_attempts": int(age_row[4] or 0),
+                } if age_row else None)
                 return self._send(200, {"user": {
                     "id": user["id"], "username": user.get("username"),
                     "first_name": user.get("first_name", ""),
                     "last_name": user.get("last_name", ""),
                     "country": profile[0] if profile else None,
                     "country_source": profile[1] if profile else None,
-                }, "restriction": self._age_restriction(user["id"])})
+                }, "restriction": self._age_restriction(user["id"]),
+                    "age_check": age_check})
             if path == "/api/chats":
                 with self._db() as conn:
                     rows = conn.execute(
@@ -838,7 +866,12 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                             "age_restricted": True,
                         })
                     if age_decision and age_decision.get("action") == "ask_age":
-                        age_question = "Прежде чем продолжить, уточни, пожалуйста: сколько тебе лет?"
+                        age_question = (
+                            "Я не смог понять ответ. Напиши, пожалуйста, возраст числом. "
+                            "Пока проверка не завершена, чат останется на паузе."
+                            if age_decision.get("clarify") else
+                            "Прежде чем продолжить, уточни, пожалуйста: сколько тебе лет?"
+                        )
                         with self._db() as conn:
                             conn.execute(
                                 "INSERT INTO miniapp_messages(chat_id, role, content) VALUES (%s, 'assistant', %s)",
