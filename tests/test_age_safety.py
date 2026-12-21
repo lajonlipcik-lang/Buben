@@ -51,6 +51,11 @@ class AssessAgeRiskTests(unittest.TestCase):
     def test_ignores_negated_age_claim(self):
         self.assertIsNone(extract_self_reported_age("Мне не 15 лет"))
 
+    def test_accepts_bare_age_only_after_confirmation_question(self):
+        self.assertIsNone(extract_self_reported_age("15"))
+        self.assertEqual(extract_self_reported_age("15", allow_bare=True),
+                         {"age": 15, "explicit_minor": True})
+
     def test_returns_none_without_api_key_for_context_only(self):
         with patch.dict(os.environ, {"GROQ_API_KEY": ""}), \
              patch("group_intelligence.age_safety.urllib.request.urlopen") as urlopen:
