@@ -212,15 +212,24 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                 SET enabled = EXCLUDED.enabled, updated_at = now()
             """, (enabled,))
 
-    def _request_log(self, mode, status, duration_ms):
+    def _request_log(self, mode, status, duration_ms, prompt="", answer=None,
+                     generated_at=None, replied_at=None):
         try:
             with self._db() as conn:
                 conn.execute("""CREATE TABLE IF NOT EXISTS buben_request_log (
                     id BIGSERIAL PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-                    mode TEXT NOT NULL, status TEXT NOT NULL, duration_ms BIGINT NOT NULL
+                    mode TEXT NOT NULL, status TEXT NOT NULL, duration_ms BIGINT NOT NULL,
+                    prompt TEXT, answer TEXT, generated_at TIMESTAMPTZ, replied_at TIMESTAMPTZ
                 )""")
-                conn.execute("INSERT INTO buben_request_log(mode,status,duration_ms) VALUES (%s,%s,%s)",
-                             (mode, status, duration_ms))
+                conn.execute("ALTER TABLE buben_request_log ADD COLUMN IF NOT EXISTS prompt TEXT")
+                conn.execute("ALTER TABLE buben_request_log ADD COLUMN IF NOT EXISTS answer TEXT")
+                conn.execute("ALTER TABLE buben_request_log ADD COLUMN IF NOT EXISTS generated_at TIMESTAMPTZ")
+                conn.execute("ALTER TABLE buben_request_log ADD COLUMN IF NOT EXISTS replied_at TIMESTAMPTZ")
+                conn.execute("""INSERT INTO buben_request_log
+                    (mode,status,duration_ms,prompt,answer,generated_at,replied_at)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s)""",
+                    (mode, status, duration_ms, str(prompt)[:8000],
+                     str(answer)[:3500] if answer else None, generated_at, replied_at))
         except Exception:
             log.exception("Could not save request metadata")
 
@@ -228,11 +237,41 @@ class MiniAppHandler(BaseHTTPRequestHandler):
         with self._db() as conn:
             conn.execute("""CREATE TABLE IF NOT EXISTS buben_request_log (
                 id BIGSERIAL PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-                mode TEXT NOT NULL, status TEXT NOT NULL, duration_ms BIGINT NOT NULL
+                mode TEXT NOT NULL, status TEXT NOT NULL, duration_ms BIGINT NOT NULL,
+                prompt TEXT, answer TEXT, generated_at TIMESTAMPTZ, replied_at TIMESTAMPTZ
             )""")
-            rows = conn.execute("""SELECT created_at, mode, status, duration_ms
+            conn.execute("ALTER TABLE buben_request_log ADD COLUMN IF NOT EXISTS prompt TEXT")
+            conn.execute("ALTER TABLE buben_request_log ADD COLUMN IF NOT EXISTS answer TEXT")
+            conn.execute("ALTER TABLE buben_request_log ADD COLUMN IF NOT EXISTS generated_at TIMESTAMPTZ")
+            conn.execute("ALTER TABLE buben_request_log ADD COLUMN IF NOT EXISTS replied_at TIMESTAMPTZ")
+            rows = conn.execute("""SELECT created_at, mode, status, duration_ms,
+                prompt, answer, generated_at, replied_at
                 FROM buben_request_log ORDER BY id DESC LIMIT 100""").fetchall()
-        return [{"time": r[0].isoformat(), "mode": r[1], "status": r[2], "duration_ms": r[3]} for r in rows]
+        return [{
+            "time": r[0].isoformat(), "mode": r[1], "status": r[2],
+            "duration_ms": r[3], "prompt": r[4] or "", "answer": r[5] or "",
+            "generated_at": r[6].isoformat() if r[6] else None,
+            "replied_at": r[7].isoformat() if r[7] else None,
+        } for r in rows]
+
+    def _admin_terminal_consent(self):
+        with self._db() as conn:
+            conn.execute("""CREATE TABLE IF NOT EXISTS buben_admin_consents (
+                consent_key TEXT PRIMARY KEY, accepted_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            )""")
+            row = conn.execute(
+                "SELECT accepted_at FROM buben_admin_consents WHERE consent_key = 'terminal-v1'"
+            ).fetchone()
+        return row[0].isoformat() if row else None
+
+    def _save_admin_terminal_consent(self):
+        with self._db() as conn:
+            conn.execute("""CREATE TABLE IF NOT EXISTS buben_admin_consents (
+                consent_key TEXT PRIMARY KEY, accepted_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            )""")
+            conn.execute("""INSERT INTO buben_admin_consents(consent_key, accepted_at)
+                VALUES ('terminal-v1', now())
+                ON CONFLICT (consent_key) DO UPDATE SET accepted_at = EXCLUDED.accepted_at""")
 
     def _admin_session_valid(self) -> bool:
         secret = os.environ.get("ADMIN_SESSION_SECRET", "")
@@ -287,14 +326,24 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
             return self._serve_page("admin.html")
         if path == "/api/admin/status":
             return self._send(200, {"authenticated": self._admin_session_valid()})
-        if path == "/api/request-log":
+        if path in ("/api/request-log", "/api/terminal-log"):
             if not self._admin_session_valid():
                 return self._send(401, {"error": "admin authorization required"})
             try:
+                if path == "/api/terminal-log" and not self._admin_terminal_consent():
+                    return self._send(403, {"error": "terminal terms acceptance required"})
                 return self._send(200, {"logs": self._request_log_list()})
             except Exception:
                 log.exception("Could not read request metadata")
                 return self._send(500, {"error": "could not read log"})
+        if path == "/api/admin/terminal-consent":
+            if not self._admin_session_valid():
+                return self._send(401, {"error": "admin authorization required"})
+            try:
+                return self._send(200, {"accepted_at": self._admin_terminal_consent()})
+            except Exception:
+                log.exception("Could not read terminal consent")
+                return self._send(500, {"error": "could not read terminal consent"})
         if path == "/health":
             return self._send(200, {"ok": True, "service": "buben-miniapp"})
         if path == "/apple-touch-icon.png":
@@ -417,6 +466,11 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                 self.end_headers()
                 self.wfile.write(response)
                 return
+            if path == "/api/admin/terminal-consent":
+                if not self._admin_session_valid():
+                    return self._send(401, {"error": "admin authorization required"})
+                self._save_admin_terminal_consent()
+                return self._send(200, {"ok": True, "accepted_at": self._admin_terminal_consent()})
             if path == "/api/admin/maintenance":
                 if not self._admin_session_valid():
                     return self._send(401, {"error": "admin authorization required"})
@@ -508,8 +562,9 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                     return self._send(409, {"error": "selected mode does not match this chat"})
                 started = time.monotonic()
                 status = "error"
+                generated_at = None
+                answer = None
                 try:
-                    answer = None
                     if mode == "base":
                         from .responses import ResponseEngine
                         engine = ResponseEngine(self.server.repository)
@@ -552,9 +607,12 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                         )
                     if isinstance(answer, str) and answer.strip():
                         status = "ok"
+                        from datetime import datetime, timezone
+                        generated_at = datetime.now(timezone.utc)
                 finally:
-                    self._request_log(mode, status, int((time.monotonic() - started) * 1000))
+                    duration_ms = int((time.monotonic() - started) * 1000)
                 if not isinstance(answer, str) or not answer.strip():
+                    self._request_log(mode, status, duration_ms, user_message)
                     return self._send(502, {"error": "не удалось получить ответ, попробуйте ещё раз"})
                 answer = answer.strip()[:3500]
                 with self._db() as conn:
@@ -566,6 +624,10 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                         "UPDATE miniapp_chats SET updated_at = now() WHERE id = %s",
                         (chat_id,),
                     )
+                from datetime import datetime, timezone
+                replied_at = datetime.now(timezone.utc)
+                self._request_log(mode, status, duration_ms, user_message, answer,
+                                  generated_at, replied_at)
                 return self._send(200, {"answer": answer, "model": mode})
             return self._send(404, {"error": "not found"})
         except ValueError as error:
