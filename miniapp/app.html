@@ -361,6 +361,12 @@ html.buben-background *,html.buben-background *::before,html.buben-background *:
 html.keyboard-motion .box::before{-webkit-backdrop-filter:none!important;backdrop-filter:none!important;background:rgba(34,34,40,.96)!important}
 html.keyboard-motion .box{box-shadow:0 0 0 1px rgba(255,255,255,.2)!important;transition:none!important}
 </style>
+<style>
+/* Preserve the main layout while the keyboard is moving. */
+#app{height:var(--stable-height,100dvh);top:0}
+#app .box{flex-shrink:0;transform:translate3d(0,calc(-1 * var(--keyboard-offset,0px)),0);will-change:transform}
+#app.chat #msgs{min-height:0;clip-path:inset(0 0 var(--keyboard-offset,0px) 0)}
+</style>
 </head>
 <body>
 <div id="app">
@@ -424,37 +430,35 @@ const $=s=>document.querySelector(s),app=$('#app'),msgs=$('#msgs'),inp=$('#inp')
   if(root.classList.contains('keyboard-motion')&&document.activeElement!==inp)finish();
  },{passive:true});
 })();
-/* Fit the app to the visible viewport; keep one owner of its height. */
+/* Keep the layout viewport stable during keyboard transitions.
+   Move the composer only; visualViewport is the sole keyboard offset source. */
 (function(){
- let raf=0,lastHeight=0,lastTop=0;
- const root=document.documentElement;
+ const root=document.documentElement, vv=window.visualViewport;
+ let base=0, raf=0, last=0, lastBase=0;
  const sync=()=>{
-  if(raf||document.hidden)return;
-  raf=requestAnimationFrame(()=>{
-   raf=0;
-   const vv=window.visualViewport;
-   // Visual viewport dimensions are already in CSS pixels. Do not subtract
-   // a keyboard height again when the layout viewport has already resized.
-   const height=Math.round((vv&&vv.height)||window.innerHeight||root.clientHeight);
-   const top=Math.max(0,Math.round((vv&&vv.offsetTop)||0));
-   if(!Number.isFinite(height)||height<120)return;
-   if(height!==lastHeight){root.style.setProperty('--app-height',height+'px');lastHeight=height;}
-   if(top!==lastTop){root.style.setProperty('--app-top',top+'px');lastTop=top;}
-   const layoutHeight=root.clientHeight||window.innerHeight;
-   const keyboard=!!(vv&&Math.abs(vv.scale-1)<0.05&&layoutHeight-height>120&&document.activeElement===inp);
-   root.classList.toggle('keyboard-visible',keyboard);
-  });
+  raf=0;
+  if(document.hidden)return;
+  const h=vv?vv.height:window.innerHeight;
+  const top=vv?vv.offsetTop:0;
+  if(!Number.isFinite(h)||h<120)return;
+  const layout=Math.max(window.innerHeight,root.clientHeight);
+  const focused=document.activeElement===inp;
+  if(!focused && h>=base-80)base=Math.max(h,layout);
+  if(!base)base=Math.max(h,layout);
+  const gap=Math.max(0,Math.round(base-h-top));
+  // Ignore small browser chrome changes; never subtract keyboard twice.
+  const offset=gap>100?gap:0;
+  if(base!==lastBase){root.style.setProperty('--stable-height',base+'px');lastBase=base}
+  if(offset!==last){root.style.setProperty('--keyboard-offset',offset+'px');last=offset}
+  root.classList.toggle('keyboard-visible',offset>0);
  };
- window.addEventListener('resize',sync,{passive:true});
- if(window.visualViewport){
-  window.visualViewport.addEventListener('resize',sync,{passive:true});
-  window.visualViewport.addEventListener('scroll',sync,{passive:true});
- }
- if(tg&&tg.onEvent)tg.onEvent('viewportChanged',sync);
- inp.addEventListener('focus',sync);
- inp.addEventListener('blur',sync);
- document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
- sync();
+ const schedule=()=>{if(!raf&&!document.hidden)raf=requestAnimationFrame(sync)};
+ window.addEventListener('resize',schedule,{passive:true});
+ if(vv){vv.addEventListener('resize',schedule,{passive:true});vv.addEventListener('scroll',schedule,{passive:true})}
+ inp.addEventListener('focus',schedule);
+ inp.addEventListener('blur',schedule);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)schedule()});
+ schedule();
 })();
 let fast=false;
 const IC={cp:'<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',
