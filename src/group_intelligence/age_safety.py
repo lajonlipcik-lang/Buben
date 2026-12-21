@@ -15,9 +15,8 @@ import urllib.request
 log = logging.getLogger(__name__)
 
 _AGE_PATTERNS = (
-    re.compile(r"\bмне\s+(?:завтра\s+)?(?:исполнится\s+)?(\d{1,2})\s*(?:лет|года|год)\b", re.I),
-    re.compile(r"\bмне\s+(\d{1,2})\s*(?:лет|года|год)\b", re.I),
-    re.compile(r"\bя\s+(?:мне\s+)?(\d{1,2})\s*(?:лет|года|год)\b", re.I),
+    re.compile(r"\bмне\s+(?:завтра\s+)?(?:исполнится\s+)?(\d{1,2})(?:\s*(?:лет|года|год)\b|(?=\s*[,!.?]|$))", re.I),
+    re.compile(r"\bя\s+(?:мне\s+)?(\d{1,2})(?:\s*(?:лет|года|год)\b|(?=\s*[,!.?]|$))", re.I),
     re.compile(r"\b(?:i am|i'm|im)\s+(\d{1,2})\s*(?:years? old|yo)?\b", re.I),
 )
 _MINOR_PATTERNS = (
