@@ -194,9 +194,9 @@ class MiniAppHandler(BaseHTTPRequestHandler):
             evidence_count INTEGER NOT NULL DEFAULT 0, evidence JSONB NOT NULL DEFAULT '[]'::jsonb,
             status TEXT NOT NULL DEFAULT 'restricted', created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
             updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), lifted_at TIMESTAMPTZ)""")
-        conn.execute(\"\"\"CREATE TABLE IF NOT EXISTS buben_age_assessments (
+        conn.execute("""CREATE TABLE IF NOT EXISTS buben_age_assessments (
             telegram_user_id BIGINT PRIMARY KEY, likelihood DOUBLE PRECISION NOT NULL,
-            evidence_count INTEGER NOT NULL DEFAULT 0, assessed_at TIMESTAMPTZ NOT NULL DEFAULT now())\"\"\")
+            evidence_count INTEGER NOT NULL DEFAULT 0, assessed_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
 
     def _age_restriction(self, user_id):
         with self._db() as conn:
@@ -224,12 +224,12 @@ class MiniAppHandler(BaseHTTPRequestHandler):
             if result:
                 with self._db() as conn:
                     self._age_tables(conn)
-                    conn.execute(\"\"\"INSERT INTO buben_age_assessments
+                    conn.execute("""INSERT INTO buben_age_assessments
                         (telegram_user_id, likelihood, evidence_count, assessed_at)
                         VALUES (%s, %s, %s, now())
                         ON CONFLICT (telegram_user_id) DO UPDATE SET
                         likelihood = EXCLUDED.likelihood, evidence_count = EXCLUDED.evidence_count,
-                        assessed_at = now()\"\"\",
+                        assessed_at = now()""",
                         (user_id, result[\"likelihood\"], result[\"evidence_count\"]))
             if result and result["likelihood"] >= 0.94 and result["evidence_count"] >= 3:
                 with self._db() as conn:
