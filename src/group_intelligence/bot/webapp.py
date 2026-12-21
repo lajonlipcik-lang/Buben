@@ -7,6 +7,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import time
 import threading
 import urllib.request
@@ -323,7 +324,14 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                             evidence = EXCLUDED.evidence, question_attempts = 0""",
                             (user_id, reported_age,
                              json.dumps(result.get("evidence", []), ensure_ascii=False)))
-                    return {"action": "allow", "likelihood": 0.0}
+                    return {
+                        "action": "allow", "likelihood": 0.0,
+                        "age_confirmed": True,
+                        "age_reply_only": bool(re.fullmatch(
+                            r"\s*(?:мне\s+)?\d{1,3}\s*(?:лет|года|год)?[.!]?\s*",
+                            messages[-1], re.I,
+                        )),
+                    }
 
                 next_attempts = attempts + 1
                 pending_state = "age_review_pending" if next_attempts >= 2 else "age_question_pending"
@@ -870,6 +878,19 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                             "error": "Доступ к ИИ ограничен: пользователь сообщил, что ему нет 18 лет.",
                             "age_restricted": True,
                         })
+                    if age_decision and age_decision.get("age_confirmed") and age_decision.get("age_reply_only"):
+                        question_index = next((
+                            index for index, item in enumerate(history)
+                            if item[0] == "assistant" and (
+                                "сколько тебе лет" in item[1].lower()
+                                or "возраст числом" in item[1].lower()
+                            )
+                        ), None)
+                        if question_index is not None and question_index > 0:
+                            original_prompt = history[question_index - 1]
+                            if original_prompt[0] == "user":
+                                user_message = original_prompt[1]
+                                history = history[:question_index]
                     if age_decision and age_decision.get("action") == "ask_age":
                         age_question = (
                             "Я не смог понять ответ. Напиши, пожалуйста, возраст числом. "
