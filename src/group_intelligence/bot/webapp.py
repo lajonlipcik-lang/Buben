@@ -212,6 +212,32 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                 SET enabled = EXCLUDED.enabled, updated_at = now()
             """, (enabled,))
 
+
+    def _ai_blocked(self):
+        """Return whether AI chat is globally blocked for Mini App users."""
+        with self._db() as conn:
+            conn.execute("""CREATE TABLE IF NOT EXISTS buben_service_flags (
+                flag TEXT PRIMARY KEY, enabled BOOLEAN NOT NULL DEFAULT FALSE,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            )""")
+            row = conn.execute(
+                "SELECT enabled FROM buben_service_flags WHERE flag = 'ai_blocked'"
+            ).fetchone()
+        return bool(row[0]) if row else False
+
+    def _set_ai_blocked(self, enabled: bool):
+        with self._db() as conn:
+            conn.execute("""CREATE TABLE IF NOT EXISTS buben_service_flags (
+                flag TEXT PRIMARY KEY, enabled BOOLEAN NOT NULL DEFAULT FALSE,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            )""")
+            conn.execute("""
+                INSERT INTO buben_service_flags(flag, enabled, updated_at)
+                VALUES ('ai_blocked', %s, now())
+                ON CONFLICT (flag) DO UPDATE
+                SET enabled = EXCLUDED.enabled, updated_at = now()
+            """, (enabled,))
+
     def _request_log(self, mode, status, duration_ms, prompt="", answer=None,
                      generated_at=None, replied_at=None):
         try:
@@ -307,6 +333,14 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
             return self._serve_page("admin.html")
         if path == "/api/admin/status":
             return self._send(200, {"authenticated": self._admin_session_valid()})
+        if path == "/api/admin/ai-block":
+            if not self._admin_session_valid():
+                return self._send(401, {"error": "admin authorization required"})
+            try:
+                return self._send(200, {"enabled": self._ai_blocked()})
+            except Exception:
+                log.exception("Could not read AI block status")
+                return self._send(500, {"error": "could not read AI block status"})
         if path in ("/api/request-log", "/api/terminal-log"):
             if not self._admin_session_valid():
                 return self._send(401, {"error": "admin authorization required"})
@@ -443,6 +477,15 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                 with self._db() as conn:
                     conn.execute("TRUNCATE TABLE buben_request_log RESTART IDENTITY")
                 return self._send(200, {"ok": True})
+            if path == "/api/admin/ai-block":
+                if not self._admin_session_valid():
+                    return self._send(401, {"error": "admin authorization required"})
+                body = self._body()
+                enabled = body.get("enabled")
+                if not isinstance(enabled, bool):
+                    return self._send(400, {"error": "enabled must be boolean"})
+                self._set_ai_blocked(enabled)
+                return self._send(200, {"ok": True, "enabled": enabled})
             if path == "/api/admin/maintenance":
                 if not self._admin_session_valid():
                     return self._send(401, {"error": "admin authorization required"})
@@ -483,6 +526,8 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                     "id": str(chat_id), "title": title, "model": model
                 }})
             if path == "/api/chat":
+                if self._ai_blocked():
+                    return self._send(429, {"error": "Вы превысили лимит", "limit_reached": True})
                 try:
                     chat_id = UUID(str(body.get("chat_id", "")))
                 except ValueError:
