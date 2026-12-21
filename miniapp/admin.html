@@ -160,5 +160,6 @@ $('accept-consent').addEventListener('click',async()=>{
 });
 $('terminal-overlay').addEventListener('click',e=>{if(e.target===$('terminal-overlay'))hideOverlay('terminal-overlay')});
 $('terminal-consent').addEventListener('click',e=>{if(e.target===$('terminal-consent'))hideOverlay('terminal-consent')});
+setInterval(()=>{if($('terminal-overlay').classList.contains('open'))loadTerminal()},5000);
 load();
 </script></body></html>
