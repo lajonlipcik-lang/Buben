@@ -212,6 +212,28 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                 SET enabled = EXCLUDED.enabled, updated_at = now()
             """, (enabled,))
 
+    def _request_log(self, mode, status, duration_ms):
+        try:
+            with self._db() as conn:
+                conn.execute("""CREATE TABLE IF NOT EXISTS buben_request_log (
+                    id BIGSERIAL PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                    mode TEXT NOT NULL, status TEXT NOT NULL, duration_ms BIGINT NOT NULL
+                )""")
+                conn.execute("INSERT INTO buben_request_log(mode,status,duration_ms) VALUES (%s,%s,%s)",
+                             (mode, status, duration_ms))
+        except Exception:
+            log.exception("Could not save request metadata")
+
+    def _request_log_list(self):
+        with self._db() as conn:
+            conn.execute("""CREATE TABLE IF NOT EXISTS buben_request_log (
+                id BIGSERIAL PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                mode TEXT NOT NULL, status TEXT NOT NULL, duration_ms BIGINT NOT NULL
+            )""")
+            rows = conn.execute("""SELECT created_at, mode, status, duration_ms
+                FROM buben_request_log ORDER BY id DESC LIMIT 100""").fetchall()
+        return [{"time": r[0].isoformat(), "mode": r[1], "status": r[2], "duration_ms": r[3]} for r in rows]
+
     def _serve_page(self, filename: str):
         file_path = Path(__file__).resolve().parents[3] / "miniapp" / filename
         try:
@@ -222,6 +244,12 @@ class MiniAppHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlparse(self.path).path
+        if path == "/api/request-log":
+            try:
+                return self._send(200, {"logs": self._request_log_list()})
+            except Exception:
+                log.exception("Could not read request metadata")
+                return self._send(500, {"error": "could not read log"})
         if path == "/health":
             return self._send(200, {"ok": True, "service": "buben-miniapp"})
         if path == "/apple-touch-icon.png":
@@ -402,47 +430,54 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                 requested_mode = body.get("mode")
                 if requested_mode is not None and requested_mode != mode:
                     return self._send(409, {"error": "selected mode does not match this chat"})
-                answer = None
-                if mode == "base":
-                    from .responses import ResponseEngine
-                    engine = ResponseEngine(self.server.repository)
-                    answer = engine.respond_shared(user_message, history[:-1])
-                else:
-                    responder = self.server.responder
-                    if responder is None or not responder.enabled:
-                        return self._send(503, {"error": "режим временно недоступен: нет подключения генератора ответов"})
-                    from .responses import retrieve_shared_knowledge
-                    from ..llm import CODE_SYSTEM_PROMPT
-                    shared_examples, shared_observations, _ = retrieve_shared_knowledge(
-                        self.server.repository, user_message, history[:-1]
-                    )
-                    context = [
-                        ("Пользователь" if role == "user" else "Бубен") + ": " + content[:500]
-                        for role, content in history[:-1]
-                    ]
-                    if shared_observations:
-                        context.append("Общие знания Бубена (обезличенная статистика): " +
-                                       " ".join(shared_observations)[:1200])
-                    hint = (
-                        "Режим Buben Human. Общайся естественно, как живой собеседник. "
-                        "Поддерживай диалог, помни контекст, не превращай ответы в справочную статью. "
-                        "Используй подходящие общие знания Бубена, если они помогают ответить. "
-                        "Не утверждай, что ты реальный человек; просто сохраняй живую манеру."
-                        if mode == "human" else
-                        "Режим Buben Code. Ты опытный разработчик. Разбирай задачу по существу, "
-                        "пиши корректный код, учитывай стек и ограничения пользователя. "
-                        "Используй подходящие общие знания Бубена, если они помогают ответить. "
-                        "Если данных достаточно, сразу предлагай рабочее решение. "
-                        "При ошибке объясняй причину и показывай исправленный вариант."
-                    )
-                    answer = responder.generate_reply(
-                        user_message, context=context, learned_examples=shared_examples,
-                        observations=shared_observations, interaction_hint=hint,
-                        speaker_name=(user.get("first_name") or "Пользователь"),
-                        system_prompt=(
-                            CODE_SYSTEM_PROMPT if mode == "code" else None
-                        ),
-                    )
+                started = time.monotonic()
+                status = "error"
+                try:
+                    answer = None
+                    if mode == "base":
+                        from .responses import ResponseEngine
+                        engine = ResponseEngine(self.server.repository)
+                        answer = engine.respond_shared(user_message, history[:-1])
+                    else:
+                        responder = self.server.responder
+                        if responder is None or not responder.enabled:
+                            return self._send(503, {"error": "режим временно недоступен: нет подключения генератора ответов"})
+                        from .responses import retrieve_shared_knowledge
+                        from ..llm import CODE_SYSTEM_PROMPT
+                        shared_examples, shared_observations, _ = retrieve_shared_knowledge(
+                            self.server.repository, user_message, history[:-1]
+                        )
+                        context = [
+                            ("Пользователь" if role == "user" else "Бубен") + ": " + content[:500]
+                            for role, content in history[:-1]
+                        ]
+                        if shared_observations:
+                            context.append("Общие знания Бубена (обезличенная статистика): " +
+                                           " ".join(shared_observations)[:1200])
+                        hint = (
+                            "Режим Buben Human. Общайся естественно, как живой собеседник. "
+                            "Поддерживай диалог, помни контекст, не превращай ответы в справочную статью. "
+                            "Используй подходящие общие знания Бубена, если они помогают ответить. "
+                            "Не утверждай, что ты реальный человек; просто сохраняй живую манеру."
+                            if mode == "human" else
+                            "Режим Buben Code. Ты опытный разработчик. Разбирай задачу по существу, "
+                            "пиши корректный код, учитывай стек и ограничения пользователя. "
+                            "Используй подходящие общие знания Бубена, если они помогают ответить. "
+                            "Если данных достаточно, сразу предлагай рабочее решение. "
+                            "При ошибке объясняй причину и показывай исправленный вариант."
+                        )
+                        answer = responder.generate_reply(
+                            user_message, context=context, learned_examples=shared_examples,
+                            observations=shared_observations, interaction_hint=hint,
+                            speaker_name=(user.get("first_name") or "Пользователь"),
+                            system_prompt=(
+                                CODE_SYSTEM_PROMPT if mode == "code" else None
+                            ),
+                        )
+                    if isinstance(answer, str) and answer.strip():
+                        status = "ok"
+                finally:
+                    self._request_log(mode, status, int((time.monotonic() - started) * 1000))
                 if not isinstance(answer, str) or not answer.strip():
                     return self._send(502, {"error": "не удалось получить ответ, попробуйте ещё раз"})
                 answer = answer.strip()[:3500]
