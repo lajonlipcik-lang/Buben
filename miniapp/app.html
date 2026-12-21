@@ -357,6 +357,10 @@ html.buben-background *,html.buben-background *::before,html.buben-background *:
  *,*::before,*::after{animation-duration:0.01ms!important;animation-iteration-count:1!important}
 }
 </style>
+<style>
+html.keyboard-motion .box::before{-webkit-backdrop-filter:none!important;backdrop-filter:none!important;background:rgba(34,34,40,.96)!important}
+html.keyboard-motion .box{box-shadow:0 0 0 1px rgba(255,255,255,.2)!important;transition:none!important}
+</style>
 </head>
 <body>
 <div id="app">
@@ -408,6 +412,18 @@ html.buben-background *,html.buben-background *::before,html.buben-background *:
 const tg=window.Telegram&&window.Telegram.WebApp;
 if(tg){try{tg.ready();tg.expand()}catch(_){}}
 const $=s=>document.querySelector(s),app=$('#app'),msgs=$('#msgs'),inp=$('#inp'),box=$('#box');
+/* Keyboard motion: avoid recompositing backdrop blur while the viewport moves. */
+(function(){
+ const root=document.documentElement;
+ let restore=0;
+ const start=()=>{clearTimeout(restore);root.classList.add('keyboard-motion')};
+ const finish=()=>{clearTimeout(restore);restore=setTimeout(()=>root.classList.remove('keyboard-motion'),450)};
+ inp.addEventListener('focus',start);
+ inp.addEventListener('blur',finish);
+ if(window.visualViewport)window.visualViewport.addEventListener('resize',()=>{
+  if(root.classList.contains('keyboard-motion')&&document.activeElement!==inp)finish();
+ },{passive:true});
+})();
 /* Fit the app to the visible viewport; keep one owner of its height. */
 (function(){
  let raf=0,lastHeight=0,lastTop=0;
