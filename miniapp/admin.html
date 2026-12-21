@@ -78,9 +78,11 @@ button:active{transform:scale(.985)}button.off{background:#353535;color:#f2f2f2}
 </div>
 <section class="panel" style="margin-top:16px" id="age-panel">
  <h2 style="font:600 16px 'Unbounded',sans-serif;margin:0 0 8px">Ограничения по возрастным признакам</h2>
- <p class="desc">Пользователи, которым система ограничила доступ по совокупности признаков в истории переписки.</p>
+ <p class="desc">Ограниченные пользователи и те, кому система задала вопрос для уточнения возраста.</p>
  <button id="refresh-age" type="button">Обновить список</button>
  <div id="age-users" style="margin-top:14px;color:var(--mut);font-size:13px">Загрузка списка…</div>
+ <h3 style="font:600 13px Unbounded,sans-serif;margin:20px 0 8px">Ожидают уточнения возраста</h3>
+ <div id="age-pending" style="margin-top:10px;color:var(--mut);font-size:13px">Загрузка списка…</div>
  <div class="message" id="age-message" aria-live="polite"></div>
 </section>
 <div class="foot">AETHER × BUBEN</div>
@@ -184,29 +186,41 @@ setInterval(()=>{if($('terminal-overlay').classList.contains('open'))loadTermina
 load();
 loadAiBlock();
 async function loadAgeRestrictions(){
- const root=$('age-users');root.textContent='Загружаем список…';
- try{
-  const r=await fetch('/api/admin/age-restrictions',{cache:'no-store'});
-  const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);
-  if(!d.users.length){root.textContent='Сейчас ограниченных пользователей нет.';return}
-  root.replaceChildren();
-  d.users.forEach(u=>{
-   const card=document.createElement('div');card.style.cssText='padding:13px 0;border-top:1px solid #ffffff12';
-   const name=[u.first_name,u.last_name].filter(Boolean).join(' ')||'Без имени';
-   const title=document.createElement('div');title.style.cssText='font-weight:600;color:#eee;margin-bottom:5px';title.textContent=name+' · '+u.id;
-   const meta=document.createElement('div');meta.style.cssText='font-size:12px;color:var(--mut);line-height:1.5;margin-bottom:9px';meta.textContent='Вероятность: '+Math.round(u.likelihood*100)+'% · признаков: '+u.evidence_count;
-   const evidence=document.createElement('div');evidence.style.cssText='font-size:12px;color:#aaa;line-height:1.5;margin-bottom:10px';evidence.textContent=(u.evidence||[]).join('; ');
-   const btn=document.createElement('button');btn.textContent='Разблокировать';btn.style.cssText='padding:10px;width:auto';
-   btn.addEventListener('click',async()=>{
-    if(!confirm('Снять ограничение для этого пользователя?'))return;
-    btn.disabled=true;
-    try{const x=await fetch('/api/admin/age-restrictions/'+encodeURIComponent(u.id)+'/unban',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const v=await x.json();if(!x.ok||!v.ok)throw Error(v.error||'Не удалось разблокировать');await loadAgeRestrictions()}
-    catch(e){$('age-message').textContent=e.message;btn.disabled=false}
-   });
-   card.append(title,meta,evidence,btn);root.appendChild(card);
-  });
- }catch(e){root.textContent='Не удалось загрузить список: '+e.message}
-}
+  const root=$('age-users'),pendingRoot=$('age-pending');
+  root.textContent='Загружаем список…';pendingRoot.textContent='Загружаем список…';
+  try{
+   const r=await fetch('/api/admin/age-restrictions',{cache:'no-store'});
+   const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);
+   const makeCard=(u,pending)=>{
+    const card=document.createElement('div');card.style.cssText='padding:13px 0;border-top:1px solid #ffffff12';
+    const name=[u.first_name,u.last_name].filter(Boolean).join(' ')||'Без имени';
+    const title=document.createElement('div');title.style.cssText='font-weight:600;color:#eee;margin-bottom:5px';title.textContent=name+' · '+u.id;
+    const meta=document.createElement('div');meta.style.cssText='font-size:12px;color:var(--mut);line-height:1.5;margin-bottom:9px';
+    meta.textContent=(pending?'Статус: '+(u.decision==='age_review_pending'?'нужно уточнение':u.decision==='review'?'на проверке':'ожидает ответа')+' · ':'')+
+      'Вероятность: '+Math.round(u.likelihood*100)+'% · признаков: '+u.evidence_count+
+      (pending?' · попыток уточнения: '+u.question_attempts:'');
+    const evidence=document.createElement('div');evidence.style.cssText='font-size:12px;color:#aaa;line-height:1.5;margin-bottom:10px';evidence.textContent=(u.evidence||[]).join('; ');
+    card.append(title,meta,evidence);
+    if(!pending){
+     const btn=document.createElement('button');btn.textContent='Разблокировать';btn.style.cssText='padding:10px;width:auto';
+     btn.addEventListener('click',async()=>{
+      if(!confirm('Снять ограничение для этого пользователя?'))return;
+      btn.disabled=true;
+      try{const x=await fetch('/api/admin/age-restrictions/'+encodeURIComponent(u.id)+'/unban',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const v=await x.json();if(!x.ok||!v.ok)throw Error(v.error||'Не удалось разблокировать');await loadAgeRestrictions()}
+      catch(e){$('age-message').textContent=e.message;btn.disabled=false}
+     });
+     card.appendChild(btn);
+    }
+    return card;
+   };
+   root.replaceChildren();
+   if(!d.users.length)root.textContent='Сейчас ограниченных пользователей нет.';
+   else d.users.forEach(u=>root.appendChild(makeCard(u,false)));
+   pendingRoot.replaceChildren();
+   if(!(d.pending||[]).length)pendingRoot.textContent='Пользователей, ожидающих уточнения, нет.';
+   else d.pending.forEach(u=>pendingRoot.appendChild(makeCard(u,true)));
+  }catch(e){root.textContent='Не удалось загрузить список: '+e.message;pendingRoot.textContent='Не удалось загрузить список.'}
+ }
 $('refresh-age').addEventListener('click',loadAgeRestrictions);
 loadAgeRestrictions();
 </script></body></html>

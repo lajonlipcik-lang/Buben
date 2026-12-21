@@ -108,5 +108,66 @@ class AssessAgeRiskTests(unittest.TestCase):
             self.assertIsNone(assess_age_risk(["some context"]))
 
 
+    def test_single_contextual_signal_can_trigger_age_question(self):
+        result = {
+            "under_18_likelihood": 0.61, "evidence_count": 1,
+            "evidence": ["The speaker describes their own school grade"],
+            "needs_review": False, "recommended_action": "ask_age",
+        }
+        with patch("group_intelligence.age_safety.urllib.request.urlopen",
+                   return_value=_FakeResponse(_groq_response(result))):
+            assessed = assess_age_risk(["Я учусь в 7 классе"])
+        self.assertEqual(assessed["recommended_action"], "ask_age")
+        self.assertEqual(assessed["evidence_count"], 1)
+
+    def test_quoted_age_is_not_treated_as_users_self_report(self):
+        self.assertIsNone(extract_self_reported_age('Друг сказал: «мне 15 лет»'))
+
+    def test_hypothetical_age_is_not_treated_as_users_self_report(self):
+        self.assertIsNone(extract_self_reported_age("Допустим, мне 15 лет"))
+
+    def test_quoted_age_without_named_speaker_is_not_self_report(self):
+        self.assertIsNone(extract_self_reported_age("Цитата: «мне 15 лет»"))
+
+    def test_corrected_age_statement_uses_the_actual_age(self):
+        self.assertEqual(extract_self_reported_age("Мне не 15, мне 18"),
+                         {"age": 18, "explicit_minor": False})
+
+    def test_upcoming_eighteenth_birthday_is_still_underage(self):
+        self.assertEqual(extract_self_reported_age("Мне завтра исполнится 18"),
+                         {"age": 17, "explicit_minor": True})
+        self.assertEqual(extract_self_reported_age("Мне 18 будет через месяц"),
+                         {"age": 17, "explicit_minor": True})
+        self.assertEqual(extract_self_reported_age("Мне уже 18 лет"),
+                         {"age": 18, "explicit_minor": False})
+
+    def test_classifier_cannot_return_restrict_action(self):
+        result = {
+            "under_18_likelihood": 0.99, "evidence_count": 5,
+            "evidence": ["School context"], "needs_review": False,
+            "recommended_action": "restrict",
+        }
+        with patch("group_intelligence.age_safety.urllib.request.urlopen",
+                   return_value=_FakeResponse(_groq_response(result))):
+            self.assertIsNone(assess_age_risk(["Я учусь в школе"]))
+
+    def test_adult_reply_is_accepted_only_as_direct_or_pending_age(self):
+        self.assertEqual(extract_self_reported_age("18", allow_bare=True),
+                         {"age": 18, "explicit_minor": False})
+        self.assertIsNone(extract_self_reported_age("18", allow_bare=False))
+
+    def test_classifier_review_is_not_restriction(self):
+        result = {
+            "under_18_likelihood": 0.5, "evidence_count": 1,
+            "evidence": ["Ambiguous context"], "needs_review": True,
+            "recommended_action": "review",
+        }
+        with patch("group_intelligence.age_safety.urllib.request.urlopen",
+                   return_value=_FakeResponse(_groq_response(result))):
+            assessed = assess_age_risk(["Контекст неоднозначен"])
+        self.assertEqual(assessed["recommended_action"], "review")
+        self.assertFalse(assessed["explicit_minor_disclosure"])
+
+
 if __name__ == "__main__":
     unittest.main()

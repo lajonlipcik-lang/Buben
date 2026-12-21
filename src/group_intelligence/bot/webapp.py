@@ -7,6 +7,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import time
 import threading
 import urllib.request
@@ -197,20 +198,30 @@ class MiniAppHandler(BaseHTTPRequestHandler):
         conn.execute("""CREATE TABLE IF NOT EXISTS buben_age_assessments (
             telegram_user_id BIGINT PRIMARY KEY, likelihood DOUBLE PRECISION NOT NULL,
             evidence_count INTEGER NOT NULL DEFAULT 0, assessed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-            decision TEXT, self_reported_age INTEGER)""")
+            decision TEXT, self_reported_age INTEGER,
+            evidence JSONB NOT NULL DEFAULT '[]'::jsonb,
+            question_attempts INTEGER NOT NULL DEFAULT 0)""")
         conn.execute("ALTER TABLE buben_age_assessments ADD COLUMN IF NOT EXISTS decision TEXT")
         conn.execute("ALTER TABLE buben_age_assessments ADD COLUMN IF NOT EXISTS self_reported_age INTEGER")
+        conn.execute("ALTER TABLE buben_age_assessments ADD COLUMN IF NOT EXISTS evidence JSONB NOT NULL DEFAULT '[]'::jsonb")
+        conn.execute("ALTER TABLE buben_age_assessments ADD COLUMN IF NOT EXISTS question_attempts INTEGER NOT NULL DEFAULT 0")
 
     def _age_restriction(self, user_id):
         with self._db() as conn:
             self._age_tables(conn)
-            row = conn.execute("SELECT likelihood, evidence_count, evidence, status FROM buben_age_restrictions WHERE telegram_user_id = %s", (user_id,)).fetchone()
+            row = conn.execute(
+                "SELECT likelihood, evidence_count, evidence, status FROM buben_age_restrictions WHERE telegram_user_id = %s",
+                (user_id,),
+            ).fetchone()
         if not row or row[3] != "restricted":
             return None
-        return {"restricted": True, "likelihood": float(row[0]), "evidence_count": int(row[1]), "evidence": row[2] or []}
+        return {
+            "restricted": True, "likelihood": float(row[0]),
+            "evidence_count": int(row[1]), "evidence": row[2] or [],
+        }
 
     def _assess_user_age(self, user_id):
-        """Assess the latest saved user message and return a server-side action."""
+        """Assess every new message; only a clear self-report can restrict."""
         with self._db() as conn:
             self._age_tables(conn)
             active = conn.execute(
@@ -219,76 +230,165 @@ class MiniAppHandler(BaseHTTPRequestHandler):
             ).fetchone()
             if active:
                 return {"action": "restrict"}
-            count = conn.execute("""SELECT count(*) FROM miniapp_messages m
-                JOIN miniapp_chats c ON c.id = m.chat_id
-                WHERE c.telegram_user_id = %s AND m.role = 'user'""", (user_id,)).fetchone()[0]
             rows = conn.execute("""SELECT m.content FROM miniapp_messages m
                 JOIN miniapp_chats c ON c.id = m.chat_id
                 WHERE c.telegram_user_id = %s AND m.role = 'user'
                 ORDER BY m.id DESC LIMIT 60""", (user_id,)).fetchall()
             previous = conn.execute(
-                "SELECT decision FROM buben_age_assessments WHERE telegram_user_id = %s",
+                """SELECT decision, self_reported_age, question_attempts,
+                          likelihood, evidence_count, evidence
+                   FROM buben_age_assessments WHERE telegram_user_id = %s""",
                 (user_id,),
             ).fetchone()
-        messages = [x[0] for x in reversed(rows)]
+
+        messages = [row[0] for row in reversed(rows)]
         if not messages:
             return None
+
         try:
             from ..age_safety import assess_age_risk, extract_self_reported_age
-            pending_question = bool(previous and previous[0] in {"age_question_sent", "age_question_pending"})
-            disclosure = extract_self_reported_age(messages[-1], allow_bare=pending_question)
-            # Direct statements and answers to the age question are checked
-            # immediately; contextual classification runs every fifth message.
-            if not disclosure and (not count or count % 5):
-                return None
-            result = assess_age_risk(messages, allow_bare_age=pending_question)
-            if not result:
-                return None
-            action = result.get("recommended_action", "review")
-            direct_minor = action == "restrict" and result.get("self_reported_age") is not None
-            direct_minor = direct_minor or (
-                action == "restrict" and any("несовершеннолет" in item.lower()
-                                             for item in result.get("evidence", []))
+            previous_decision = previous[0] if previous else None
+            attempts = int(previous[2] or 0) if previous else 0
+            pending_question = previous_decision in {
+                "age_question_sent", "age_question_pending", "age_review_pending"
+            }
+            disclosure = extract_self_reported_age(
+                messages[-1], allow_bare=pending_question
             )
-            if action == "restrict" and not direct_minor:
-                action = "review"
+
+            # Once a user has clearly reported being an adult, contextual school
+            # references do not reopen the check. A later explicit minor claim
+            # still takes precedence and is handled below.
+            if previous_decision == "adult_self_reported" and not disclosure:
+                return {"action": "allow", "likelihood": 0.0}
+
+            result = assess_age_risk(
+                messages, allow_bare_age=pending_question
+            )
+            if not result:
+                if pending_question:
+                    return {
+                        "action": "ask_age", "clarify": True,
+                        "likelihood": float(previous[3] or 0) if previous else 0.0,
+                        "evidence": previous[5] or [] if previous else [],
+                    }
+                return None
+
+            action = result.get("recommended_action", "review")
+            reported_age = result.get("self_reported_age")
+            explicit_minor = bool(result.get("explicit_minor_disclosure"))
+            direct_minor = (
+                (reported_age is not None and int(reported_age) < 18)
+                or explicit_minor
+            )
+
+            # Never execute a model-suggested restriction. Restriction is
+            # permitted only when the user's own latest message says so.
             if direct_minor:
+                evidence = result.get("evidence", [])
                 with self._db() as conn:
                     self._age_tables(conn)
                     conn.execute("""INSERT INTO buben_age_assessments
-                        (telegram_user_id, likelihood, evidence_count, assessed_at, decision, self_reported_age)
-                        VALUES (%s, 1.0, 1, now(), 'restricted', %s)
+                        (telegram_user_id, likelihood, evidence_count, assessed_at,
+                         decision, self_reported_age, evidence, question_attempts)
+                        VALUES (%s, 1.0, 1, now(), 'restricted', %s, %s::jsonb, %s)
                         ON CONFLICT (telegram_user_id) DO UPDATE SET
                         likelihood = 1.0, evidence_count = 1, assessed_at = now(),
-                        decision = 'restricted', self_reported_age = EXCLUDED.self_reported_age""",
-                        (user_id, result.get("self_reported_age")))
+                        decision = 'restricted', self_reported_age = EXCLUDED.self_reported_age,
+                        evidence = EXCLUDED.evidence, question_attempts = 0""",
+                        (user_id, reported_age,
+                         json.dumps(evidence, ensure_ascii=False), attempts))
                     conn.execute("""INSERT INTO buben_age_restrictions
                         (telegram_user_id, likelihood, evidence_count, evidence, status)
                         VALUES (%s, 1.0, 1, %s::jsonb, 'restricted')
                         ON CONFLICT (telegram_user_id) DO UPDATE SET
                         likelihood = 1.0, evidence_count = 1, evidence = EXCLUDED.evidence,
                         status = 'restricted', updated_at = now(), lifted_at = NULL""",
-                        (user_id, json.dumps(result.get("evidence", []), ensure_ascii=False)))
+                        (user_id, json.dumps(evidence, ensure_ascii=False)))
                 return {"action": "restrict", "likelihood": 1.0}
-            already_asked = bool(previous and previous[0] in {"age_question_sent", "age_question_pending"})
-            if action == "ask_age" and already_asked:
-                action = "review"
-            self_reported_age = result.get("self_reported_age")
-            decision = ("adult_self_reported" if action == "allow" and self_reported_age is not None else
-                        "age_question_sent" if action == "ask_age" else
-                        "age_question_pending" if already_asked else action)
+
+            # A pending check is not cleared by an unrelated answer or by a
+            # contextual model guess. Require a clear age answer (18+ or <18).
+            if pending_question:
+                if action == "allow" and reported_age is not None and int(reported_age) >= 18:
+                    with self._db() as conn:
+                        self._age_tables(conn)
+                        conn.execute("""INSERT INTO buben_age_assessments
+                            (telegram_user_id, likelihood, evidence_count, assessed_at,
+                             decision, self_reported_age, evidence, question_attempts)
+                            VALUES (%s, 0.0, 1, now(), 'adult_self_reported', %s, %s::jsonb, 0)
+                            ON CONFLICT (telegram_user_id) DO UPDATE SET
+                            likelihood = 0.0, evidence_count = 1, assessed_at = now(),
+                            decision = 'adult_self_reported',
+                            self_reported_age = EXCLUDED.self_reported_age,
+                            evidence = EXCLUDED.evidence, question_attempts = 0""",
+                            (user_id, reported_age,
+                             json.dumps(result.get("evidence", []), ensure_ascii=False)))
+                    return {
+                        "action": "allow", "likelihood": 0.0,
+                        "age_confirmed": True,
+                        "age_reply_only": bool(re.fullmatch(
+                            r"\s*(?:мне\s+)?\d{1,3}\s*(?:лет|года|год)?[.!]?\s*",
+                            messages[-1], re.I,
+                        )),
+                    }
+
+                next_attempts = attempts + 1
+                pending_state = "age_review_pending" if next_attempts >= 2 else "age_question_pending"
+                evidence = result.get("evidence") or (previous[5] if previous else []) or []
+                with self._db() as conn:
+                    self._age_tables(conn)
+                    conn.execute("""INSERT INTO buben_age_assessments
+                        (telegram_user_id, likelihood, evidence_count, assessed_at,
+                         decision, self_reported_age, evidence, question_attempts)
+                        VALUES (%s, %s, %s, now(), %s, NULL, %s::jsonb, %s)
+                        ON CONFLICT (telegram_user_id) DO UPDATE SET
+                        likelihood = EXCLUDED.likelihood,
+                        evidence_count = EXCLUDED.evidence_count,
+                        assessed_at = now(), decision = EXCLUDED.decision,
+                        self_reported_age = NULL, evidence = EXCLUDED.evidence,
+                        question_attempts = EXCLUDED.question_attempts""",
+                        (user_id, result.get("likelihood", 0.0),
+                         result.get("evidence_count", 0), pending_state,
+                         json.dumps(evidence, ensure_ascii=False), next_attempts))
+                return {
+                    "action": "ask_age", "clarify": True,
+                    "likelihood": result.get("likelihood", 0.0),
+                    "evidence": evidence,
+                }
+
+            if action == "ask_age":
+                decision = "age_question_sent"
+                question_attempts = 1
+            else:
+                decision = (
+                    "adult_self_reported"
+                    if action == "allow" and reported_age is not None
+                    and int(reported_age) >= 18 else action
+                )
+                question_attempts = 0
+
             with self._db() as conn:
                 self._age_tables(conn)
                 conn.execute("""INSERT INTO buben_age_assessments
-                    (telegram_user_id, likelihood, evidence_count, assessed_at, decision, self_reported_age)
-                    VALUES (%s, %s, %s, now(), %s, %s)
+                    (telegram_user_id, likelihood, evidence_count, assessed_at,
+                     decision, self_reported_age, evidence, question_attempts)
+                    VALUES (%s, %s, %s, now(), %s, %s, %s::jsonb, %s)
                     ON CONFLICT (telegram_user_id) DO UPDATE SET
-                    likelihood = EXCLUDED.likelihood, evidence_count = EXCLUDED.evidence_count,
+                    likelihood = EXCLUDED.likelihood,
+                    evidence_count = EXCLUDED.evidence_count,
                     assessed_at = now(), decision = EXCLUDED.decision,
-                    self_reported_age = EXCLUDED.self_reported_age""",
-                    (user_id, result["likelihood"], result["evidence_count"], decision, self_reported_age))
-            return {"action": action, "likelihood": result["likelihood"],
-                    "evidence": result.get("evidence", [])}
+                    self_reported_age = EXCLUDED.self_reported_age,
+                    evidence = EXCLUDED.evidence,
+                    question_attempts = EXCLUDED.question_attempts""",
+                    (user_id, result.get("likelihood", 0.0),
+                     result.get("evidence_count", 0), decision, reported_age,
+                     json.dumps(result.get("evidence", []), ensure_ascii=False),
+                     question_attempts))
+            return {
+                "action": action, "likelihood": result.get("likelihood", 0.0),
+                "evidence": result.get("evidence", []),
+            }
         except Exception:
             log.exception("Could not assess Mini App age-risk signals")
             return None
@@ -473,9 +573,27 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                         FROM buben_age_restrictions r LEFT JOIN miniapp_users u
                         ON u.telegram_user_id = r.telegram_user_id
                         WHERE r.status = 'restricted' ORDER BY r.updated_at DESC LIMIT 500""").fetchall()
-                return self._send(200, {"users": [{"id": str(x[0]), "username": x[1],
-                    "first_name": x[2] or "", "last_name": x[3] or "", "likelihood": float(x[4]),
-                    "evidence_count": int(x[5]), "evidence": x[6] or [], "created_at": x[7].isoformat()} for x in rows]})
+                    pending_rows = conn.execute("""SELECT a.telegram_user_id, u.username,
+                        u.first_name, u.last_name, a.likelihood, a.evidence_count,
+                        a.evidence, a.decision, a.question_attempts, a.assessed_at
+                        FROM buben_age_assessments a LEFT JOIN miniapp_users u
+                        ON u.telegram_user_id = a.telegram_user_id
+                        WHERE a.decision IN ('age_question_sent', 'age_question_pending',
+                                             'age_review_pending', 'review')
+                        ORDER BY a.assessed_at DESC LIMIT 500""").fetchall()
+                return self._send(200, {
+                    "users": [{"id": str(x[0]), "username": x[1],
+                        "first_name": x[2] or "", "last_name": x[3] or "",
+                        "likelihood": float(x[4]), "evidence_count": int(x[5]),
+                        "evidence": x[6] or [], "created_at": x[7].isoformat()}
+                        for x in rows],
+                    "pending": [{"id": str(x[0]), "username": x[1],
+                        "first_name": x[2] or "", "last_name": x[3] or "",
+                        "likelihood": float(x[4]), "evidence_count": int(x[5]),
+                        "evidence": x[6] or [], "decision": x[7],
+                        "question_attempts": int(x[8] or 0),
+                        "assessed_at": x[9].isoformat()} for x in pending_rows],
+                })
             except Exception:
                 log.exception("Could not list age restrictions")
                 return self._send(500, {"error": "could not list restrictions"})
@@ -542,13 +660,23 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                         telegram_user_id BIGINT PRIMARY KEY, country_code TEXT,
                         country_source TEXT, updated_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
                     profile = conn.execute("SELECT country_code, country_source FROM buben_user_profiles WHERE telegram_user_id = %s", (user["id"],)).fetchone()
+                    self._age_tables(conn)
+                    age_row = conn.execute("""SELECT decision, likelihood, evidence_count,
+                        evidence, question_attempts FROM buben_age_assessments
+                        WHERE telegram_user_id = %s""", (user["id"],)).fetchone()
+                age_check = ({
+                    "status": age_row[0], "likelihood": float(age_row[1]),
+                    "evidence_count": int(age_row[2]), "evidence": age_row[3] or [],
+                    "question_attempts": int(age_row[4] or 0),
+                } if age_row else None)
                 return self._send(200, {"user": {
                     "id": user["id"], "username": user.get("username"),
                     "first_name": user.get("first_name", ""),
                     "last_name": user.get("last_name", ""),
                     "country": profile[0] if profile else None,
                     "country_source": profile[1] if profile else None,
-                }, "restriction": self._age_restriction(user["id"])})
+                }, "restriction": self._age_restriction(user["id"]),
+                    "age_check": age_check})
             if path == "/api/chats":
                 with self._db() as conn:
                     rows = conn.execute(
@@ -642,6 +770,11 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                     changed = conn.execute("""UPDATE buben_age_restrictions SET status = 'lifted',
                         lifted_at = now(), updated_at = now() WHERE telegram_user_id = %s
                         AND status = 'restricted' RETURNING telegram_user_id""", (user_id,)).fetchone()
+                    if changed:
+                        conn.execute("""UPDATE buben_age_assessments
+                            SET decision = 'admin_cleared', self_reported_age = NULL,
+                                question_attempts = 0, assessed_at = now()
+                            WHERE telegram_user_id = %s""", (user_id,))
                 return self._send(200, {"ok": bool(changed)})
             if path == "/api/admin/ai-block":
                 if not self._admin_session_valid():
@@ -745,8 +878,26 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                             "error": "Доступ к ИИ ограничен: пользователь сообщил, что ему нет 18 лет.",
                             "age_restricted": True,
                         })
+                    if age_decision and age_decision.get("age_confirmed") and age_decision.get("age_reply_only"):
+                        question_index = next((
+                            index for index, item in enumerate(history)
+                            if item[0] == "assistant" and (
+                                "сколько тебе лет" in item[1].lower()
+                                or "возраст числом" in item[1].lower()
+                            )
+                        ), None)
+                        if question_index is not None and question_index > 0:
+                            original_prompt = history[question_index - 1]
+                            if original_prompt[0] == "user":
+                                user_message = original_prompt[1]
+                                history = history[:question_index]
                     if age_decision and age_decision.get("action") == "ask_age":
-                        age_question = "Прежде чем продолжить, уточни, пожалуйста: сколько тебе лет?"
+                        age_question = (
+                            "Я не смог понять ответ. Напиши, пожалуйста, возраст числом. "
+                            "Пока проверка не завершена, чат останется на паузе."
+                            if age_decision.get("clarify") else
+                            "Прежде чем продолжить, уточни, пожалуйста: сколько тебе лет?"
+                        )
                         with self._db() as conn:
                             conn.execute(
                                 "INSERT INTO miniapp_messages(chat_id, role, content) VALUES (%s, 'assistant', %s)",
