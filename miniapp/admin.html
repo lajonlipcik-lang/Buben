@@ -196,7 +196,7 @@ async function loadAgeRestrictions(){
     const name=[u.first_name,u.last_name].filter(Boolean).join(' ')||'Без имени';
     const title=document.createElement('div');title.style.cssText='font-weight:600;color:#eee;margin-bottom:5px';title.textContent=name+' · '+u.id;
     const meta=document.createElement('div');meta.style.cssText='font-size:12px;color:var(--mut);line-height:1.5;margin-bottom:9px';
-    meta.textContent=(pending?'Статус: '+(u.decision==='age_review_pending'?'нужно уточнение':'ожидает ответа')+' · ':'')+
+    meta.textContent=(pending?'Статус: '+(u.decision==='age_review_pending'?'нужно уточнение':u.decision==='review'?'на проверке':'ожидает ответа')+' · ':'')+
       'Вероятность: '+Math.round(u.likelihood*100)+'% · признаков: '+u.evidence_count+
       (pending?' · попыток уточнения: '+u.question_attempts:'');
     const evidence=document.createElement('div');evidence.style.cssText='font-size:12px;color:#aaa;line-height:1.5;margin-bottom:10px';evidence.textContent=(u.evidence||[]).join('; ');
