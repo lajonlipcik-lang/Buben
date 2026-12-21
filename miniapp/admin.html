@@ -63,7 +63,7 @@ button:active{transform:scale(.985)}button.off{background:#353535;color:#f2f2f2}
    <div class="terminal-brand"><img src="/apple-touch-icon.png" alt=""><span>BUBEN <small>LIVE TERMINAL</small></span></div>
    <button class="terminal-close" id="close-terminal" type="button" aria-label="Закрыть терминал">×</button>
   </header>
-  <div class="terminal-meta"><span>Запросы и ответы · последние 100 записей <span id="terminal-status"></span></span><button id="refresh-terminal" type="button">Обновить</button></div>
+  <div class="terminal-meta"><span>Запросы и ответы · последние 100 записей <span id="terminal-status"></span></span><button id="refresh-terminal" type="button">Обновить</button><button id="clear-terminal" type="button">Очистить логи</button></div>
   <div class="terminal-output" id="terminal-output" aria-live="polite">Ожидание подключения…</div>
   <div class="terminal-foot">BUBEN / ADMIN CONSOLE</div>
  </section>
@@ -130,6 +130,17 @@ function openTerminal(){showOverlay('terminal-overlay');loadTerminal();}
 $('open-terminal').addEventListener('click',openTerminal);
 $('close-terminal').addEventListener('click',()=>hideOverlay('terminal-overlay'));
 $('refresh-terminal').addEventListener('click',loadTerminal);
+$('clear-terminal').addEventListener('click',async()=>{
+ if(!confirm('Удалить все записи журнала запросов и ответов? Это действие нельзя отменить.'))return;
+ const btn=$('clear-terminal');btn.disabled=true;
+ try{
+  const r=await fetch('/api/admin/request-log/clear',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+  const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);
+  $('terminal-output').textContent='Журнал очищен. Новые запросы появятся здесь.';
+  $('terminal-status').textContent=' · очищено '+new Date().toLocaleTimeString();
+ }catch(e){$('terminal-status').textContent=' · ошибка очистки: '+e.message}
+ finally{btn.disabled=false}
+});
 $('terminal-overlay').addEventListener('click',e=>{if(e.target===$('terminal-overlay'))hideOverlay('terminal-overlay')});
 setInterval(()=>{if($('terminal-overlay').classList.contains('open'))loadTerminal()},5000);
 load();
