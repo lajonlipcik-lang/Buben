@@ -298,6 +298,7 @@ class MiniAppHandler(BaseHTTPRequestHandler):
         user = self._user()
         self._save_user(user)
         return user
+
     def _maintenance_enabled(self):
         """Return the persisted public maintenance flag."""
         with self._db() as conn:
@@ -546,7 +547,8 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                     "id": user["id"], "username": user.get("username"),
                     "first_name": user.get("first_name", ""),
                     "last_name": user.get("last_name", ""),
-                    "country": profile[0] if profile else None,                    "country_source": profile[1] if profile else None,
+                    "country": profile[0] if profile else None,
+                    "country_source": profile[1] if profile else None,
                 }, "restriction": self._age_restriction(user["id"])})
             if path == "/api/chats":
                 with self._db() as conn:
@@ -810,7 +812,8 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                         generated_at = datetime.now(timezone.utc)
                 finally:
                     duration_ms = int((time.monotonic() - started) * 1000)
-                    if status != "ok":                        self._request_log(mode, status, duration_ms, user_message, user_id=user["id"])
+                    if status != "ok":
+                        self._request_log(mode, status, duration_ms, user_message, user_id=user["id"])
                 if not isinstance(answer, str) or not answer.strip():
                     return self._send(502, {"error": "не удалось получить ответ, попробуйте ещё раз"})
                 answer = answer.strip()[:3500]
