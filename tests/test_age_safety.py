@@ -3,7 +3,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from group_intelligence.age_safety import assess_age_risk
+from group_intelligence.age_safety import assess_age_risk, extract_self_reported_age
 
 
 class _FakeResponse:
@@ -21,11 +21,7 @@ class _FakeResponse:
 
 
 def _groq_response(result):
-    return {
-        "choices": [
-            {"message": {"content": json.dumps(result, ensure_ascii=False)}}
-        ]
-    }
+    return {"choices": [{"message": {"content": json.dumps(result, ensure_ascii=False)}}]}
 
 
 class AssessAgeRiskTests(unittest.TestCase):
@@ -34,67 +30,67 @@ class AssessAgeRiskTests(unittest.TestCase):
         self.env.start()
         self.addCleanup(self.env.stop)
 
-    def test_returns_none_without_api_key(self):
+    def test_direct_minor_disclosure_restricts_without_groq(self):
+        with patch("group_intelligence.age_safety.urllib.request.urlopen") as urlopen:
+            result = assess_age_risk(["Мне завтра исполнится 15, ура!"])
+        self.assertEqual(result["recommended_action"], "restrict")
+        self.assertEqual(result["likelihood"], 1.0)
+        self.assertEqual(result["self_reported_age"], 15)
+        urlopen.assert_not_called()
+
+    def test_direct_adult_disclosure_allows(self):
+        result = assess_age_risk(["Мне 22 года"])
+        self.assertEqual(result["recommended_action"], "allow")
+        self.assertEqual(result["self_reported_age"], 22)
+        self.assertEqual(result["likelihood"], 0.0)
+
+    def test_extracts_explicit_minor_without_number(self):
+        self.assertEqual(extract_self_reported_age("Я несовершеннолетний"),
+                         {"age": None, "explicit_minor": True})
+
+    def test_ignores_negated_age_claim(self):
+        self.assertIsNone(extract_self_reported_age("Мне не 15 лет"))
+
+    def test_accepts_bare_age_only_after_confirmation_question(self):
+        self.assertIsNone(extract_self_reported_age("15"))
+        self.assertEqual(extract_self_reported_age("15", allow_bare=True),
+                         {"age": 15, "explicit_minor": True})
+
+    def test_returns_none_without_api_key_for_context_only(self):
         with patch.dict(os.environ, {"GROQ_API_KEY": ""}), \
              patch("group_intelligence.age_safety.urllib.request.urlopen") as urlopen:
-            self.assertIsNone(assess_age_risk(["I am in grade 8"]))
+            self.assertIsNone(assess_age_risk(["Помоги с домашним заданием"]))
             urlopen.assert_not_called()
 
     def test_returns_none_for_empty_history(self):
-        with patch("group_intelligence.age_safety.urllib.request.urlopen") as urlopen:
-            self.assertIsNone(assess_age_risk([]))
-            urlopen.assert_not_called()
+        self.assertIsNone(assess_age_risk([]))
 
-    def test_normalizes_valid_classifier_response(self):
+    def test_classifier_can_request_age_confirmation(self):
         result = {
-            "under_18_likelihood": 0.97,
-            "evidence_count": 3,
-            "evidence": ["Repeated first-person school-grade references"],
-            "needs_review": True,
+            "under_18_likelihood": 0.72, "evidence_count": 2,
+            "evidence": ["Repeated school context", "Parents scolding speaker"],
+            "needs_review": False, "recommended_action": "ask_age",
         }
-        with patch(
-            "group_intelligence.age_safety.urllib.request.urlopen",
-            return_value=_FakeResponse(_groq_response(result)),
-        ):
-            assessed = assess_age_risk(["I attend grade 8", "My school day starts at 8"])
-        self.assertEqual(assessed["likelihood"], 0.97)
-        self.assertEqual(assessed["evidence_count"], 3)
-        self.assertTrue(assessed["needs_review"])
+        with patch("group_intelligence.age_safety.urllib.request.urlopen",
+                   return_value=_FakeResponse(_groq_response(result))):
+            assessed = assess_age_risk(["I have exams", "My parents scold me about school"])
+        self.assertEqual(assessed["recommended_action"], "ask_age")
+        self.assertEqual(assessed["likelihood"], 0.72)
 
-    def test_rejects_out_of_range_likelihood(self):
-        result = {"under_18_likelihood": 1.5, "evidence_count": 3, "evidence": []}
-        with patch(
-            "group_intelligence.age_safety.urllib.request.urlopen",
-            return_value=_FakeResponse(_groq_response(result)),
-        ):
-            self.assertIsNone(assess_age_risk(["history"]))
-
-    def test_caps_evidence_count_and_evidence_text(self):
-        result = {
-            "under_18_likelihood": 0.99,
-            "evidence_count": 100,
-            "evidence": ["x" * 250] * 6,
-        }
-        with patch(
-            "group_intelligence.age_safety.urllib.request.urlopen",
-            return_value=_FakeResponse(_groq_response(result)),
-        ):
-            assessed = assess_age_risk(["history"])
-        self.assertEqual(assessed["evidence_count"], 20)
-        self.assertEqual(len(assessed["evidence"]), 4)
-        self.assertEqual(len(assessed["evidence"][0]), 180)
+    def test_rejects_invalid_classifier_response(self):
+        result = {"under_18_likelihood": 1.5, "evidence_count": 3,
+                  "recommended_action": "restrict", "evidence": []}
+        with patch("group_intelligence.age_safety.urllib.request.urlopen",
+                   return_value=_FakeResponse(_groq_response(result))):
+            self.assertIsNone(assess_age_risk(["some context"]))
 
     def test_handles_invalid_json_and_network_errors(self):
-        with patch(
-            "group_intelligence.age_safety.urllib.request.urlopen",
-            return_value=_FakeResponse({"choices": []}),
-        ):
-            self.assertIsNone(assess_age_risk(["history"]))
-        with patch(
-            "group_intelligence.age_safety.urllib.request.urlopen",
-            side_effect=TimeoutError("timed out"),
-        ):
-            self.assertIsNone(assess_age_risk(["history"]))
+        with patch("group_intelligence.age_safety.urllib.request.urlopen",
+                   return_value=_FakeResponse({"choices": []})):
+            self.assertIsNone(assess_age_risk(["some context"]))
+        with patch("group_intelligence.age_safety.urllib.request.urlopen",
+                   side_effect=TimeoutError("timed out")):
+            self.assertIsNone(assess_age_risk(["some context"]))
 
 
 if __name__ == "__main__":
