@@ -355,11 +355,12 @@ html.buben-background *,html.buben-background *::before,html.buben-background *:
 @media (prefers-reduced-motion:reduce){
  *,*::before,*::after{animation-duration:0.01ms!important;animation-iteration-count:1!important}
 }
-</style>
+#age-restriction{display:none;margin:10px 14px 0;padding:13px 15px;border:1px solid rgba(224,170,84,.24);border-radius:14px;background:rgba(224,170,84,.08);color:#e7e1d6;font-size:13px;line-height:1.5}#age-restriction.show{display:block}#age-restriction strong{display:block;font-size:13px;font-weight:600;margin-bottom:3px}#age-restriction span{color:#bcb4a7;font-size:12px}</style>
 
 </head>
 <body>
 <div id="app">
+ <div id="age-restriction" role="status"><strong>Доступ ограничен</strong><span>По результатам анализа истории общения доступ к ИИ временно ограничен. Если вы считаете это ошибкой, обратитесь в поддержку.</span></div>
  <div id="shade"></div>
  <aside id="drawer">
   <div class="dh"><div class="brand"><img class="dlogo" alt=""><div><b>Бубен</b></div></div><button class="ib" id="dclose"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
@@ -555,11 +556,12 @@ async function api(path,options={}){
  const headers={'Content-Type':'application/json','X-Telegram-Init-Data':tg?.initData||''};
  const response=await fetch(path,{method:options.method||'GET',headers,body:options.body?JSON.stringify(options.body):undefined});
  const data=await response.json().catch(()=>({error:'Некорректный ответ сервера'}));
- if(!response.ok){const error=new Error(data.error||('HTTP '+response.status));error.limit_reached=!!data.limit_reached;throw error;}
+ if(!response.ok){const error=new Error(data.error||('HTTP '+response.status));error.limit_reached=!!data.limit_reached;error.age_restricted=!!data.age_restricted;if(error.age_restricted)$('#age-restriction')?.classList.add('show');throw error;}
  return data;
 }
 const save=()=>{};
 async function refreshChats(){
+ try{const me=await api('/api/me');if(me.restriction?.restricted)$('#age-restriction')?.classList.add('show')}catch(error){if(error.age_restricted)$('#age-restriction')?.classList.add('show')}
  const data=await api('/api/chats');
  chats=data.chats.map(c=>({...c,m:[]}));
  renderHist();

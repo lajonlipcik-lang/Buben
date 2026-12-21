@@ -164,6 +164,7 @@ class MiniAppHandler(BaseHTTPRequestHandler):
         return psycopg.connect(self.server.repository.dsn)
 
     def _save_user(self, user):
+        country = self._client_country()
         with self._db() as conn:
             conn.execute(
                 """INSERT INTO miniapp_users
@@ -175,6 +176,60 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                 (user["id"], user.get("username"), user.get("first_name", ""),
                  user.get("last_name", "")),
             )
+            conn.execute("""CREATE TABLE IF NOT EXISTS buben_user_profiles (
+                telegram_user_id BIGINT PRIMARY KEY, country_code TEXT,
+                country_source TEXT, updated_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
+            if country:
+                conn.execute("""INSERT INTO buben_user_profiles
+                    (telegram_user_id, country_code, country_source)
+                    VALUES (%s, %s, 'ip_geolocation')
+                    ON CONFLICT (telegram_user_id) DO UPDATE SET
+                    country_code = EXCLUDED.country_code,
+                    country_source = EXCLUDED.country_source, updated_at = now()""",
+                    (user["id"], country))
+
+    def _age_tables(self, conn):
+        conn.execute("""CREATE TABLE IF NOT EXISTS buben_age_restrictions (
+            telegram_user_id BIGINT PRIMARY KEY, likelihood DOUBLE PRECISION NOT NULL,
+            evidence_count INTEGER NOT NULL DEFAULT 0, evidence JSONB NOT NULL DEFAULT '[]'::jsonb,
+            status TEXT NOT NULL DEFAULT 'restricted', created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), lifted_at TIMESTAMPTZ)""")
+
+    def _age_restriction(self, user_id):
+        with self._db() as conn:
+            self._age_tables(conn)
+            row = conn.execute("SELECT likelihood, evidence_count, evidence, status FROM buben_age_restrictions WHERE telegram_user_id = %s", (user_id,)).fetchone()
+        if not row or row[3] != "restricted":
+            return None
+        return {"restricted": True, "likelihood": float(row[0]), "evidence_count": int(row[1]), "evidence": row[2] or []}
+
+    def _assess_user_age(self, user_id):
+        with self._db() as conn:
+            self._age_tables(conn)
+            active = conn.execute("SELECT 1 FROM buben_age_restrictions WHERE telegram_user_id = %s AND status = 'restricted'", (user_id,)).fetchone()
+            if active:
+                return
+            count = conn.execute("""SELECT count(*) FROM miniapp_messages m JOIN miniapp_chats c ON c.id = m.chat_id
+                WHERE c.telegram_user_id = %s AND m.role = 'user'""", (user_id,)).fetchone()[0]
+            if not count or count % 5:
+                return
+            rows = conn.execute("""SELECT m.content FROM miniapp_messages m JOIN miniapp_chats c ON c.id = m.chat_id
+                WHERE c.telegram_user_id = %s AND m.role = 'user' ORDER BY m.id DESC LIMIT 60""", (user_id,)).fetchall()
+        try:
+            from ..age_safety import assess_age_risk
+            result = assess_age_risk([x[0] for x in reversed(rows)])
+            if result and result["likelihood"] >= 0.94 and result["evidence_count"] >= 3:
+                with self._db() as conn:
+                    self._age_tables(conn)
+                    conn.execute("""INSERT INTO buben_age_restrictions
+                        (telegram_user_id, likelihood, evidence_count, evidence, status)
+                        VALUES (%s, %s, %s, %s::jsonb, 'restricted')
+                        ON CONFLICT (telegram_user_id) DO UPDATE SET likelihood = EXCLUDED.likelihood,
+                        evidence_count = EXCLUDED.evidence_count, evidence = EXCLUDED.evidence,
+                        status = 'restricted', updated_at = now(), lifted_at = NULL""",
+                        (user_id, result["likelihood"], result["evidence_count"], json.dumps(result["evidence"], ensure_ascii=False)))
+        except Exception:
+            log.exception("Could not assess Mini App age-risk signals")
 
     def _require_user(self):
         user = self._user()
@@ -333,6 +388,23 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
             return self._serve_page("admin.html")
         if path == "/api/admin/status":
             return self._send(200, {"authenticated": self._admin_session_valid()})
+        if path == "/api/admin/age-restrictions":
+            if not self._admin_session_valid():
+                return self._send(401, {"error": "admin authorization required"})
+            try:
+                with self._db() as conn:
+                    self._age_tables(conn)
+                    rows = conn.execute("""SELECT r.telegram_user_id, u.username, u.first_name, u.last_name,
+                        r.likelihood, r.evidence_count, r.evidence, r.created_at
+                        FROM buben_age_restrictions r LEFT JOIN miniapp_users u
+                        ON u.telegram_user_id = r.telegram_user_id
+                        WHERE r.status = 'restricted' ORDER BY r.updated_at DESC LIMIT 500""").fetchall()
+                return self._send(200, {"users": [{"id": str(x[0]), "username": x[1],
+                    "first_name": x[2] or "", "last_name": x[3] or "", "likelihood": float(x[4]),
+                    "evidence_count": int(x[5]), "evidence": x[6] or [], "created_at": x[7].isoformat()} for x in rows]})
+            except Exception:
+                log.exception("Could not list age restrictions")
+                return self._send(500, {"error": "could not list restrictions"})
         if path == "/api/admin/ai-block":
             if not self._admin_session_valid():
                 return self._send(401, {"error": "admin authorization required"})
@@ -391,11 +463,18 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                 return self._send(503, {"error": "Технические работы", "maintenance": True})
             user = self._require_user()
             if path == "/api/me":
+                with self._db() as conn:
+                    conn.execute("""CREATE TABLE IF NOT EXISTS buben_user_profiles (
+                        telegram_user_id BIGINT PRIMARY KEY, country_code TEXT,
+                        country_source TEXT, updated_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
+                    profile = conn.execute("SELECT country_code, country_source FROM buben_user_profiles WHERE telegram_user_id = %s", (user["id"],)).fetchone()
                 return self._send(200, {"user": {
                     "id": user["id"], "username": user.get("username"),
                     "first_name": user.get("first_name", ""),
                     "last_name": user.get("last_name", ""),
-                }})
+                    "country": profile[0] if profile else None,
+                    "country_source": profile[1] if profile else None,
+                }, "restriction": self._age_restriction(user["id"])})
             if path == "/api/chats":
                 with self._db() as conn:
                     rows = conn.execute(
@@ -477,6 +556,19 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                 with self._db() as conn:
                     conn.execute("TRUNCATE TABLE buben_request_log RESTART IDENTITY")
                 return self._send(200, {"ok": True})
+            if path.startswith("/api/admin/age-restrictions/") and path.endswith("/unban"):
+                if not self._admin_session_valid():
+                    return self._send(401, {"error": "admin authorization required"})
+                try:
+                    user_id = int(path.split("/")[-2])
+                except ValueError:
+                    return self._send(400, {"error": "invalid user id"})
+                with self._db() as conn:
+                    self._age_tables(conn)
+                    changed = conn.execute("""UPDATE buben_age_restrictions SET status = 'lifted',
+                        lifted_at = now(), updated_at = now() WHERE telegram_user_id = %s
+                        AND status = 'restricted' RETURNING telegram_user_id""", (user_id,)).fetchone()
+                return self._send(200, {"ok": bool(changed)})
             if path == "/api/admin/ai-block":
                 if not self._admin_session_valid():
                     return self._send(401, {"error": "admin authorization required"})
@@ -509,6 +601,13 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                     "last_name": user.get("last_name", ""),
                 }})
             user = self._require_user()
+            if path == "/api/chat":
+                restriction = self._age_restriction(user["id"])
+                if restriction:
+                    return self._send(403, {"error": "Доступ к ИИ ограничен в соответствии с правилами сервиса", "age_restricted": True})
+                self._assess_user_age(user["id"])
+                if self._age_restriction(user["id"]):
+                    return self._send(403, {"error": "Доступ к ИИ ограничен в соответствии с правилами сервиса", "age_restricted": True})
             if path == "/api/chats":
                 model = body.get("model", "base")
                 if model not in ("base", "human", "code"):
