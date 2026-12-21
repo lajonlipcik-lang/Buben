@@ -106,6 +106,7 @@ header{animation:fade .6s both}
 #drawer.open>:nth-child(1){animation-delay:.1s}#drawer.open>:nth-child(2){animation-delay:.15s}#drawer.open>:nth-child(3){animation-delay:.2s}#drawer.open>:nth-child(4){animation-delay:.25s}#drawer.open>:nth-child(5){animation-delay:.3s}#drawer.open>:nth-child(6){animation-delay:.35s}#drawer.open>:nth-child(7){animation-delay:.4s}#drawer.open>:nth-child(8){animation-delay:.45s}
 #modal.open{animation:fade .25s}#modal.open .sheet{animation:sheet .35s cubic-bezier(.2,.8,.2,1)}
 @media (prefers-reduced-motion:reduce){*,::before{animation:none!important}}
+#consent-gate{position:fixed;inset:0;z-index:30;background:#101012f2;display:none;align-items:center;justify-content:center;padding:24px}#consent-gate.show{display:flex}#consent-card{width:min(100%,430px);background:#242426;border:1px solid #ffffff18;border-radius:22px;padding:24px 20px;box-shadow:0 20px 70px #0009}#consent-card p{font-size:14px;line-height:1.55;color:#c4c4c8;margin:0 0 18px}#consent-card a{color:#fff;text-decoration:underline;text-underline-offset:3px}#consent-ok{width:100%;border-radius:24px;background:#fff;color:#111;padding:14px;font-weight:650;font-size:16px}
 
 
 #home{position:relative;overflow:hidden;align-items:center;animation:fade .5s}
@@ -394,6 +395,7 @@ html,body{height:100%;min-height:0}
   <div class="btns"><button class="w" id="ms">Отправить</button><button id="mc">Отмена</button></div>
  </div></div>
 </div>
+<div id="consent-gate" role="dialog" aria-modal="true" aria-labelledby="consent-title"><section id="consent-card"><h2 id="consent-title" style="font-size:21px;margin:0 0 12px">Перед началом работы</h2><p>Перед использованием Buben ознакомьтесь с <a href="https://t.me/Privacybubeny/3" target="_blank" rel="noopener">Условиями использования</a> и <a href="https://t.me/Privacybubeny/2" target="_blank" rel="noopener">Политикой конфиденциальности</a>.</p><p>Обращаем ваше внимание: специалисты Buben могут проверять ваши сообщения и ответы системы для контроля качества и улучшения работы сервиса.</p><p>Нажимая «ОК», вы подтверждаете, что ознакомились с условиями и согласны с ними.</p><button id="consent-ok" type="button">ОК</button></section></div>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
 const tg=window.Telegram&&window.Telegram.WebApp;
@@ -783,6 +785,10 @@ const RATE={up:['Спасибо, что оценили','Будем рады у�
 function rate(k){const r=RATE[k];$('#rh').textContent=r[0];$('#rp').textContent=r[1];
  $('#opts').innerHTML=r[2].map(t=>'<label><input type="checkbox"></label>').join('');
  $('#opts').querySelectorAll('label').forEach((l,i)=>l.append(r[2][i]));$('#modal').classList.add('open')}
+const CONSENT_KEY='buben_consent_notice_v1';
+let consentAccepted=false;try{consentAccepted=localStorage.getItem(CONSENT_KEY)==='accepted'}catch(_){}
+if(!consentAccepted){$('#consent-gate').classList.add('show');document.body.style.overflow='hidden'}
+$('#consent-ok').addEventListener('click',()=>{try{localStorage.setItem(CONSENT_KEY,'accepted')}catch(_){}$('#consent-gate').classList.remove('show');document.body.style.overflow=''});
 renderHist();setModel(model,true);refreshChats().catch(error=>{console.error(error);const h=$('#hist');h.textContent='Откройте Mini App через Telegram, чтобы войти в аккаунт.'});
 </script>
 </body>
