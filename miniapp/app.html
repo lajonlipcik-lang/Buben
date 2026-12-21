@@ -355,12 +355,12 @@ html.buben-background *,html.buben-background *::before,html.buben-background *:
 @media (prefers-reduced-motion:reduce){
  *,*::before,*::after{animation-duration:0.01ms!important;animation-iteration-count:1!important}
 }
-#age-restriction{display:none;margin:10px 14px 0;padding:13px 15px;border:1px solid rgba(224,170,84,.24);border-radius:14px;background:rgba(224,170,84,.08);color:#e7e1d6;font-size:13px;line-height:1.5}#age-restriction.show{display:block}#age-restriction strong{display:block;font-size:13px;font-weight:600;margin-bottom:3px}#age-restriction span{color:#bcb4a7;font-size:12px}</style>
+#age-restriction{display:none;margin:10px 14px 0;padding:13px 15px;border:1px solid rgba(224,170,84,.24);border-radius:14px;background:rgba(224,170,84,.08);color:#e7e1d6;font-size:13px;line-height:1.5}#age-restriction.show{display:block}#age-restriction strong{display:block;font-size:13px;font-weight:600;margin-bottom:3px}#age-restriction span{color:#bcb4a7;font-size:12px}#app.age-restricted #inp{opacity:.55}#app.age-restricted #send,#app.age-restricted #mic,#app.age-restricted #plus{opacity:.35;pointer-events:none}</style>
 
 </head>
 <body>
 <div id="app">
- <div id="age-restriction" role="status"><strong>Доступ ограничен</strong><span>По результатам анализа истории общения доступ к ИИ временно ограничен. Если вы считаете это ошибкой, обратитесь в поддержку.</span></div>
+ <div id="age-restriction" role="status"><strong>Доступ ограничен</strong><span>Доступ к чату с ИИ ограничен, так как вы сообщили, что вам нет 18 лет. Если считаете это ошибкой, обратитесь в поддержку.</span></div>
  <div id="shade"></div>
  <aside id="drawer">
   <div class="dh"><div class="brand"><img class="dlogo" alt=""><div><b>Бубен</b></div></div><button class="ib" id="dclose"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
@@ -469,7 +469,7 @@ async function answer(q,regenerate=false,previous=null){
  try{
   const data=await api('/api/chat',{method:'POST',body:{chat_id:cur.id,message:q,regenerate,mode:cur.model}});
   th.remove();busy(false);const txt=data.answer,d=mkAns(txt,false);if(regenerate&&previous){cur.m.pop();previous.remove()}hAdd('a',txt);msgs.appendChild(d);stream(d.querySelector('.a'),txt,d.querySelector('.act'));msgs.scrollTop=1e5;
- }catch(error){th.remove();busy(false);if(error.limit_reached){const note=document.createElement('div');note.className='limit-note';note.innerHTML='<img class="limit-note-mark" src="/apple-touch-icon.png" alt="" aria-hidden="true"><span class="limit-note-text">Вы превысили лимит</span>';msgs.appendChild(note)}else{const d=mkAns('Не удалось получить ответ: '+error.message,true);msgs.appendChild(d)}msgs.scrollTop=1e5}
+ }catch(error){th.remove();busy(false);if(error.age_restricted){applyAgeRestriction()}else if(error.limit_reached){const note=document.createElement('div');note.className='limit-note';note.innerHTML='<img class="limit-note-mark" src="/apple-touch-icon.png" alt="" aria-hidden="true"><span class="limit-note-text">Вы превысили лимит</span>';msgs.appendChild(note)}else{const d=mkAns('Не удалось получить ответ: '+error.message,true);msgs.appendChild(d)}msgs.scrollTop=1e5}
 }
 function regen(d){if(!cur||$('#send').dataset.busy||d!==msgs.lastElementChild)return;const l=cur.m[cur.m.length-1];if(!l||l.r!=='a')return;
  let q='';for(let i=cur.m.length-2;i>=0;i--)if(cur.m[i].r==='u'){q=cur.m[i].t;break}
@@ -524,7 +524,7 @@ function botReply(q,t){
 }
 function reply(q){const t=q.toLowerCase().trim();return model==='code'?codeReply(q,t):botReply(q,t)}
 async function send(q){
- if($('#send').dataset.busy)return;
+ if($('#app').classList.contains('age-restricted')||$('#send').dataset.busy)return;
  q=(q||inp.value).trim();if(!q&&!file)return;if(file){q=(q?q+'\n':'')+'Файл: '+file;file='';chip.classList.remove('on');fi.value=''}
  inp.value='';inp.style.height='';box.classList.remove('typing');
  if(!app.classList.contains('chat')){const h=$('#home');h.classList.add('out');setTimeout(()=>{app.classList.add('chat');h.classList.remove('out')},280)}
@@ -533,7 +533,7 @@ async function send(q){
   if(!cur){const created=await api('/api/chats',{method:'POST',body:{model,title:q.slice(0,40)||'Новый чат'}});cur={...created.chat,m:[]};chats.unshift(cur);renderHist()}
   msgs.insertAdjacentHTML('beforeend','<div class="u"></div>');msgs.lastChild.textContent=q;hAdd('u',q);
   await answer(q);
- }catch(error){busy(false);const d=mkAns('Не удалось отправить сообщение: '+error.message,true);msgs.appendChild(d)}
+ }catch(error){busy(false);if(error.age_restricted){applyAgeRestriction()}else{const d=mkAns('Не удалось отправить сообщение: '+error.message,true);msgs.appendChild(d)}}
 }
 $('#send').onclick=()=>{if($('#send').dataset.busy){clearTimeout(T);clearInterval(S);busy(false);document.querySelector('.think')?.remove();msgs.querySelectorAll('.act').forEach(a=>a.style.opacity=1);}else send()};inp.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}};
 document.querySelectorAll('.chip').forEach(c=>c.onclick=()=>send(c.dataset.q));
@@ -552,16 +552,26 @@ $('#mic').onclick=()=>{const SR=window.SpeechRecognition||window.webkitSpeechRec
  rec.onresult=e=>{inp.value=[...e.results].map(r=>r[0].transcript).join('');inp.oninput()};
  rec.onend=rec.onerror=()=>box.classList.remove('listen');rec.start()}catch(_){box.classList.remove('listen')}};
 let chats=[],cur=null;
+function applyAgeRestriction(){
+ $('#app').classList.add('age-restricted');
+ $('#age-restriction')?.classList.add('show');
+ $('#inp').disabled=true;
+ $('#inp').placeholder='Доступ к чату ограничен';
+ $('#send').disabled=true;
+ $('#mic').style.pointerEvents='none';
+ $('#plus').disabled=true;
+ $('#aPh').disabled=true;$('#aFl').disabled=true;
+}
 async function api(path,options={}){
  const headers={'Content-Type':'application/json','X-Telegram-Init-Data':tg?.initData||''};
  const response=await fetch(path,{method:options.method||'GET',headers,body:options.body?JSON.stringify(options.body):undefined});
  const data=await response.json().catch(()=>({error:'Некорректный ответ сервера'}));
- if(!response.ok){const error=new Error(data.error||('HTTP '+response.status));error.limit_reached=!!data.limit_reached;error.age_restricted=!!data.age_restricted;if(error.age_restricted)$('#age-restriction')?.classList.add('show');throw error;}
+ if(!response.ok){const error=new Error(data.error||('HTTP '+response.status));error.limit_reached=!!data.limit_reached;error.age_restricted=!!data.age_restricted;if(error.age_restricted)applyAgeRestriction();throw error;}
  return data;
 }
 const save=()=>{};
 async function refreshChats(){
- try{const me=await api('/api/me');if(me.restriction?.restricted)$('#age-restriction')?.classList.add('show')}catch(error){if(error.age_restricted)$('#age-restriction')?.classList.add('show')}
+ try{const me=await api('/api/me');if(me.restriction?.restricted)applyAgeRestriction()}catch(error){if(error.age_restricted)applyAgeRestriction()}
  const data=await api('/api/chats');
  chats=data.chats.map(c=>({...c,m:[]}));
  renderHist();
