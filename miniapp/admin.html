@@ -62,7 +62,7 @@ button:active{transform:scale(.985)}button.off{background:#353535;color:#f2f2f2}
    <div class="terminal-brand"><img src="/apple-touch-icon.png" alt=""><span>BUBEN <small>LIVE TERMINAL</small></span></div>
    <button class="terminal-close" id="close-terminal" type="button" aria-label="Закрыть терминал">×</button>
   </header>
-  <div class="terminal-meta">Запросы и ответы · последние 100 записей <button id="refresh-terminal" type="button">Обновить</button></div>
+  <div class="terminal-meta"><span>Запросы и ответы · последние 100 записей <span id="terminal-status"></span></span><button id="refresh-terminal" type="button">Обновить</button></div>
   <pre class="terminal-output" id="terminal-output" aria-live="polite">Ожидание подключения…</pre>
   <div class="terminal-foot">BUBEN / ADMIN CONSOLE</div>
  </section>
@@ -99,12 +99,17 @@ $('toggle').addEventListener('click',async()=>{
 function showOverlay(id){$(id).classList.add('open');$(id).setAttribute('aria-hidden','false')}
 function hideOverlay(id){$(id).classList.remove('open');$(id).setAttribute('aria-hidden','true')}
 function terminalTime(value){if(!value)return'—';const d=new Date(value);return Number.isNaN(d.getTime())?String(value):d.toLocaleString()}
+let terminalLoading=false;
 async function loadTerminal(){
- const out=$('terminal-output');out.textContent='Подключение к журналу…';
+ if(terminalLoading)return;
+ terminalLoading=true;
+ const out=$('terminal-output'),status=$('terminal-status');
+ const hasContent=out.textContent.trim()!==''&&out.textContent!=='Ожидание подключения…';
+ if(!hasContent)out.textContent='Подключение к журналу…';
  try{
   const r=await fetch('/api/terminal-log',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);
   const d=await r.json();
-  if(!d.logs.length){out.textContent='BUBEN TERMINAL\n\nЗаписей пока нет. Новые запросы Mini App появятся здесь.';return}
+  if(!d.logs.length){out.textContent='BUBEN TERMINAL\n\nЗаписей пока нет. Новые запросы Mini App появятся здесь.';status.textContent=' · подключено';return}
   out.textContent=d.logs.slice().reverse().map((x,i)=>{
    const lines=[
     '● BUBEN / REQUEST '+String(i+1).padStart(3,'0')+'  ['+x.mode+' · '+x.status+' · '+x.duration_ms+' ms]',
@@ -121,7 +126,11 @@ async function loadTerminal(){
    ];
    return lines.join('\n');
   }).join('\n');
- }catch(e){out.textContent='Не удалось загрузить терминал: '+e.message}
+  status.textContent=' · обновлено '+new Date().toLocaleTimeString();
+ }catch(e){
+  if(!hasContent)out.textContent='Не удалось загрузить терминал: '+e.message;
+  status.textContent=' · ошибка обновления';
+ }finally{terminalLoading=false}
 }
 function openTerminal(){showOverlay('terminal-overlay');loadTerminal();}
 $('open-terminal').addEventListener('click',openTerminal);
