@@ -230,7 +230,7 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                         ON CONFLICT (telegram_user_id) DO UPDATE SET
                         likelihood = EXCLUDED.likelihood, evidence_count = EXCLUDED.evidence_count,
                         assessed_at = now()""",
-                        (user_id, result[\"likelihood\"], result[\"evidence_count\"]))
+                        (user_id, result["likelihood"], result["evidence_count"]))
             if result and result["likelihood"] >= 0.94 and result["evidence_count"] >= 3:
                 with self._db() as conn:
                     self._age_tables(conn)
