@@ -612,12 +612,13 @@ async function openChat(c){clearTimeout(T);clearInterval(S);busy(false);
 const MODELS={
  base:{n:'Buben Bot',s:'Бот',d:'Без ИИ'},
  human:{n:'Buben Human',s:'Живой',d:'Лучший для живого общения и ролевой игры'},
+ man:{n:'Buben Man',s:'Man',d:'Прямой разговор о спорных вопросах'},
  code:{n:'Buben Code',s:'Код',d:'Для написания и разбора кода'}};
 let model='base';try{model=localStorage.getItem('buben_model')||'base'}catch(_){}
 if(!MODELS[model])model='base';
 const tools=document.createElement('div');tools.className='tools';
 const LOGO=document.querySelector('#homeTop .brand img').src;
-const ICO={base:'<img src="'+LOGO+'" alt="">',human:'<img src="'+LOGO+'" alt="">',code:'<img src="'+LOGO+'" alt=""><i class="cd"><svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 5l-4 14"/></svg></i>'};
+const ICO={man:'<img src="'+LOGO+'" alt="">',base:'<img src="'+LOGO+'" alt="">',human:'<img src="'+LOGO+'" alt="">',code:'<img src="'+LOGO+'" alt=""><i class="cd"><svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 5l-4 14"/></svg></i>'};
 tools.innerHTML='<button id="model"><i class="mi" id="mi"></i><b id="mn"></b><span id="ms2"></span><svg class="chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>';
 const pop=document.createElement('div');pop.id='models';
 pop.innerHTML=Object.keys(MODELS).map(k=>`<button data-k="${k}"><i class="mi">${ICO[k]}</i><div class="tx"><b>${MODELS[k].n}</b><small>${MODELS[k].d}</small></div><svg class="ck" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg></button>`).join('');
