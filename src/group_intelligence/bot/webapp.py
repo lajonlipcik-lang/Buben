@@ -952,7 +952,11 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                         )
                         answer = responder.generate_reply(
                             user_message, context=context, learned_examples=shared_examples,
-                            observations=shared_observations, interaction_hint=hint,
+                            observations=shared_observations, interaction_hint=(
+                                hint + " Respond in English." if body.get("language") == "en"
+                                else hint + " Отвечай на русском языке." if body.get("language") == "ru"
+                                else hint
+                            ),
                             speaker_name=(user.get("first_name") or "Пользователь"),
                             system_prompt=(
                                 CODE_SYSTEM_PROMPT if mode == "code" else
