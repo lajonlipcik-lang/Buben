@@ -951,7 +951,7 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                             "При ошибке объясняй причину и показывай исправленный вариант."
                         )
                         answer = responder.generate_reply(
-                            user_message, context=context, learned_examples=shared_examples,
+                            user_message, miniapp=True, context=context, learned_examples=shared_examples,
                             observations=shared_observations, interaction_hint=(
                                 hint + " Respond in English." if body.get("language") == "en"
                                 else hint + " Отвечай на русском языке." if body.get("language") == "ru"
