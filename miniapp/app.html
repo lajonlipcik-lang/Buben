@@ -497,7 +497,7 @@ const SNIP={
  py:'Вот пример на Python:\n```python\ndef is_even(n):\n    return n % 2 == 0\n\nprint(is_even(4))  # True\n```',
  js:'Вот пример на JavaScript:\n```javascript\nconst sum = (a, b) => a + b;\n\nconsole.log(sum(2, 3)); // 5\n```',
  html:'Базовая страница на HTML:\n```html\n<!DOCTYPE html>\n<html lang="ru">\n<head>\n  <meta charset="utf-8">\n  <title>Страница</title>\n</head>\n<body>\n  <h1>Привет</h1>\n<style>
-#language-toggle{border:1px solid #ffffff25;background:#ffffff0b;color:#e5e7eb;border-radius:18px;padding:5px 9px;font:600 12px inherit;cursor:pointer;flex:none;margin-left:5px}
+#language-toggle{border:1px solid #ffffff25;background:#ffffff0b;color:#e5e7eb;border-radius:18px;padding:5px 9px;font-family:inherit;font-size:12px;font-weight:600;cursor:pointer;flex:none;margin-left:5px}
 </style>
 <script>
 (function(){
@@ -509,6 +509,13 @@ const SNIP={
  document.documentElement.lang=uiLanguage;
  if(uiLanguage!=='en')return;
  const tr={'Бубен':'Buben','Новый чат':'New chat','Условия использования':'Terms of use','Политика конфиденциальности':'Privacy policy','Фото':'Photo','Файл':'File','Отправить':'Send','Отмена':'Cancel','История':'History','Пока нет чатов':'No chats yet','Очистить':'Clear','Точно?':'Are you sure?','Думаю над ответом':'Thinking','Бот':'Bot','Живой':'Human','Код':'Code','Перед началом работы':'Before you begin','Мы проанализировали историю общения и временно отключили отправку сообщений, голосовой ввод и вложения.':'We have reviewed the conversation history and temporarily disabled messaging, voice input and attachments.','Считаете, что это ошибка? Напишите в поддержку, и мы проверим решение.':'If you think this is a mistake, contact support and we will review the decision.'};
+ const consent=$('#consent-card');if(consent){
+  const p=consent.querySelectorAll('p');
+  if(p[0])p[0].innerHTML='Before using Buben, read the <a href="https://t.me/Privacybubeny/3" target="_blank" rel="noopener">Terms of Use</a> and <a href="https://t.me/Privacybubeny/2" target="_blank" rel="noopener">Privacy Policy</a>.';
+  if(p[1])p[1].textContent='Buben specialists may review your messages and system responses to monitor quality and improve the service.';
+  if(p[2])p[2].textContent='By pressing OK, you confirm that you have read and agree to the terms.';
+  $('#consent-ok').textContent='OK';
+ }
  const roots=['#app','#consent-gate'];
  function translate(root){const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;while(n=w.nextNode()){if(n.parentElement.closest('script,style,#msgs,#hist,#lb,#hp,#hg,.tx,.cb'))continue;const v=n.nodeValue.trim();if(tr[v])n.nodeValue=n.nodeValue.replace(v,tr[v]);}}
  roots.forEach(sel=>{const root=$(sel);if(root){translate(root);new MutationObserver(()=>translate(root)).observe(root,{childList:true,subtree:true,characterData:true})}});
