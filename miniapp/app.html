@@ -475,7 +475,7 @@ function mkAns(txt,done){const d=document.createElement('div');d.className='ans'
 async function answer(q,regenerate=false,previous=null){
  const th=document.createElement('div');th.className='think';th.innerHTML='<i></i>Думаю над ответом';msgs.appendChild(th);msgs.scrollTop=1e5;busy(true);
  try{
-  const data=await api('/api/chat',{method:'POST',body:{chat_id:cur.id,message:q,regenerate,mode:cur.model}});
+  const data=await api('/api/chat',{method:'POST',body:{chat_id:cur.id,message:q,regenerate,mode:cur.model,language:uiLanguage}});
   th.remove();busy(false);const txt=data.answer,d=mkAns(txt,false);if(regenerate&&previous){cur.m.pop();previous.remove()}hAdd('a',txt);msgs.appendChild(d);stream(d.querySelector('.a'),txt,d.querySelector('.act'));msgs.scrollTop=1e5;
  }catch(error){th.remove();busy(false);if(error.age_restricted){applyAgeRestriction()}else if(error.limit_reached){const note=document.createElement('div');note.className='limit-note';note.innerHTML='<img class="limit-note-mark" src="/apple-touch-icon.png" alt="" aria-hidden="true"><span class="limit-note-text">Вы превысили лимит</span>';msgs.appendChild(note)}else{const d=mkAns('Не удалось получить ответ: '+error.message,true);msgs.appendChild(d)}msgs.scrollTop=1e5}
 }
@@ -496,7 +496,27 @@ const R=a=>a[Math.floor(Math.random()*a.length)];
 const SNIP={
  py:'Вот пример на Python:\n```python\ndef is_even(n):\n    return n % 2 == 0\n\nprint(is_even(4))  # True\n```',
  js:'Вот пример на JavaScript:\n```javascript\nconst sum = (a, b) => a + b;\n\nconsole.log(sum(2, 3)); // 5\n```',
- html:'Базовая страница на HTML:\n```html\n<!DOCTYPE html>\n<html lang="ru">\n<head>\n  <meta charset="utf-8">\n  <title>Страница</title>\n</head>\n<body>\n  <h1>Привет</h1>\n</body>\n</html>\n```',
+ html:'Базовая страница на HTML:\n```html\n<!DOCTYPE html>\n<html lang="ru">\n<head>\n  <meta charset="utf-8">\n  <title>Страница</title>\n</head>\n<body>\n  <h1>Привет</h1>\n<style>
+#language-toggle{border:1px solid #ffffff25;background:#ffffff0b;color:#e5e7eb;border-radius:18px;padding:5px 9px;font:600 12px inherit;cursor:pointer;flex:none;margin-left:5px}
+</style>
+<script>
+(function(){
+ const b=document.createElement('button');b.id='language-toggle';b.type='button';
+ b.textContent=uiLanguage==='en'?'EN':'RU';b.title='Change language / Сменить язык';
+ b.setAttribute('aria-label',b.title);
+ $('#model').insertAdjacentElement('afterend',b);
+ b.onclick=e=>{e.stopPropagation();try{localStorage.setItem('buben_language',uiLanguage==='en'?'ru':'en')}catch(_){}location.reload()};
+ document.documentElement.lang=uiLanguage;
+ if(uiLanguage!=='en')return;
+ const tr={'Бубен':'Buben','Новый чат':'New chat','Условия использования':'Terms of use','Политика конфиденциальности':'Privacy policy','Фото':'Photo','Файл':'File','Отправить':'Send','Отмена':'Cancel','История':'History','Пока нет чатов':'No chats yet','Очистить':'Clear','Точно?':'Are you sure?','Думаю над ответом':'Thinking','Бот':'Bot','Живой':'Human','Код':'Code','Перед началом работы':'Before you begin','Мы проанализировали историю общения и временно отключили отправку сообщений, голосовой ввод и вложения.':'We have reviewed the conversation history and temporarily disabled messaging, voice input and attachments.','Считаете, что это ошибка? Напишите в поддержку, и мы проверим решение.':'If you think this is a mistake, contact support and we will review the decision.'};
+ const roots=['#app','#consent-gate'];
+ function translate(root){const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;while(n=w.nextNode()){if(n.parentElement.closest('script,style,#msgs,#hist,#lb,#hp,#hg,.tx,.cb'))continue;const v=n.nodeValue.trim();if(tr[v])n.nodeValue=n.nodeValue.replace(v,tr[v]);}}
+ roots.forEach(sel=>{const root=$(sel);if(root){translate(root);new MutationObserver(()=>translate(root)).observe(root,{childList:true,subtree:true,characterData:true})}});
+ $('#inp').placeholder='Ask Buben';
+ const hist=$('#hist');new MutationObserver(()=>{hist.querySelectorAll('.hh span,.clr').forEach(n=>{if(tr[n.textContent])n.textContent=tr[n.textContent]})}).observe(hist,{childList:true,subtree:true,characterData:true});
+})();
+</script>
+</body>\n</html>\n```',
  css:'Центрирование блока через flex:\n```css\n.wrap {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  min-height: 100vh;\n}\n```',
  sort:'Сортировка списка в Python:\n```python\nnums = [5, 2, 9, 1]\nprint(sorted(nums))                # [1, 2, 5, 9]\nprint(sorted(nums, reverse=True))  # [9, 5, 2, 1]\n```',
  fn:'Функция факториала:\n```python\ndef factorial(n):\n    return 1 if n <= 1 else n * factorial(n - 1)\n\nprint(factorial(5))  # 120\n```'};
@@ -752,8 +772,9 @@ pop.addEventListener('pointercancel',()=>{pDown=pDrag=false;hl.classList.remove(
 
 
 plus.addEventListener('click',()=>closePop());
-const hr=new Date().getHours();$('#hg').textContent=hr<5?'Доброй ночи':hr<12?'Доброе утро':hr<18?'Добрый день':'Добрый вечер';
-const PH=['Чем займёмся?','Что у тебя на уме?','Давай что-нибудь придумаем','Спрашивай что угодно','Я весь внимание','Готов к любой задаче','Расскажи, что нужно'];
+const hr=new Date().getHours();$('#hg').textContent=uiLanguage==='en'?(hr<5?'Good night':hr<12?'Good morning':hr<18?'Good afternoon':'Good evening'):(hr<5?'Доброй ночи':hr<12?'Доброе утро':hr<18?'Добрый день':'Добрый вечер');
+const PH_RU=['Чем займёмся?','Что у тебя на уме?','Давай что-нибудь придумаем','Спрашивай что угодно','Я весь внимание','Готов к любой задаче','Расскажи, что нужно'];
+const PH_EN=['What shall we do?','What is on your mind?','Let’s think of something','Ask me anything','I’m listening','Ready for any task','Tell me what you need'];const PH=uiLanguage==='en'?PH_EN:PH_RU;
 let pi=Math.floor(Math.random()*PH.length);try{const last=+localStorage.getItem('buben_ph');if(PH.length>1&&pi===last)pi=(pi+1+Math.floor(Math.random()*(PH.length-1)))%PH.length;localStorage.setItem('buben_ph',pi)}catch(_){}const hp=$('#hp');hp.textContent=PH[pi];
 function nextPh(){hp.style.transition='opacity .35s,transform .35s,filter .35s';hp.style.opacity=0;hp.style.transform='translateY(-8px)';hp.style.filter='blur(4px)';
  setTimeout(()=>{pi=(pi+1)%PH.length;hp.textContent=PH[pi];hp.style.transition='none';hp.style.transform='translateY(10px)';void hp.offsetWidth;hp.style.transition='opacity .45s,transform .45s,filter .45s';hp.style.opacity=1;hp.style.transform='none';hp.style.filter='none'},380)}
