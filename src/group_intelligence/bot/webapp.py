@@ -1086,6 +1086,12 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
             return self._send(500, {"error": "internal server error"})
 
 def start_miniapp_server(repository: PostgresMessageRepository, bot_token: str, responder=None):
+    # Keep the existing database constraint in sync with supported chat models.
+    import psycopg
+    with psycopg.connect(repository.dsn) as conn:
+        conn.execute("ALTER TABLE miniapp_chats DROP CONSTRAINT IF EXISTS miniapp_chats_model_check")
+        conn.execute("""ALTER TABLE miniapp_chats ADD CONSTRAINT miniapp_chats_model_check
+                        CHECK (model IN ('base', 'human', 'code', 'man'))""")
     host = os.environ.get("MINIAPP_HOST", "0.0.0.0")
     port = int(os.environ.get("PORT", "8080"))
     server = MiniAppServer((host, port), MiniAppHandler,
