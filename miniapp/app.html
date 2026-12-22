@@ -516,11 +516,12 @@ const SNIP={
   if(p[2])p[2].textContent='By pressing OK, you confirm that you have read and agree to the terms.';
   $('#consent-ok').textContent='OK';
  }
+ // Translate only static interface elements once; never observe chat mutations.
  const roots=['#app','#consent-gate'];
- function translate(root){const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;while(n=w.nextNode()){if(n.parentElement.closest('script,style,#msgs,#hist,#lb,#hp,#hg,.tx,.cb'))continue;const v=n.nodeValue.trim();if(tr[v])n.nodeValue=n.nodeValue.replace(v,tr[v]);}}
- roots.forEach(sel=>{const root=$(sel);if(root){translate(root);new MutationObserver(()=>translate(root)).observe(root,{childList:true,subtree:true,characterData:true})}});
+ function translate(root){const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;while(n=w.nextNode()){if(!n.parentElement||n.parentElement.closest('script,style,#msgs,#hist,#lb,#hp,#hg,.tx,.cb'))continue;const v=n.nodeValue.trim();if(Object.prototype.hasOwnProperty.call(tr,v))n.nodeValue=n.nodeValue.replace(v,tr[v]);}}
+ roots.forEach(sel=>{const root=$(sel);if(root)translate(root)});
  $('#inp').placeholder='Ask Buben';
- const hist=$('#hist');new MutationObserver(()=>{hist.querySelectorAll('.hh span,.clr').forEach(n=>{if(tr[n.textContent])n.textContent=tr[n.textContent]})}).observe(hist,{childList:true,subtree:true,characterData:true});
+ const hist=$('#hist');if(hist)hist.querySelectorAll('.hh span,.clr').forEach(n=>{if(Object.prototype.hasOwnProperty.call(tr,n.textContent))n.textContent=tr[n.textContent]});
 })();
 </script>
 </body>\n</html>\n```',
