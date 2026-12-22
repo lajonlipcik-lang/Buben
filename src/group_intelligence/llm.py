@@ -102,7 +102,8 @@ class GroqResponder:
                        interaction_hint: str = "",
                        speaker_name: str = "",
                        participants: list[str] | None = None,
-                       system_prompt: str | None = None) -> str | None:
+                       system_prompt: str | None = None,
+                       miniapp: bool = False) -> str | None:
         if not self.enabled or not query.strip():
             return None
         context_lines = [str(item).strip()[:500] for item in (context or []) if str(item).strip()][-12:]
@@ -131,7 +132,7 @@ class GroqResponder:
             "model": self.model,
             "temperature": 0.75,
             "top_p": 0.9,
-            "max_completion_tokens": 350,
+            "max_completion_tokens": 8192 if miniapp else 350,
             "messages": [
                 {"role": "system", "content": (system_prompt or SYSTEM_PROMPT).strip()},
                 {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
@@ -149,15 +150,37 @@ class GroqResponder:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                body = json.loads(response.read().decode("utf-8"))
-            content = body["choices"][0]["message"].get("content")
+            # A reasoning model may consume the completion budget before finishing
+            # its visible answer. Retry once with a larger budget, never save a
+            # length-limited response as a completed Mini App message.
+            for attempt in range(2 if miniapp else 1):
+                with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                    body = json.loads(response.read().decode("utf-8"))
+                choice = body["choices"][0]
+                finish = choice.get("finish_reason")
+                usage = body.get("usage") or {}
+                log.info("Groq completion model=%s finish_reason=%s completion_tokens=%s miniapp=%s attempt=%s",
+                         body.get("model", self.model), finish, usage.get("completion_tokens"),
+                         miniapp, attempt + 1)
+                if not miniapp or finish == "stop":
+                    break
+                if finish != "length" or attempt == 1:
+                    log.warning("Incomplete Mini App completion: finish_reason=%s", finish)
+                    return None
+                retry_payload = json.loads(payload.decode("utf-8"))
+                retry_payload["max_completion_tokens"] = 16384
+                payload = json.dumps(retry_payload, ensure_ascii=False).encode("utf-8")
+                request = urllib.request.Request(
+                    request.full_url, data=payload, headers=dict(request.header_items()),
+                    method="POST",
+                )
+            content = choice["message"].get("content")
             if not isinstance(content, str):
                 return None
             answer = content.strip() if system_prompt else " ".join(content.strip().split())
             if not answer:
                 return None
-            if len(answer) > 3500:
+            if not miniapp and len(answer) > 3500:
                 answer = answer[:3497].rstrip() + "..."
             log.info("Groq reply generated successfully (model=%s)", self.model)
             return answer
