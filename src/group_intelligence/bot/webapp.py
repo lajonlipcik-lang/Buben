@@ -969,7 +969,7 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                         self._request_log(mode, status, duration_ms, user_message, user_id=user["id"])
                 if not isinstance(answer, str) or not answer.strip():
                     return self._send(502, {"error": "не удалось получить ответ, попробуйте ещё раз"})
-                answer = answer.strip()[:3500]
+                answer = answer.strip()
                 with self._db() as conn:
                     current = conn.execute(
                         """SELECT id FROM miniapp_chats
