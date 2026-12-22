@@ -612,8 +612,13 @@ async function openChat(c){clearTimeout(T);clearInterval(S);busy(false);
 const MODELS={
  base:{n:'Buben Bot',s:'Бот',d:'Без ИИ'},
  human:{n:'Buben Human',s:'Живой',d:'Лучший для живого общения и ролевой игры'},
- man:{n:'Buben Man',s:'Man',d:'Прямой разговор о спорных вопросах'},
+ man:{n:'Buben Man',s:'Man',d:'Самая умная модель для общения'},
  code:{n:'Buben Code',s:'Код',d:'Для написания и разбора кода'}};
+const modelDescriptionsEN={base:'Without AI',human:'Best for natural conversation and roleplay',man:'The smartest model for conversation',code:'For writing and reviewing code'};
+let uiLanguage='ru';try{uiLanguage=localStorage.getItem('buben_language')==='en'?'en':'ru'}catch(_){}
+const modelDescriptionsRU=Object.fromEntries(Object.entries(MODELS).map(([k,v])=>[k,v.d]));
+function updateModelDescriptions(){Object.keys(MODELS).forEach(k=>{MODELS[k].d=(uiLanguage==='en'?modelDescriptionsEN:modelDescriptionsRU)[k]});if(document.getElementById('models'))document.getElementById('models').querySelectorAll('button[data-k]').forEach(b=>{b.querySelector('.tx small').textContent=MODELS[b.dataset.k].d})}
+updateModelDescriptions();
 let model='base';try{model=localStorage.getItem('buben_model')||'base'}catch(_){}
 if(!MODELS[model])model='base';
 const tools=document.createElement('div');tools.className='tools';
