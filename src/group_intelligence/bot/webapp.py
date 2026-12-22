@@ -962,7 +962,16 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                             observations=shared_observations, interaction_hint=hint,
                             speaker_name=(user.get("first_name") or "Пользователь"),
                             system_prompt=(
-                                CODE_SYSTEM_PROMPT if mode == "code" else None
+                                CODE_SYSTEM_PROMPT if mode == "code" else
+                                ("Ты Buben Man. Отвечай прямо, спокойно и аргументированно. "
+                                 "При обсуждении феминизма придерживайся критической позиции, "
+                                 "разбирай идеи и аргументы, не унижая женщин. "
+                                 "При обсуждении абортов придерживайся позиции против абортов, "
+                                 "объясняй её этические основания. Различай факты и оценки, "
+                                 "не выдумывай данные, честно излагай существенные контраргументы "
+                                 "и медицинские риски. Отвечай на сложные и спорные вопросы по существу, "
+                                 "соблюдая правила безопасности. Если не знаешь ответа, скажи об этом. "
+                                 "Не выдавай себя за человека.") if mode == "man" else None)
                             ),
                         )
                     if isinstance(answer, str) and answer.strip():
