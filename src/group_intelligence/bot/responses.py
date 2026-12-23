@@ -100,7 +100,7 @@ class ResponseEngine:
         self.analyzer = ConversationAnalyzer(repository)
         self.llm = None
 
-    def respond_shared(self, text: str, history=()) -> str:
+    def respond_shared(self, text: str, history=(), *, fallback_on_miss: bool = False) -> str | None:
         """Answer a private Mini App turn from the shared offline knowledge base."""
         query = str(text or "").strip()
         normalized_query = normalize_text(query)
@@ -143,6 +143,8 @@ class ResponseEngine:
                     f"«{item['category']}». Оно встречалось примерно {item['occurrences']} раз "
                     f"в {item['group_count']} группах."
                 )
+            if fallback_on_miss:
+                return None
             return (f"В общей базе Бубена пока нет наблюдений о слове «{word}». "
                     f"По словарю оно относится к категории «{classify_word(word)}».")
         get_examples = getattr(self.repository, "get_shared_learned_replies", None)
@@ -152,6 +154,8 @@ class ResponseEngine:
         )
         if answer:
             return answer
+        if fallback_on_miss:
+            return None
         return make_clarification(query, context=utterances)
 
     @staticmethod
