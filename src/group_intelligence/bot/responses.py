@@ -110,11 +110,7 @@ class ResponseEngine:
             normalized_query,
         ))
         if aether_question:
-            return (
-                "Aether — компания-разработчик Buben. Buben является продуктом Aether. "
-                "Другие корпоративные сведения, например страна регистрации, состав команды "
-                "или дата основания, в моей подтверждённой базе пока не указаны."
-            )
+            return "Aether — компания, которая разработала Buben."
         # Recognize conversational greetings such as "привет говорю" before
         # learned-answer retrieval can turn them into an unrelated clarification.
         greeting_words = re.findall(r"[^\W_]+", normalized_query, re.UNICODE)
