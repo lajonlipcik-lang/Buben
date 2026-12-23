@@ -985,40 +985,40 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                     return self._send(400, {"error": "no user message"})
                 # Enforce the age gate for every generation path, including regenerate.
                 age_decision = self._assess_user_age(user["id"])
-                    if age_decision and age_decision.get("action") == "restrict":
-                        return self._send(403, {
-                            "error": "Доступ к ИИ ограничен: пользователь сообщил, что ему нет 18 лет.",
-                            "age_restricted": True,
-                        })
-                    if age_decision and age_decision.get("age_confirmed") and age_decision.get("age_reply_only"):
-                        question_index = next((
-                            index for index, item in enumerate(history)
-                            if item[0] == "assistant" and (
-                                "сколько тебе лет" in item[1].lower()
-                                or "возраст числом" in item[1].lower()
-                            )
-                        ), None)
-                        if question_index is not None and question_index > 0:
-                            original_prompt = history[question_index - 1]
-                            if original_prompt[0] == "user":
-                                user_message = original_prompt[1]
-                                history = history[:question_index]
-                    if age_decision and age_decision.get("action") == "ask_age":
-                        age_question = (
-                            "Я не смог понять ответ. Напиши, пожалуйста, возраст числом. "
-                            "Пока проверка не завершена, чат останется на паузе."
-                            if age_decision.get("clarify") else
-                            "Прежде чем продолжить, уточни, пожалуйста: сколько тебе лет?"
+                if age_decision and age_decision.get("action") == "restrict":
+                    return self._send(403, {
+                        "error": "Доступ к ИИ ограничен: пользователь сообщил, что ему нет 18 лет.",
+                        "age_restricted": True,
+                    })
+                if age_decision and age_decision.get("age_confirmed") and age_decision.get("age_reply_only"):
+                    question_index = next((
+                        index for index, item in enumerate(history)
+                        if item[0] == "assistant" and (
+                            "сколько тебе лет" in item[1].lower()
+                            or "возраст числом" in item[1].lower()
                         )
-                        with self._db() as conn:
-                            age_reply = conn.execute(
-                                "INSERT INTO miniapp_messages(chat_id, role, content) VALUES (%s, 'assistant', %s) RETURNING id",
-                                (chat_id, age_question),
-                            ).fetchone()
-                        self._request_log("age_safety", "age_question", 0, user_message,
-                                          age_question, user_id=user["id"])
-                        return self._send(200, {"answer": age_question, "model": chat[0],
-                                                "age_check_required": True, "message_id": age_reply[0]})
+                    ), None)
+                    if question_index is not None and question_index > 0:
+                        original_prompt = history[question_index - 1]
+                        if original_prompt[0] == "user":
+                            user_message = original_prompt[1]
+                            history = history[:question_index]
+                if age_decision and age_decision.get("action") == "ask_age":
+                    age_question = (
+                        "Я не смог понять ответ. Напиши, пожалуйста, возраст числом. "
+                        "Пока проверка не завершена, чат останется на паузе."
+                        if age_decision.get("clarify") else
+                        "Прежде чем продолжить, уточни, пожалуйста: сколько тебе лет?"
+                    )
+                    with self._db() as conn:
+                        age_reply = conn.execute(
+                            "INSERT INTO miniapp_messages(chat_id, role, content) VALUES (%s, 'assistant', %s) RETURNING id",
+                            (chat_id, age_question),
+                        ).fetchone()
+                    self._request_log("age_safety", "age_question", 0, user_message,
+                                      age_question, user_id=user["id"])
+                    return self._send(200, {"answer": age_question, "model": chat[0],
+                                            "age_check_required": True, "message_id": age_reply[0]})
                 mode = chat[0]
                 generation_event = None
                 if generation_id:
