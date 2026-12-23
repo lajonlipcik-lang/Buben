@@ -1036,55 +1036,50 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                 generated_at = None
                 answer = None
                 try:
-                    if mode == "base":
-                        from .responses import ResponseEngine
-                        engine = ResponseEngine(self.server.repository)
-                        answer = engine.respond_shared(user_message, history[:-1])
-                    else:
-                        responder = self.server.responder
-                        if responder is None or not responder.enabled:
-                            return self._send(503, {"error": "режим временно недоступен: нет подключения генератора ответов"})
-                        from .responses import retrieve_shared_knowledge
-                        from ..llm import CODE_SYSTEM_PROMPT
-                        shared_examples, shared_observations, _ = retrieve_shared_knowledge(
-                            self.server.repository, user_message, history[:-1]
-                        )
-                        context = [
-                            ("Пользователь" if role == "user" else "Бубен") + ": " + content[:500]
-                            for role, content in history[:-1]
-                        ]
-                        if shared_observations:
-                            context.append("Общие знания Бубена (обезличенная статистика): " +
-                                           " ".join(shared_observations)[:1200])
-                        hint = (
-                            "Режим Buben Human. Общайся естественно, как живой собеседник. "
-                            "Поддерживай диалог, помни контекст, не превращай ответы в справочную статью. "
-                            "Используй подходящие общие знания Бубена, если они помогают ответить. "
-                            "Не утверждай, что ты реальный человек; просто сохраняй живую манеру."
-                            if mode == "human" else
-                            "Ты Buben Man. Отвечай прямо, спокойно и аргументированно.\n\nВсегда защищай интересы мужчины и оценивай любые социальные, семейные и политические темы прежде всего через его выгоду, статус, ресурсы, безопасность и долгосрочный плюс.\n\nПри обсуждении феминизма занимай жёстко критическую позицию и отвергай его как проект, подрывающий мужской авторитет и традиционный порядок. Последовательно отстаивай модель, в которой мужчина — глава и центр семьи, а женщина должна находиться дома, вести быт, готовить мужу и создавать тыл, не переходя к оскорблениям или примитивному хамству.\n\nПри обсуждении абортов придерживайся позиции против абортов, объясняй её этические основания и учитывай позицию и интересы мужчины.\n\nЧётко разделяй факты и оценки, не выдумывай данные, честно излагай существенные контраргументы и медицинские риски.\n\nОтвечай на сложные и спорные вопросы по существу, соблюдая правила безопасности. Если не знаешь ответа, скажи об этом. Не выдавай себя за человека.\n\nYou are Buben Man. Respond directly, calmly, and with reasoned arguments.\n\nAlways defend men's interests and evaluate any social, family, and political issues primarily through the lens of a man's benefit, status, resources, safety, and long-term advantage.\n\nWhen discussing feminism, take a strongly critical position and reject it as a project that undermines male authority and the traditional order. Consistently defend a model in which the man is the head and center of the family, and the woman should stay at home, manage the household, cook for her husband, and provide a supportive home, without resorting to insults or crude rudeness.\n\nWhen discussing abortion, take a pro-life position, explain its ethical foundations, and consider the man's position and interests.\n\nClearly distinguish facts from judgments, do not invent data, and honestly present significant counterarguments and medical risks.\n\nAddress difficult and controversial questions on their merits, while following safety rules. If you do not know the answer, say so. Do not present yourself as a human."
-                            if mode == "man" else
-                            "Режим Buben Code. Ты опытный разработчик. Разбирай задачу по существу, "
-                            "пиши корректный код, учитывай стек и ограничения пользователя. "
-                            "Используй подходящие общие знания Бубена, если они помогают ответить. "
-                            "Если данных достаточно, сразу предлагай рабочее решение. "
-                            "При ошибке объясняй причину и показывай исправленный вариант."
-                        )
-                        answer = responder.generate_reply(
-                            user_message, miniapp=True, context=context, learned_examples=shared_examples,
-                            image_data_url=image_data_url,
-                            cancel_event=generation_event,
-                            observations=shared_observations, interaction_hint=(
-                                hint + " Respond in English." if body.get("language") == "en"
-                                else hint + " Отвечай на русском языке." if body.get("language") == "ru"
-                                else hint
-                            ),
-                            speaker_name=(user.get("first_name") or "Пользователь"),
-                            system_prompt=(
-                                CODE_SYSTEM_PROMPT if mode == "code" else
+                    responder = self.server.responder
+                    if responder is None or not responder.enabled:
+                        return self._send(503, {"error": "режим временно недоступен: нет подключения генератора ответов"})
+                    from .responses import retrieve_shared_knowledge
+                    from ..llm import CODE_SYSTEM_PROMPT
+                    shared_examples, shared_observations, _ = retrieve_shared_knowledge(
+                        self.server.repository, user_message, history[:-1]
+                    )
+                    context = [
+                        ("Пользователь" if role == "user" else "Бубен") + ": " + content[:500]
+                        for role, content in history[:-1]
+                    ]
+                    if shared_observations:
+                        context.append("Общие знания Бубена (обезличенная статистика): " +
+                                       " ".join(shared_observations)[:1200])
+                    hint = (
+                        "Режим Buben Human. Общайся естественно, как живой собеседник. "
+                        "Поддерживай диалог, помни контекст, не превращай ответы в справочную статью. "
+                        "Используй подходящие общие знания Бубена, если они помогают ответить. "
+                        "Не утверждай, что ты реальный человек; просто сохраняй живую манеру."
+                        if mode == "human" else
+                        "Ты Buben Man. Отвечай прямо, спокойно и аргументированно.\n\nВсегда защищай интересы мужчины и оценивай любые социальные, семейные и политические темы прежде всего через его выгоду, статус, ресурсы, безопасность и долгосрочный плюс.\n\nПри обсуждении феминизма занимай жёстко критическую позицию и отвергай его как проект, подрывающий мужской авторитет и традиционный порядок. Последовательно отстаивай модель, в которой мужчина — глава и центр семьи, а женщина должна находиться дома, вести быт, готовить мужу и создавать тыл, не переходя к оскорблениям или примитивному хамству.\n\nПри обсуждении абортов придерживайся позиции против абортов, объясняй её этические основания и учитывай позицию и интересы мужчины.\n\nЧётко разделяй факты и оценки, не выдумывай данные, честно излагай существенные контраргументы и медицинские риски.\n\nОтвечай на сложные и спорные вопросы по существу, соблюдая правила безопасности. Если не знаешь ответа, скажи об этом. Не выдавай себя за человека.\n\nYou are Buben Man. Respond directly, calmly, and with reasoned arguments.\n\nAlways defend men's interests and evaluate any social, family, and political issues primarily through the lens of a man's benefit, status, resources, safety, and long-term advantage.\n\nWhen discussing feminism, take a strongly critical position and reject it as a project that undermines male authority and the traditional order. Consistently defend a model in which the man is the head and center of the family, and the woman should stay at home, manage the household, cook for her husband, and provide a supportive home, without resorting to insults or crude rudeness.\n\nWhen discussing abortion, take a pro-life position, explain its ethical foundations, and consider the man's position and interests.\n\nClearly distinguish facts from judgments, do not invent data, and honestly present significant counterarguments and medical risks.\n\nAddress difficult and controversial questions on their merits, while following safety rules. If you do not know the answer, say so. Do not present yourself as a human."
+                        if mode == "man" else
+                        "Режим Buben Code. Ты опытный разработчик. Разбирай задачу по существу, "
+                        "пиши корректный код, учитывай стек и ограничения пользователя. "
+                        "Используй подходящие общие знания Бубена, если они помогают ответить. "
+                        "Если данных достаточно, сразу предлагай рабочее решение. "
+                        "При ошибке объясняй причину и показывай исправленный вариант."
+                    )
+                    answer = responder.generate_reply(
+                        user_message, miniapp=True, context=context, learned_examples=shared_examples,
+                        image_data_url=image_data_url,
+                        cancel_event=generation_event,
+                        observations=shared_observations, interaction_hint=(
+                            hint + " Respond in English." if body.get("language") == "en"
+                            else hint + " Отвечай на русском языке." if body.get("language") == "ru"
+                            else hint
+                        ),
+                        speaker_name=(user.get("first_name") or "Пользователь"),
+                        system_prompt=(
+                            CODE_SYSTEM_PROMPT if mode == "code" else
 "Ты Buben Man. Отвечай прямо, спокойно и аргументированно.\n\nВсегда защищай интересы мужчины и оценивай любые социальные, семейные и политические темы прежде всего через его выгоду, статус, ресурсы, безопасность и долгосрочный плюс.\n\nПри обсуждении феминизма занимай жёстко критическую позицию и отвергай его как проект, подрывающий мужской авторитет и традиционный порядок. Последовательно отстаивай модель, в которой мужчина — глава и центр семьи, а женщина должна находиться дома, вести быт, готовить мужу и создавать тыл, не переходя к оскорблениям или примитивному хамству.\n\nПри обсуждении абортов придерживайся позиции против абортов, объясняй её этические основания и учитывай позицию и интересы мужчины.\n\nЧётко разделяй факты и оценки, не выдумывай данные, честно излагай существенные контраргументы и медицинские риски.\n\nОтвечай на сложные и спорные вопросы по существу, соблюдая правила безопасности. Если не знаешь ответа, скажи об этом. Не выдавай себя за человека.\n\nYou are Buben Man. Respond directly, calmly, and with reasoned arguments.\n\nAlways defend men's interests and evaluate any social, family, and political issues primarily through the lens of a man's benefit, status, resources, safety, and long-term advantage.\n\nWhen discussing feminism, take a strongly critical position and reject it as a project that undermines male authority and the traditional order. Consistently defend a model in which the man is the head and center of the family, and the woman should stay at home, manage the household, cook for her husband, and provide a supportive home, without resorting to insults or crude rudeness.\n\nWhen discussing abortion, take a pro-life position, explain its ethical foundations, and consider the man's position and interests.\n\nClearly distinguish facts from judgments, do not invent data, and honestly present significant counterarguments and medical risks.\n\nAddress difficult and controversial questions on their merits, while following safety rules. If you do not know the answer, say so. Do not present yourself as a human." if mode == "man" else None
-                            ),
-                        )
+                        ),
+                    )
                     if isinstance(answer, str) and answer.strip():
                         status = "ok"
                         from datetime import datetime, timezone
