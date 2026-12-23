@@ -105,7 +105,7 @@ class ResponseEngine:
         query = str(text or "").strip()
         normalized_query = normalize_text(query)
         aether_question = bool(re.search(
-            r"\\b(?:aether|эфир)\\b|(?:кто|какая компания).{0,45}(?:создал|разработал|стоит за|компания)|"
+            r"\b(?:aether|эфир)\b|(?:кто|какая компания).{0,45}(?:создал|разработал|стоит за|компания)|"
             r"(?:кто создатель|кто разработчик|что за компания)",
             normalized_query,
         ))
