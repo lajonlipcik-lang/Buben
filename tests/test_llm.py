@@ -2,7 +2,7 @@ import json
 import unittest
 from unittest.mock import patch
 
-from group_intelligence.llm import GroqResponder, SYSTEM_PROMPT
+from group_intelligence.llm import GroqResponder, SYSTEM_PROMPT, AETHER_SHARED_CONTEXT
 from group_intelligence.bot.responses import ResponseEngine
 from group_intelligence.memory import InMemoryMessageRepository
 
@@ -44,7 +44,8 @@ class GroqResponderTests(unittest.TestCase):
         self.assertEqual(answer, "Да тут с вами общаюсь 😄")
         request = urlopen.call_args.args[0]
         payload = json.loads(request.data.decode("utf-8"))
-        self.assertEqual(payload["messages"][0]["content"], SYSTEM_PROMPT)
+        self.assertTrue(payload["messages"][0]["content"].startswith(AETHER_SHARED_CONTEXT))
+        self.assertTrue(payload["messages"][0]["content"].endswith(SYSTEM_PROMPT))
         user_payload = json.loads(payload["messages"][1]["content"])
         self.assertEqual(user_payload["current_message"], "что делаешь?")
         self.assertEqual(user_payload["current_speaker"], "зелень")
@@ -67,6 +68,17 @@ class GroqResponderTests(unittest.TestCase):
         self.assertEqual(user_payload["relevant_learned_dialogue_examples"], [
             {"prompt": "Как дела?", "reply": "Нормально!"}
         ])
+
+    def test_base_mode_knows_aether_developed_buben(self):
+        engine = ResponseEngine(InMemoryMessageRepository())
+        answer = engine.respond_shared("Что за компания Aether?")
+        self.assertIn("компания-разработчик Buben", answer)
+        self.assertIn("продуктом Aether", answer)
+
+    def test_base_mode_identifies_buben_developer(self):
+        engine = ResponseEngine(InMemoryMessageRepository())
+        answer = engine.respond_shared("Кто разработал Бубен?")
+        self.assertIn("Aether", answer)
 
     def test_insults_receive_a_sharp_personal_comeback_when_llm_is_unavailable(self):
         engine = ResponseEngine(InMemoryMessageRepository())
