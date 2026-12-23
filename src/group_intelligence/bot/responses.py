@@ -104,6 +104,17 @@ class ResponseEngine:
         """Answer a private Mini App turn from the shared offline knowledge base."""
         query = str(text or "").strip()
         normalized_query = normalize_text(query)
+        aether_question = bool(re.search(
+            r"\\b(?:aether|эфир)\\b|(?:кто|какая компания).{0,45}(?:создал|разработал|стоит за|компания)|"
+            r"(?:кто создатель|кто разработчик|что за компания)",
+            normalized_query,
+        ))
+        if aether_question:
+            return (
+                "Aether — компания-разработчик Buben. Buben является продуктом Aether. "
+                "Другие корпоративные сведения, например страна регистрации, состав команды "
+                "или дата основания, в моей подтверждённой базе пока не указаны."
+            )
         # Recognize conversational greetings such as "привет говорю" before
         # learned-answer retrieval can turn them into an unrelated clarification.
         greeting_words = re.findall(r"[^\W_]+", normalized_query, re.UNICODE)
