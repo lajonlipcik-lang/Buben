@@ -983,8 +983,8 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                 user_message = next((content for role, content in reversed(history) if role == "user"), "")
                 if not user_message:
                     return self._send(400, {"error": "no user message"})
-                if not regenerate:
-                    age_decision = self._assess_user_age(user["id"])
+                # Enforce the age gate for every generation path, including regenerate.
+                age_decision = self._assess_user_age(user["id"])
                     if age_decision and age_decision.get("action") == "restrict":
                         return self._send(403, {
                             "error": "Доступ к ИИ ограничен: пользователь сообщил, что ему нет 18 лет.",
