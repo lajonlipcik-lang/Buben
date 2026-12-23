@@ -11,6 +11,15 @@ import urllib.request
 
 log = logging.getLogger(__name__)
 
+AETHER_SHARED_CONTEXT = """ОБЩИЕ ФАКТЫ ОБ AETHER И BUBEN
+- Aether — компания-разработчик Buben.
+- Buben — продукт, разработанный Aether.
+- Buben Code — режим Buben, разработанный Aether.
+- Если спрашивают, кто создал Buben или кто стоит за проектом, отвечай: Aether.
+- Не выдумывай юридическое название, страну регистрации, адрес, состав команды, дату основания, другие продукты или корпоративные сведения Aether: они не подтверждены в доступном контексте.
+- Не утверждай, что Aether создала базовые языковые модели или провайдеров, используемых Buben.
+- Эти сведения общие для всех режимов Buben. Сохраняй их независимо от выбранного режима и стиля общения.
+"""
 CODE_SYSTEM_PROMPT = """Ты — Buben Code, технический напарник пользователя. Помогаешь разрабатывать, исправлять и разбирать программные проекты.
 
 ИДЕНТИЧНОСТЬ BUBEN
@@ -142,6 +151,7 @@ class GroqResponder:
             os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.8-27b").strip()
             if image_data_url else self.model
         )
+        effective_system_prompt = (AETHER_SHARED_CONTEXT + "\n" + (system_prompt or SYSTEM_PROMPT)).strip()
         payload = json.dumps({
             "model": request_model,
             "temperature": 0.75,
@@ -149,7 +159,7 @@ class GroqResponder:
             "max_completion_tokens": 8192 if miniapp else 350,
             "stream": cancel_event is not None,
             "messages": [
-                {"role": "system", "content": (system_prompt or SYSTEM_PROMPT).strip()},
+                {"role": "system", "content": effective_system_prompt},
                 {"role": "user", "content": user_content},
             ],
         }, ensure_ascii=False).encode("utf-8")
