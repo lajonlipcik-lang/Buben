@@ -1088,7 +1088,7 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                             ),
                         )
                         if isinstance(answer, str) and answer.strip():
-                        status = "ok"
+                            status = "ok"
                         from datetime import datetime, timezone
                         generated_at = datetime.now(timezone.utc)
                 finally:
