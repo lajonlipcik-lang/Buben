@@ -46,6 +46,8 @@ class GroqResponderTests(unittest.TestCase):
         payload = json.loads(request.data.decode("utf-8"))
         self.assertTrue(payload["messages"][0]["content"].startswith(AETHER_SHARED_CONTEXT))
         self.assertTrue(payload["messages"][0]["content"].endswith(SYSTEM_PROMPT))
+        self.assertIn("Упоминай Aether только когда пользователь прямо спрашивает", payload["messages"][0]["content"])
+        self.assertIn("Не вставляй информацию об Aether в обычные ответы", payload["messages"][0]["content"])
         user_payload = json.loads(payload["messages"][1]["content"])
         self.assertEqual(user_payload["current_message"], "что делаешь?")
         self.assertEqual(user_payload["current_speaker"], "зелень")
@@ -72,8 +74,9 @@ class GroqResponderTests(unittest.TestCase):
     def test_base_mode_knows_aether_developed_buben(self):
         engine = ResponseEngine(InMemoryMessageRepository())
         answer = engine.respond_shared("Что за компания Aether?")
-        self.assertIn("компания-разработчик Buben", answer)
-        self.assertIn("продуктом Aether", answer)
+        self.assertEqual(answer, "Aether — компания, которая разработала Buben.")
+        self.assertNotIn("страна регистрации", answer)
+        self.assertNotIn("состав команды", answer)
 
     def test_base_mode_identifies_buben_developer(self):
         engine = ResponseEngine(InMemoryMessageRepository())
