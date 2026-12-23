@@ -95,6 +95,17 @@ class MiniAppServer(ThreadingHTTPServer):
         self.repository = repository
         self.bot_token = bot_token
         self.responder = responder
+        self.generation_events: dict[tuple[int, str], threading.Event] = {}
+        self.generation_lock = threading.Lock()
+
+    def expire_generation_event(self, key, event):
+        def cleanup():
+            with self.generation_lock:
+                if self.generation_events.get(key) is event:
+                    self.generation_events.pop(key, None)
+        timer = threading.Timer(60, cleanup)
+        timer.daemon = True
+        timer.start()
 
 
 class MiniAppHandler(BaseHTTPRequestHandler):
@@ -121,7 +132,8 @@ class MiniAppHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             raise ValueError("invalid content length") from None
-        if length < 0 or length > 32_768:
+        # A Mini App request may include one bounded image encoded as a data URL.
+        if length < 0 or length > 4_500_000:
             raise ValueError("request body too large")
         raw = self.rfile.read(length)
         try:
@@ -703,13 +715,17 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                     if not chat:
                         return self._send(404, {"error": "chat not found"})
                     rows = conn.execute(
-                        """SELECT id, role, content, created_at FROM miniapp_messages
-                           WHERE chat_id = %s ORDER BY id ASC LIMIT 500""", (chat_id,)
+                        """SELECT m.id, m.role, m.content, m.created_at, f.rating
+                           FROM miniapp_messages m
+                           LEFT JOIN miniapp_message_feedback f
+                             ON f.message_id = m.id AND f.telegram_user_id = %s
+                           WHERE m.chat_id = %s ORDER BY m.id ASC LIMIT 500""",
+                        (user["id"], chat_id),
                     ).fetchall()
                 return self._send(200, {"chat": {
                     "id": chat[0], "title": chat[1], "model": chat[2],
                     "messages": [{"id": r[0], "role": r[1], "content": r[2],
-                                  "created_at": r[3].isoformat()} for r in rows],
+                                  "created_at": r[3].isoformat(), "rating": r[4]} for r in rows],
                 }})
             return self._send(404, {"error": "not found"})
         except ValueError as error:
@@ -720,6 +736,7 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
 
     def do_POST(self):
         path = urlparse(self.path).path
+        generation_key = None
         try:
             if path == "/api/admin/login":
                 password = os.environ.get("ADMIN_PASSWORD", "")
@@ -808,6 +825,65 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                     "last_name": user.get("last_name", ""),
                 }})
             user = self._require_user()
+            if path == "/api/chat/prepare":
+                generation_id = body.get("generation_id")
+                if not isinstance(generation_id, str) or not re.fullmatch(r"[0-9a-fA-F-]{36}", generation_id):
+                    return self._send(400, {"error": "invalid generation id"})
+                with self.server.generation_lock:
+                    key = (user["id"], generation_id)
+                    event = self.server.generation_events.setdefault(key, threading.Event())
+                    if event.is_set():
+                        self.server.generation_events.pop(key, None)
+                        return self._send(409, {"error": "generation cancelled", "cancelled": True})
+                return self._send(200, {"ok": True})
+            if path == "/api/chat/cancel":
+                generation_id = body.get("generation_id")
+                if not isinstance(generation_id, str) or not re.fullmatch(r"[0-9a-fA-F-]{36}", generation_id):
+                    return self._send(400, {"error": "invalid generation id"})
+                with self.server.generation_lock:
+                    key = (user["id"], generation_id)
+                    event = self.server.generation_events.setdefault(key, threading.Event())
+                    event.set()
+                self.server.expire_generation_event(key, event)
+                return self._send(200, {"ok": True})
+            if path == "/api/chat/feedback":
+                try:
+                    chat_id = UUID(str(body.get("chat_id", "")))
+                    message_id = int(body.get("message_id"))
+                except (ValueError, TypeError):
+                    return self._send(400, {"error": "invalid chat or message id"})
+                rating = body.get("rating")
+                if rating not in ("up", "down"):
+                    return self._send(400, {"error": "rating must be up or down"})
+                allowed_reasons = {
+                    "Оригинальность", "Понятное объяснение", "Есть нужная информация",
+                    "Созданная картинка", "Другое", "Неточный ответ", "Не по теме",
+                    "Непонятное объяснение", "Слишком короткий ответ",
+                }
+                reasons = body.get("reasons", [])
+                if (not isinstance(reasons, list) or len(reasons) > 8
+                        or any(not isinstance(reason, str) or reason not in allowed_reasons for reason in reasons)):
+                    return self._send(400, {"error": "invalid feedback reasons"})
+                with self._db() as conn:
+                    owns_answer = conn.execute(
+                        """SELECT 1 FROM miniapp_messages m
+                           JOIN miniapp_chats c ON c.id = m.chat_id
+                           WHERE m.id = %s AND m.chat_id = %s AND m.role = 'assistant'
+                             AND c.telegram_user_id = %s""",
+                        (message_id, chat_id, user["id"]),
+                    ).fetchone()
+                    if not owns_answer:
+                        return self._send(404, {"error": "assistant message not found"})
+                    conn.execute(
+                        """INSERT INTO miniapp_message_feedback
+                           (message_id, chat_id, telegram_user_id, rating, reasons)
+                           VALUES (%s, %s, %s, %s, %s)
+                           ON CONFLICT (message_id, telegram_user_id) DO UPDATE SET
+                             rating = EXCLUDED.rating, reasons = EXCLUDED.reasons,
+                             created_at = now()""",
+                        (message_id, chat_id, user["id"], rating, reasons),
+                    )
+                return self._send(200, {"ok": True})
             if path == "/api/chat":
                 restriction = self._age_restriction(user["id"])
                 if restriction:
@@ -836,6 +912,15 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                 except ValueError:
                     return self._send(400, {"error": "invalid chat id"})
                 message = str(body.get("message", "")).strip()
+                image_data_url = body.get("image_data_url")
+                generation_id = body.get("generation_id")
+                if generation_id is not None and (
+                    not isinstance(generation_id, str)
+                    or not re.fullmatch(r"[0-9a-fA-F-]{36}", generation_id)
+                ):
+                    return self._send(400, {"error": "invalid generation id"})
+                if generation_id:
+                    generation_key = (user["id"], generation_id)
                 regenerate = bool(body.get("regenerate", False))
                 if not regenerate and (not message or len(message) > 8000):
                     return self._send(400, {"error": "message must contain 1-8000 characters"})
@@ -849,10 +934,27 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                         return self._send(404, {"error": "chat not found"})
                     if body.get("mode") is not None and body["mode"] != chat[0]:
                         return self._send(409, {"error": "selected mode does not match this chat"})
+                    if image_data_url is not None:
+                        if chat[0] == "base":
+                            return self._send(400, {"error": "Изображения доступны в AI-режимах."})
+                        if not isinstance(image_data_url, str) or not re.fullmatch(
+                            r"data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}", image_data_url
+                        ):
+                            return self._send(400, {"error": "unsupported image format"})
+                        import base64
+                        try:
+                            image_bytes = base64.b64decode(image_data_url.split(",", 1)[1], validate=True)
+                        except (ValueError, base64.binascii.Error):
+                            return self._send(400, {"error": "invalid image data"})
+                        if not image_bytes or len(image_bytes) > 3 * 1024 * 1024:
+                            return self._send(400, {"error": "image must be 3 MB or smaller"})
                     if not regenerate:
+                        stored_message = message
+                        if image_data_url:
+                            stored_message += "\n[Изображение прикреплено]"
                         conn.execute(
                             "INSERT INTO miniapp_messages(chat_id, role, content) VALUES (%s, 'user', %s)",
-                            (chat_id, message),
+                            (chat_id, stored_message),
                         )
                         conn.execute(
                             "UPDATE miniapp_chats SET updated_at = now() WHERE id = %s",
@@ -899,15 +1001,23 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                             "Прежде чем продолжить, уточни, пожалуйста: сколько тебе лет?"
                         )
                         with self._db() as conn:
-                            conn.execute(
-                                "INSERT INTO miniapp_messages(chat_id, role, content) VALUES (%s, 'assistant', %s)",
+                            age_reply = conn.execute(
+                                "INSERT INTO miniapp_messages(chat_id, role, content) VALUES (%s, 'assistant', %s) RETURNING id",
                                 (chat_id, age_question),
-                            )
+                            ).fetchone()
                         self._request_log("age_safety", "age_question", 0, user_message,
                                           age_question, user_id=user["id"])
                         return self._send(200, {"answer": age_question, "model": chat[0],
-                                                "age_check_required": True})
+                                                "age_check_required": True, "message_id": age_reply[0]})
                 mode = chat[0]
+                generation_event = None
+                if generation_id:
+                    with self.server.generation_lock:
+                        key = (user["id"], generation_id)
+                        generation_event = self.server.generation_events.setdefault(key, threading.Event())
+                        if generation_event.is_set():
+                            self.server.generation_events.pop(key, None)
+                            return self._send(409, {"error": "generation cancelled", "cancelled": True})
                 requested_mode = body.get("mode")
                 if requested_mode is not None and requested_mode != mode:
                     return self._send(409, {"error": "selected mode does not match this chat"})
@@ -952,6 +1062,8 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                         )
                         answer = responder.generate_reply(
                             user_message, miniapp=True, context=context, learned_examples=shared_examples,
+                            image_data_url=image_data_url,
+                            cancel_event=generation_event,
                             observations=shared_observations, interaction_hint=(
                                 hint + " Respond in English." if body.get("language") == "en"
                                 else hint + " Отвечай на русском языке." if body.get("language") == "ru"
@@ -971,44 +1083,53 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                     duration_ms = int((time.monotonic() - started) * 1000)
                     if status != "ok":
                         self._request_log(mode, status, duration_ms, user_message, user_id=user["id"])
+                if generation_id and generation_event is not None and generation_event.is_set():
+                    return self._send(409, {"error": "generation cancelled", "cancelled": True})
                 if not isinstance(answer, str) or not answer.strip():
                     return self._send(502, {"error": "не удалось получить ответ, попробуйте ещё раз"})
                 answer = answer.strip()
-                with self._db() as conn:
-                    current = conn.execute(
-                        """SELECT id FROM miniapp_chats
-                           WHERE id = %s AND telegram_user_id = %s FOR UPDATE""",
-                        (chat_id, user["id"]),
-                    ).fetchone()
-                    if not current:
-                        return self._send(404, {"error": "chat not found"})
-                    if regenerate:
-                        last = conn.execute(
-                            """SELECT id, role, content FROM miniapp_messages
-                               WHERE chat_id = %s ORDER BY id DESC LIMIT 1""", (chat_id,)
+                with self.server.generation_lock:
+                    if generation_event is not None and generation_event.is_set():
+                        return self._send(409, {"error": "generation cancelled", "cancelled": True})
+                    with self._db() as conn:
+                        current = conn.execute(
+                            """SELECT id FROM miniapp_chats
+                               WHERE id = %s AND telegram_user_id = %s FOR UPDATE""",
+                            (chat_id, user["id"]),
                         ).fetchone()
-                        if not last or last[1] != "assistant" or last[2] != rows[0][1]:
-                            return self._send(409, {"error": "история чата изменилась"})
-                        conn.execute("DELETE FROM miniapp_messages WHERE id = %s", (last[0],))
-                    conn.execute(
-                        "INSERT INTO miniapp_messages(chat_id, role, content) VALUES (%s, 'assistant', %s)",
-                        (chat_id, answer),
-                    )
-                    conn.execute(
-                        "UPDATE miniapp_chats SET updated_at = now() WHERE id = %s",
-                        (chat_id,),
-                    )
+                        if not current:
+                            return self._send(404, {"error": "chat not found"})
+                        if regenerate:
+                            last = conn.execute(
+                                """SELECT id, role, content FROM miniapp_messages
+                                   WHERE chat_id = %s ORDER BY id DESC LIMIT 1""", (chat_id,)
+                            ).fetchone()
+                            if not last or last[1] != "assistant" or last[2] != rows[0][1]:
+                                return self._send(409, {"error": "история чата изменилась"})
+                            conn.execute("DELETE FROM miniapp_messages WHERE id = %s", (last[0],))
+                        message_row = conn.execute(
+                            "INSERT INTO miniapp_messages(chat_id, role, content) VALUES (%s, 'assistant', %s) RETURNING id",
+                            (chat_id, answer),
+                        ).fetchone()
+                        conn.execute(
+                            "UPDATE miniapp_chats SET updated_at = now() WHERE id = %s",
+                            (chat_id,),
+                        )
                 from datetime import datetime, timezone
                 replied_at = datetime.now(timezone.utc)
                 self._request_log(mode, status, duration_ms, user_message, answer,
                                   generated_at, replied_at, user["id"])
-                return self._send(200, {"answer": answer, "model": mode})
+                return self._send(200, {"answer": answer, "model": mode, "message_id": message_row[0]})
             return self._send(404, {"error": "not found"})
         except ValueError as error:
             return self._send(400, {"error": str(error)})
         except Exception:
             log.exception("Mini App POST request failed")
             return self._send(500, {"error": "internal server error"})
+        finally:
+            if generation_key:
+                with self.server.generation_lock:
+                    self.server.generation_events.pop(generation_key, None)
 
 
     def do_PATCH(self):

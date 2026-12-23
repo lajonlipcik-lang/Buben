@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import logging
 import os
+import socket
+import threading
 import urllib.error
 import urllib.request
 
@@ -103,7 +105,9 @@ class GroqResponder:
                        speaker_name: str = "",
                        participants: list[str] | None = None,
                        system_prompt: str | None = None,
-                       miniapp: bool = False) -> str | None:
+                       miniapp: bool = False,
+                       image_data_url: str | None = None,
+                       cancel_event: threading.Event | None = None) -> str | None:
         if not self.enabled or not query.strip():
             return None
         context_lines = [str(item).strip()[:500] for item in (context or []) if str(item).strip()][-12:]
@@ -126,16 +130,27 @@ class GroqResponder:
             "interaction_hint": str(interaction_hint or "")[:500],
             "current_speaker": str(speaker_name or "")[:120],
             "known_participants": [str(p)[:60] for p in (participants or []) if str(p).strip()][:20],
-            "current_message": query[:2000],
+            "current_message": query[:12000 if image_data_url else 2000],
         }
+        user_content: str | list[dict] = json.dumps(user_payload, ensure_ascii=False)
+        if image_data_url:
+            user_content = [
+                {"type": "text", "text": json.dumps(user_payload, ensure_ascii=False)},
+                {"type": "image_url", "image_url": {"url": image_data_url}},
+            ]
+        request_model = (
+            os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.8-27b").strip()
+            if image_data_url else self.model
+        )
         payload = json.dumps({
-            "model": self.model,
+            "model": request_model,
             "temperature": 0.75,
             "top_p": 0.9,
             "max_completion_tokens": 8192 if miniapp else 350,
+            "stream": cancel_event is not None,
             "messages": [
                 {"role": "system", "content": (system_prompt or SYSTEM_PROMPT).strip()},
-                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+                {"role": "user", "content": user_content},
             ],
         }, ensure_ascii=False).encode("utf-8")
         request = urllib.request.Request(
@@ -154,8 +169,43 @@ class GroqResponder:
             # its visible answer. Retry once with a larger budget, never save a
             # length-limited response as a completed Mini App message.
             for attempt in range(2 if miniapp else 1):
+                if cancel_event is not None and cancel_event.is_set():
+                    return None
                 with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                    body = json.loads(response.read().decode("utf-8"))
+                    if cancel_event is None:
+                        body = json.loads(response.read().decode("utf-8"))
+                    else:
+                        sock = getattr(getattr(getattr(response, "fp", None), "raw", None), "_sock", None)
+                        if sock is not None:
+                            sock.settimeout(0.5)
+                        chunks: list[str] = []
+                        finish = None
+                        while not cancel_event.is_set():
+                            try:
+                                line = response.readline()
+                            except (socket.timeout, TimeoutError):
+                                continue
+                            if not line:
+                                break
+                            if not line.startswith(b"data:"):
+                                continue
+                            data = line[5:].strip()
+                            if data == b"[DONE]":
+                                break
+                            try:
+                                event = json.loads(data.decode("utf-8"))
+                                choice_delta = event["choices"][0]
+                            except (UnicodeDecodeError, json.JSONDecodeError, KeyError, IndexError, TypeError):
+                                continue
+                            delta = choice_delta.get("delta") or {}
+                            if isinstance(delta.get("content"), str):
+                                chunks.append(delta["content"])
+                            if choice_delta.get("finish_reason") is not None:
+                                finish = choice_delta["finish_reason"]
+                        if cancel_event.is_set():
+                            return None
+                        body = {"choices": [{"message": {"content": "".join(chunks)},
+                                              "finish_reason": finish}]}
                 choice = body["choices"][0]
                 finish = choice.get("finish_reason")
                 usage = body.get("usage") or {}
