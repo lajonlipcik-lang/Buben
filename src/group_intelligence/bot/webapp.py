@@ -715,7 +715,8 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                     if not chat:
                         return self._send(404, {"error": "chat not found"})
                     rows = conn.execute(
-                        """SELECT m.id, m.role, m.content, m.created_at, f.rating
+                        """SELECT m.id, m.role, m.content, m.created_at, f.rating,
+                                  m.attachment_data_url, m.attachment_filename
                            FROM miniapp_messages m
                            LEFT JOIN miniapp_message_feedback f
                              ON f.message_id = m.id AND f.telegram_user_id = %s
@@ -725,7 +726,8 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                 return self._send(200, {"chat": {
                     "id": chat[0], "title": chat[1], "model": chat[2],
                     "messages": [{"id": r[0], "role": r[1], "content": r[2],
-                                  "created_at": r[3].isoformat(), "rating": r[4]} for r in rows],
+                                  "created_at": r[3].isoformat(), "rating": r[4],
+                                  "attachment_data_url": r[5], "attachment_filename": r[6]} for r in rows],
                 }})
             return self._send(404, {"error": "not found"})
         except ValueError as error:
@@ -913,6 +915,7 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                     return self._send(400, {"error": "invalid chat id"})
                 message = str(body.get("message", "")).strip()
                 image_data_url = body.get("image_data_url")
+                attachment_filename = body.get("attachment_filename")
                 generation_id = body.get("generation_id")
                 if generation_id is not None and (
                     not isinstance(generation_id, str)
@@ -948,14 +951,21 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                             return self._send(400, {"error": "invalid image data"})
                         if not image_bytes or len(image_bytes) > 3 * 1024 * 1024:
                             return self._send(400, {"error": "image must be 3 MB or smaller"})
+                        if not isinstance(attachment_filename, str):
+                            attachment_filename = ""
+                        attachment_filename = attachment_filename[:255]
+                    user_message_row = None
                     if not regenerate:
                         stored_message = message
                         if image_data_url:
                             stored_message += "\n[Изображение прикреплено]"
-                        conn.execute(
-                            "INSERT INTO miniapp_messages(chat_id, role, content) VALUES (%s, 'user', %s)",
-                            (chat_id, stored_message),
-                        )
+                        user_message_row = conn.execute(
+                            """INSERT INTO miniapp_messages
+                               (chat_id, role, content, attachment_data_url, attachment_filename)
+                               VALUES (%s, 'user', %s, %s, %s) RETURNING id""",
+                            (chat_id, stored_message, image_data_url,
+                             attachment_filename if image_data_url else None),
+                        ).fetchone()
                         conn.execute(
                             "UPDATE miniapp_chats SET updated_at = now() WHERE id = %s",
                             (chat_id,),
@@ -1119,7 +1129,8 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                 replied_at = datetime.now(timezone.utc)
                 self._request_log(mode, status, duration_ms, user_message, answer,
                                   generated_at, replied_at, user["id"])
-                return self._send(200, {"answer": answer, "model": mode, "message_id": message_row[0]})
+                return self._send(200, {"answer": answer, "model": mode, "message_id": message_row[0],
+                                        "user_message_id": user_message_row[0] if user_message_row else None})
             return self._send(404, {"error": "not found"})
         except ValueError as error:
             return self._send(400, {"error": str(error)})

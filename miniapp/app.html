@@ -397,6 +397,11 @@ html.buben-background *,html.buben-background *::before,html.buben-background *:
   <section id="msgs"></section>
  </main>
 
+ <div id="photo-viewer" role="dialog" aria-modal="true" aria-label="Просмотр фотографии" aria-hidden="true">
+  <button id="photo-close" type="button" aria-label="Закрыть просмотр"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <img id="photo-full" alt="Оригинал отправленного изображения">
+ </div>
+
  <div class="box" id="box">
   <div id="attach"><button id="aPh"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.5"/><path d="M21 16l-5-5-9 9"/></svg>Фото</button><button id="aFl"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5"/></svg>Файл</button></div><input type="file" id="fi" hidden>
   <div id="chip"></div>
@@ -474,7 +479,7 @@ function mkAns(txt,done,messageId=null,rating=null){const d=document.createEleme
  d.innerHTML=`<div class="a"></div><div class="act"${done?' style="opacity:1"':''}><button class="up">${svg(IC.up)}</button><button class="dn">${svg(IC.dn)}</button><button class="cp">${svg(IC.cp)}</button><button class="rg">${svg(IC.re)}</button></div>`;
  if(rating)d.querySelector('.'+rating)?.classList.add('on');
  if(done)fmt(d.querySelector('.a'),txt);return d}
-async function answer(q,regenerate=false,previous=null,imageDataUrl=null){
+async function answer(q,regenerate=false,previous=null,imageDataUrl=null,attachmentFilename=''){
  const generation=activeGeneration||{id:newGenerationId(),controller:new AbortController()};
  activeGeneration=generation;generation.started=true;
  const generationId=generation.id,controller=generation.controller;
@@ -482,8 +487,9 @@ async function answer(q,regenerate=false,previous=null,imageDataUrl=null){
  try{
   await api('/api/chat/prepare',{method:'POST',signal:controller.signal,body:{generation_id:generationId}});
   if(activeGeneration?.id!==generationId)return;
-  const data=await api('/api/chat',{method:'POST',signal:controller.signal,body:{chat_id:cur.id,message:q,regenerate,mode:cur.model,language:uiLanguage,generation_id:generationId,image_data_url:imageDataUrl||undefined}});
+  const data=await api('/api/chat',{method:'POST',signal:controller.signal,body:{chat_id:cur.id,message:q,regenerate,mode:cur.model,language:uiLanguage,generation_id:generationId,image_data_url:imageDataUrl||undefined,attachment_filename:attachmentFilename||undefined}});
   if(activeGeneration?.id!==generationId)return;
+  if(data.user_message_id&&cur.m.length){const user=cur.m[cur.m.length-1];if(user.r==='u'&&!user.id){user.id=data.user_message_id;save()}}
   th.remove();busy(false);const txt=data.answer,d=mkAns(txt,false,data.message_id);if(regenerate&&previous){cur.m.pop();previous.remove()}hAdd('a',txt,{messageId:data.message_id});msgs.appendChild(d);stream(d.querySelector('.a'),txt,d.querySelector('.act'));msgs.scrollTop=1e5;
  }catch(error){if(error.name==='AbortError')return;th.remove();busy(false);if(error.age_restricted){applyAgeRestriction()}else if(error.limit_reached){const note=document.createElement('div');note.className='limit-note';note.innerHTML='<img class="limit-note-mark" src="/apple-touch-icon.png" alt="" aria-hidden="true"><span class="limit-note-text">Вы превысили лимит</span>';msgs.appendChild(note)}else{const d=mkAns('Не удалось получить ответ: '+error.message,true);msgs.appendChild(d)}msgs.scrollTop=1e5}
  finally{if(activeGeneration?.id===generationId)activeGeneration=null}
@@ -571,8 +577,9 @@ async function send(q){
   if(!cur){const created=await api('/api/chats',{method:'POST',signal:generation.controller.signal,body:{model,title:q.slice(0,40)||'Новый чат'}});if(activeGeneration?.id!==generation.id)return;cur={...created.chat,m:[]};chats.unshift(cur);renderHist()}
   if(activeGeneration?.id!==generation.id)return;
   const displayMessage=imageDataUrl?q+'\n[Изображение прикреплено]':q;
-  msgs.insertAdjacentHTML('beforeend','<div class="u"></div>');msgs.lastChild.textContent=displayMessage;hAdd('u',displayMessage);
-  await answer(q,false,null,imageDataUrl);
+  const userMessage={r:'u',t:displayMessage,attachmentDataUrl:imageDataUrl,attachmentFilename:imageDataUrl?attachment.name:''};
+  msgs.appendChild(makeUserMessage(userMessage));hAdd('u',displayMessage,{attachmentDataUrl:imageDataUrl,attachmentFilename:userMessage.attachmentFilename});
+  await answer(q,false,null,imageDataUrl,userMessage.attachmentFilename);
  }catch(error){if(error.name==='AbortError')return;busy(false);if(error.age_restricted){applyAgeRestriction()}else{const d=mkAns('Не удалось отправить сообщение: '+error.message,true);msgs.appendChild(d)}}
  finally{if(activeGeneration?.id===generation.id&&generation.started===false)activeGeneration=null}
 }
@@ -642,12 +649,30 @@ function renderHist(){const h=$('#hist');h.innerHTML='';
 async function openChat(c){clearTimeout(T);clearInterval(S);busy(false);
  try{
   const data=await api('/api/chats/'+c.id);const saved=data.chat;
-  cur={id:saved.id,title:saved.title,model:saved.model,m:saved.messages.map(m=>({r:m.role==='user'?'u':'a',t:m.content,id:m.id,rating:m.rating}))};
+  cur={id:saved.id,title:saved.title,model:saved.model,m:saved.messages.map(m=>({r:m.role==='user'?'u':'a',t:m.content,id:m.id,rating:m.rating,attachmentDataUrl:m.attachment_data_url,attachmentFilename:m.attachment_filename}))};
   setModel(MODELS[cur.model]?cur.model:'base',true);msgs.innerHTML='';
-  cur.m.forEach(m=>{if(m.r==='u'){const u=document.createElement('div');u.className='u';u.textContent=m.t;msgs.appendChild(u)}else msgs.appendChild(mkAns(m.t,true,m.id,m.rating))});
+  cur.m.forEach(m=>{if(m.r==='u')msgs.appendChild(makeUserMessage(m));else msgs.appendChild(mkAns(m.t,true,m.id,m.rating))});
   app.classList.add('chat');drawer(false);renderHist();msgs.scrollTop=1e5;
  }catch(error){alert('Не удалось открыть чат: '+error.message)}
 }
+function makeUserMessage(message){
+ const bubble=document.createElement('div');bubble.className='u';
+ const text=message.attachmentDataUrl?String(message.t).replace(/\n?\[Изображение прикреплено\]$/,''):message.t;
+ if(text)bubble.appendChild(document.createTextNode(text));
+ if(message.attachmentDataUrl){
+  bubble.classList.add('photo-message');
+  const button=document.createElement('button');button.type='button';button.className='chat-photo';button.setAttribute('aria-label','Открыть отправленное фото');
+  const image=document.createElement('img');image.src=message.attachmentDataUrl;image.alt=message.attachmentFilename||'Отправленное фото';image.loading='lazy';button.appendChild(image);
+  button.addEventListener('click',()=>openPhoto(message.attachmentDataUrl,image.alt));bubble.appendChild(button);
+ }
+ return bubble;
+}
+const photoViewer=$('#photo-viewer'),photoFull=$('#photo-full');
+function openPhoto(src,alt){if(!src)return;photoFull.src=src;photoFull.alt=alt||'Оригинал отправленного изображения';photoViewer.classList.add('open');photoViewer.setAttribute('aria-hidden','false');document.body.style.overflow='hidden';try{$('#photo-close').focus({preventScroll:true})}catch(_){$('#photo-close').focus()}}
+function closePhoto(){if(!photoViewer.classList.contains('open'))return;photoViewer.classList.remove('open');photoViewer.setAttribute('aria-hidden','true');photoFull.removeAttribute('src');document.body.style.overflow=''}
+$('#photo-close').addEventListener('click',closePhoto);
+photoViewer.addEventListener('click',e=>{if(e.target===photoViewer)closePhoto()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closePhoto()});
 const MODELS={
  base:{n:'Buben Bot',s:'Бот',d:'Без ИИ'},
  human:{n:'Buben Human',s:'Живой',d:'Лучший для живого общения и ролевой игры'},
@@ -669,21 +694,21 @@ pop.innerHTML=Object.keys(MODELS).map(k=>`<button data-k="${k}"><i class="mi">${
 const gooSVG=document.createElement('div');gooSVG.innerHTML='<svg style="position:absolute;width:0;height:0" aria-hidden="true"><filter id="goo" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur in="SourceGraphic" stdDeviation="7" result="b"/><feColorMatrix in="b" values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 22 -9"/></filter></svg>';
 const goo=document.createElement('div');goo.id='goo';goo.innerHTML='<i id="g1"></i><i id="g2"></i>';
 box.append(goo,gooSVG.firstChild,pop);$('.bar').insertBefore(tools.firstChild,$('#mic'));
-const GX=20,GY=240;let popOpen=false;
-function place(el,src){el.style.left=src.offsetLeft+GX+'px';el.style.top=src.offsetTop+GY+'px';el.style.width=src.offsetWidth+'px';el.style.height=src.offsetHeight+'px'}
+let popOpen=false;
+function relativeRect(el,parent){const r=el.getBoundingClientRect(),p=parent.getBoundingClientRect();return{x:r.left-p.left,y:r.top-p.top,width:r.width,height:r.height}}
+function place(el,src){const r=relativeRect(src,box);el.style.left=r.x+'px';el.style.top=r.y+'px';el.style.width=r.width+'px';el.style.height=r.height+'px'}
 function syncPill(){place($('#g1'),$('#model'))}
 function togglePop(){popOpen?closePop():openPop()}
 const gl=document.createElement('div');gl.id='gl';box.insertBefore(gl,pop);
-function geo(){const m=$('#model'),h=m.offsetHeight/2,
- dx=m.offsetLeft-pop.offsetLeft,dy=m.offsetTop-pop.offsetTop,sx=m.offsetWidth/pop.offsetWidth,sy=m.offsetHeight/pop.offsetHeight;
- return{a:{transform:'translate('+dx+'px,'+dy+'px) scale('+sx+','+sy+')',borderRadius:(h/sx)+'px / '+(h/sy)+'px'},b:{transform:'translate(0px,0px) scale(1,1)',borderRadius:'30px / 30px'}}}
+function geo(){const m=relativeRect($('#model'),gl),p=relativeRect(pop,gl),sx=m.width/p.width,sy=m.height/p.height;
+ return{a:{transform:'translate('+((m.x-p.x))+'px,'+((m.y-p.y))+'px) scale('+sx+','+sy+')',borderRadius:(m.height/2/sx)+'px / '+(m.height/2/sy)+'px'},b:{transform:'translate(0px,0px) scale(1,1)',borderRadius:'30px / 30px'}}}
 function openPop(){if(popOpen)return;popOpen=true;const m=$('#model');m.classList.add('open');
  pop.getAnimations().forEach(a=>a.cancel());gl.getAnimations().forEach(a=>a.cancel());
  pop.style.maxHeight='';syncPill();pop.style.left=Math.max(8,Math.min(m.offsetLeft-6,box.clientWidth-pop.offsetWidth-8))+'px';pop.style.bottom=(box.offsetHeight-m.offsetTop+6)+'px';pop.style.visibility='visible';pop.style.pointerEvents='auto';
  {const mr=m.getBoundingClientRect(),top=app.getBoundingClientRect().top+(parseFloat(getComputedStyle(app).paddingTop)||0);
-  pop.style.maxHeight=Math.max(Math.floor(mr.top-top-16),130)+'px';const ov=pop.scrollHeight>pop.clientHeight+1;pop.style.touchAction=ov?'pan-y':'none';
-  const on=pop.querySelector('button.on');pop.scrollTop=ov&&on?Math.max(0,on.offsetTop-pop.clientHeight/2+on.offsetHeight/2):0}
- gl.style.left=pop.offsetLeft+'px';gl.style.top=pop.offsetTop+'px';gl.style.width=pop.offsetWidth+'px';gl.style.height=pop.offsetHeight+'px';gl.style.visibility='visible';
+ pop.style.maxHeight=Math.max(Math.floor(mr.top-top-16),130)+'px';const ov=pop.scrollHeight>pop.clientHeight+1;pop.style.touchAction=ov?'pan-y':'none';
+  const on=pop.querySelector('button.on');pop.scrollTop=ov&&on?Math.max(0,on.offsetTop-pop.clientHeight/2+on.offsetHeight/2):0;moveHl(on)}
+ place(gl,pop);gl.style.visibility='visible';
  const q=geo();
  /* стекло вытекает из кнопки: тот же слой, только масштаб и перенос, без скачков */
  gl.animate([{...q.a,opacity:0},{opacity:1,offset:.35},{...q.b,opacity:1}],{duration:380,easing:'cubic-bezier(.16,1,.3,1)',fill:'forwards'});
@@ -712,31 +737,23 @@ let suppress=false;
 const hl=document.createElement('i');hl.id='hl';pop.prepend(hl);
 const pbtns=()=>[...pop.querySelectorAll('button')];
 function moveHl(b){
- hl.classList.remove('drag');following=false;
+ hl.classList.remove('drag');
  if(!b){hl.classList.remove('on');return}
- hy=b.offsetTop;
- if(!hl.classList.contains('on')){hl.classList.remove('anim');hl.style.transform='translate('+b.offsetLeft+'px,'+b.offsetTop+'px)';hl.style.width=b.offsetWidth+'px';hl.style.height=b.offsetHeight+'px';void hl.offsetWidth;hl.classList.add('on','anim');return}
- hl.style.transform='translate('+b.offsetLeft+'px,'+b.offsetTop+'px)';hl.style.width=b.offsetWidth+'px';hl.style.height=b.offsetHeight+'px'}
-let hy=0,ty=0,hX=0,hW=0,hH=0,hraf=0,following=false;
-function lensTick(){hraf=0;if(!following||document.hidden)return;
- const d=ty-hy;hy+=d*.26;const st=Math.min(Math.abs(d)/180,.1);
- hl.style.transform='translate('+hX+'px,'+hy+'px) scale('+(1.03-st*.4)+','+(1.03+st)+')';
- if(Math.abs(d)>.4)hraf=requestAnimationFrame(lensTick)}
+ const first=!hl.classList.contains('on');
+ if(first)hl.classList.remove('anim');
+ hl.style.transform='translate('+b.offsetLeft+'px,'+b.offsetTop+'px)';hl.style.width=b.offsetWidth+'px';hl.style.height=b.offsetHeight+'px';
+ if(first){void hl.offsetWidth;hl.classList.add('on','anim')}else hl.classList.add('on')}
 document.addEventListener("visibilitychange",()=>{
  document.documentElement.classList.toggle("buben-background",document.hidden);
- if(document.hidden){if(hraf)cancelAnimationFrame(hraf);hraf=0;following=false;}
 });
 document.documentElement.classList.toggle("buben-background",document.hidden);
 function followHl(y){
- if(!hov){hl.classList.remove('on');following=false;return}
- if(!hl.classList.contains('on')){moveHl(hov);hy=hov.offsetTop}
+ if(!hov){hl.classList.remove('on');return}
  const bs=pbtns(),f=bs[0],l=bs[bs.length-1],r=pop.getBoundingClientRect();
- hH=hov.offsetHeight;hX=hov.offsetLeft;hW=hov.offsetWidth;
  if(y<r.top+34)pop.scrollTop-=10;else if(y>r.bottom-34)pop.scrollTop+=10;
- const fy=y-r.top+pop.scrollTop-hH/2;ty=Math.min(Math.max(hov.offsetTop+Math.max(-16,Math.min(16,(fy-hov.offsetTop)*.35)),f.offsetTop),l.offsetTop);
- hl.style.width=hW+'px';hl.style.height=hH+'px';
- hl.classList.remove('anim');hl.classList.add('drag');following=true;
- if(!hraf)hraf=requestAnimationFrame(lensTick)}
+ hl.classList.remove('drag');
+ hl.style.transform='translate('+hov.offsetLeft+'px,'+Math.min(Math.max(hov.offsetTop,f.offsetTop),l.offsetTop)+'px)';
+ hl.style.width=hov.offsetWidth+'px';hl.style.height=hov.offsetHeight+'px';hl.classList.add('on')}
 function btnAt(x,y){const r=pop.getBoundingClientRect();if(x<r.left-60||x>r.right+60||y<r.top-30||y>r.bottom+30)return null;
  let best=null,bd=1e9;pbtns().forEach(b=>{const q=b.getBoundingClientRect(),d=y<q.top?q.top-y:y>q.bottom?y-q.bottom:0;if(d<bd){bd=d;best=b}});return best}
 let holdT=null,dragging=false,hov=null,sx=0,sy=0;
@@ -759,7 +776,7 @@ mb.addEventListener('pointermove',e=>{
  if(b!==hov){hov=b;if(b)navigator.vibrate&&navigator.vibrate(6)}
  followHl(e.clientY)});
 function finish(pick){
- endHold();if(!dragging)return;dragging=false;following=false;
+ endHold();if(!dragging)return;dragging=false;
  suppress=true;setTimeout(()=>suppress=false,400);
  if(pick&&hov)pickModel(hov.dataset.k);
  closePop();hl.classList.remove('on');hov=null}
@@ -858,6 +875,27 @@ renderHist();setModel(model,true);refreshChats().catch(error=>{console.error(err
 <style>
 #right-settings{position:fixed;top:64px;right:12px;z-index:100;background:#292a30;color:#eee;border:1px solid #ffffff25;border-radius:16px;padding:14px;box-shadow:0 8px 24px #0006}#right-settings:not([hidden]){display:flex;align-items:center;gap:12px}.right-settings-trigger{font-size:24px;flex:none}
 #language-toggle{border:1px solid #ffffff25;background:#ffffff0b;color:#e5e7eb;border-radius:18px;padding:5px 9px;font-family:inherit;font-size:12px;font-weight:600;cursor:pointer;flex:none;margin-left:5px}
+/* Stable selector geometry and a darker menu surface with clear interaction states. */
+#model{transition:background-color .18s ease,box-shadow .18s ease,transform .18s ease!important}
+#model:hover,#model:focus-visible{background:rgba(255,255,255,.12)!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18),0 3px 12px #0005!important;outline:none}
+#models{background:linear-gradient(145deg,rgba(43,43,48,.98),rgba(27,27,31,.98))!important;border:1px solid rgba(255,255,255,.13)!important;border-radius:24px!important;padding:8px!important;box-shadow:0 18px 48px rgba(0,0,0,.62),inset 0 1px rgba(255,255,255,.1)!important;overflow-x:hidden}
+#models button{min-height:54px;border-radius:16px!important;padding:10px 12px!important;transition:background-color .18s ease,transform .16s ease!important}
+#models button:hover,#models button:focus-visible{background:rgba(255,255,255,.08)!important;outline:none}
+#models button:active{transform:scale(.985)}
+#models button.on{background:transparent!important;box-shadow:none!important}
+#models small{color:#b3b5bd!important}
+#gl{background:linear-gradient(145deg,#34343a,#242428 64%,#2d2d33)!important;border:1px solid rgba(255,255,255,.13)!important;border-radius:24px!important;box-shadow:0 18px 48px rgba(0,0,0,.62),inset 0 1px rgba(255,255,255,.12)!important;transform-origin:0 0;will-change:transform,opacity;backface-visibility:hidden}
+#hl{background:rgba(255,255,255,.13)!important;border:1px solid rgba(255,255,255,.1);border-radius:16px!important;box-shadow:inset 0 1px rgba(255,255,255,.24),0 3px 10px rgba(0,0,0,.2)!important;will-change:transform,width,height,opacity}
+#hl.anim{transition:transform .32s cubic-bezier(.22,1,.36,1),width .32s cubic-bezier(.22,1,.36,1),height .32s cubic-bezier(.22,1,.36,1),opacity .15s ease!important}
+.chat .u.photo-message{padding:10px 12px;max-width:min(80%,360px)}
+.chat-photo{display:block;width:100%;margin:8px 0 0;overflow:hidden;border-radius:14px;cursor:zoom-in}
+.chat-photo img{display:block;width:100%;max-height:280px;object-fit:cover;border-radius:inherit}
+#photo-viewer{position:fixed;inset:0;z-index:500;display:none;align-items:center;justify-content:center;padding:calc(20px + env(safe-area-inset-top,0px)) calc(16px + env(safe-area-inset-right,0px)) calc(20px + env(safe-area-inset-bottom,0px)) calc(16px + env(safe-area-inset-left,0px));background:rgba(0,0,0,.94);opacity:0;transition:opacity .18s ease;touch-action:manipulation}
+#photo-viewer.open{display:flex;opacity:1}
+#photo-full{display:block;width:auto;height:auto;max-width:100%;max-height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none}
+#photo-close{position:absolute;top:calc(12px + env(safe-area-inset-top,0px));right:calc(12px + env(safe-area-inset-right,0px));z-index:1;width:44px;height:44px;display:grid;place-items:center;border:1px solid rgba(255,255,255,.2);border-radius:50%;background:rgba(32,32,36,.84);color:#fff;box-shadow:0 5px 18px #0008}
+#photo-close:hover,#photo-close:focus-visible{background:#45454b;outline:2px solid rgba(255,255,255,.65);outline-offset:2px}
+@media(prefers-reduced-motion:reduce){#photo-viewer{transition:none}#hl.anim{transition:none!important}}
 </style>
 <script>
 (function(){
