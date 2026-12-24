@@ -294,4 +294,70 @@ async function loadAgeRestrictions(){
 $('refresh-age').addEventListener('click',loadAgeRestrictions);
 window.__bubenRefreshAge=loadAgeRestrictions;
 loadAgeRestrictions();
-</script></body></html>
+</script><script>
+/* Keep admin maintenance labels in sync with the Mini App language. */
+(()=>{
+ let lang='ru';try{lang=localStorage.getItem('buben_language')==='en'?'en':'ru'}catch(_){}
+ document.documentElement.lang=lang;
+ if(lang!=='en')return;
+ const tr={
+ 'Технические работы':'Maintenance',
+ 'Доступность Mini App':'Mini App availability',
+ 'Управление доступностью Mini App.':'Manage Mini App availability.',
+ 'Проверяем состояние…':'Checking status…',
+ 'Загрузка':'Loading',
+ 'Получаем текущее состояние сервиса.':'Retrieving the current service status.',
+ 'Загрузка…':'Loading…',
+ 'Переключение применяется сразу. При включении пользователи увидят экран технических работ, а запросы Mini App будут временно заблокированы.':'Changes take effect immediately. When enabled, users will see a maintenance screen and Mini App requests will be temporarily blocked.',
+ 'Проверяем состояние…':'Checking status…',
+ 'Сервис работает':'Service is online',
+ 'Доступ временно закрыт':'Access temporarily unavailable',
+ 'Работы включены':'Maintenance enabled',
+ 'Работы выключены':'Maintenance disabled',
+ 'Пользователи видят экран технических работ. API Mini App заблокирован.':'Users see the maintenance screen. The Mini App API is blocked.',
+ 'Mini App доступен пользователям в обычном режиме.':'Mini App is available as usual.',
+ 'Выключить технические работы':'Disable maintenance',
+ 'Включить технические работы':'Enable maintenance',
+ 'Нет связи с сервером':'Server connection unavailable',
+ 'Ошибка':'Error',
+ 'Не удалось получить состояние технического режима.':'Could not retrieve maintenance status.',
+ 'Обновите страницу и попробуйте снова.':'Refresh the page and try again.',
+ 'Включить технические работы? Пользователи временно не смогут открыть Бубен.':'Enable maintenance? Users will temporarily be unable to open Buben.',
+ 'Выключить технические работы и снова открыть Бубен?':'Disable maintenance and make Buben available again?',
+ 'Сохраняем…':'Saving…',
+ 'Состояние получено с сервера.':'Status received from server.',
+ 'Изменение сохранено на сервере.':'Change saved on the server.',
+ 'Не удалось изменить состояние: ':'Could not change status: ',
+ 'Панель управления':'Control panel',
+ 'Выберите нужный раздел администрирования.':'Choose an administration section.',
+ 'Все разделы':'All sections'
+ };
+ const translate=root=>{
+  const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+  let node;
+  while(node=walker.nextNode()){
+   const value=node.nodeValue;
+   const trimmed=value.trim();
+   if(Object.prototype.hasOwnProperty.call(tr,trimmed))node.nodeValue=value.replace(trimmed,tr[trimmed]);
+  }
+ };
+ const root=document.querySelector('main');
+ if(root){
+  translate(root);
+  new MutationObserver(records=>{
+   for(const record of records){
+    if(record.type==='characterData'){
+     const value=record.target.nodeValue,trimmed=value.trim();
+     if(Object.prototype.hasOwnProperty.call(tr,trimmed))record.target.nodeValue=value.replace(trimmed,tr[trimmed]);
+    }else record.addedNodes.forEach(node=>{
+     if(node.nodeType===Node.TEXT_NODE){
+      const value=node.nodeValue,trimmed=value.trim();
+      if(Object.prototype.hasOwnProperty.call(tr,trimmed))node.nodeValue=value.replace(trimmed,tr[trimmed]);
+     }else if(node.nodeType===Node.ELEMENT_NODE)translate(node);
+    });
+   }
+  }).observe(root,{subtree:true,childList:true,characterData:true});
+ }
+})();
+</script>
+</body></html>
