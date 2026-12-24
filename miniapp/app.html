@@ -817,7 +817,7 @@ pop.addEventListener('pointermove',e=>{
  if(!pDown)return;
  if(!pDrag&&Math.hypot(e.clientX-px,e.clientY-py)>5)pDrag=true;
  const b=btnAt(e.clientX,e.clientY);
- if(b!==hov){hov=b;if(b)vibrateModelPicker(6)}
+ if(b!==hov){hov=b;}
  followHl(e.clientY)});
 pop.addEventListener('pointerup',e=>{
  if(!pDown)return;pDown=false;
@@ -964,11 +964,10 @@ renderHist();setModel(model,true);refreshChats().catch(error=>{console.error(err
 (function(){
  document.documentElement.lang=uiLanguage;
  const settingsLogo=$('#settings-screen .settings-logo');if(settingsLogo)settingsLogo.src=LOGO;
- const languageOptions=[...document.querySelectorAll('.settings-option[data-language]')];
- function syncSettings(){languageOptions.forEach(option=>{const selected=option.dataset.language===uiLanguage;option.classList.toggle('selected',selected);option.setAttribute('aria-pressed',String(selected))});const toggle=$('#haptics-setting');toggle?.setAttribute('aria-checked',String(hapticsEnabled))}
+ const languageOptions=[...document.querySelectorAll('.settings-language-option[data-language]')];
+ function syncSettings(){languageOptions.forEach(option=>{const selected=option.dataset.language===uiLanguage;option.classList.toggle('selected',selected);option.setAttribute('aria-pressed',String(selected))})}
  syncSettings();
  languageOptions.forEach(option=>option.addEventListener('click',()=>{const language=option.dataset.language;if(language===uiLanguage)return;try{localStorage.setItem('buben_language',language)}catch(_){}location.reload()}));
- $('#haptics-setting').onclick=()=>{hapticsEnabled=!hapticsEnabled;try{localStorage.setItem('buben_haptics',hapticsEnabled?'on':'off')}catch(_){}syncSettings()};
  $('#settings-terms').onclick=()=>window.open(TERMS_URL,'_blank','noopener');
  $('#settings-privacy').onclick=()=>window.open(PRIVACY_URL,'_blank','noopener');
  $('#settings-consent').onclick=()=>{try{localStorage.removeItem(CONSENT_KEY)}catch(_){}closeSettings();drawer(false);$('#consent-gate').classList.add('show');document.body.style.overflow='hidden'};
