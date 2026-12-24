@@ -756,8 +756,6 @@ inp.addEventListener('focus',()=>{if(suppress)inp.blur()});
 let suppress=false;
 const hl=document.createElement('i');hl.id='hl';pop.prepend(hl);
 const pbtns=()=>[...pop.querySelectorAll('button')];
-let hapticsEnabled=true;try{hapticsEnabled=localStorage.getItem('buben_haptics')!=='off'}catch(_){}
-function vibrateModelPicker(ms){if(hapticsEnabled&&navigator.vibrate)navigator.vibrate(ms)}
 function moveHl(b){
  hl.classList.remove('drag');
  if(!b){hl.classList.remove('on');return}
@@ -789,13 +787,13 @@ mb.addEventListener('pointerdown',e=>{
   att.classList.remove('open');plus.classList.remove('open');
   try{mb.setPointerCapture(e.pointerId)}catch(_){}
   openPop();hov=pop.querySelector('button.on')||pbtns()[0];moveHl(hov);
-  vibrateModelPicker(10)},180);
+},180);
  mb.classList.add('hold')});
 mb.addEventListener('pointermove',e=>{
  if(holdT){if(Math.hypot(e.clientX-sx,e.clientY-sy)>12)endHold();return}
  if(!dragging)return;
  const b=btnAt(e.clientX,e.clientY);
- if(b!==hov){hov=b;if(b)vibrateModelPicker(6)}
+ if(b!==hov){hov=b;}
  followHl(e.clientY)});
 function finish(pick){
  endHold();if(!dragging)return;dragging=false;
@@ -975,7 +973,7 @@ renderHist();setModel(model,true);refreshChats().catch(error=>{console.error(err
  $('#settings-privacy').onclick=()=>window.open(PRIVACY_URL,'_blank','noopener');
  $('#settings-consent').onclick=()=>{try{localStorage.removeItem(CONSENT_KEY)}catch(_){}closeSettings();drawer(false);$('#consent-gate').classList.add('show');document.body.style.overflow='hidden'};
  if(uiLanguage!=='en')return;
- const tr={'Бубен':'Buben','Новый чат':'New chat','Настройки':'Settings','Настройте приложение под себя':'Personalize your app','Язык интерфейса':'App language','Выберите язык меню и элементов приложения.':'Choose the language used in menus and app controls.','Язык приложения':'App language','Отклик':'Feedback','Тактильный отклик при выборе модели.':'Haptic feedback when selecting a model.','Вибрация':'Vibration','Короткий отклик при переключении':'A short vibration while switching models','Конфиденциальность':'Privacy','Документы и информация о данных.':'Documents and data information.','Показать уведомление о данных':'Show the data notice again','Мини-приложение Telegram':'Telegram Mini App','Язык и параметры приложения':'Language and app preferences','Назад':'Back','Условия использования':'Terms of Use','Политика конфиденциальности':'Privacy Policy','Фото':'Photo','Файл':'File','Отправить':'Send','Отмена':'Cancel','История':'History','Пока нет чатов':'No chats yet','Очистить':'Clear','Точно?':'Are you sure?','Думаю над ответом':'Thinking','Бот':'Bot','Живой':'Human','Код':'Code','Перед началом работы':'Before you begin','Мы проанализировали историю общения и временно отключили отправку сообщений, голосовой ввод и вложения.':'We have reviewed the conversation history and temporarily disabled messaging, voice input and attachments.','Считаете, что это ошибка? Напишите в поддержку, и мы проверим решение.':'If you think this is a mistake, contact support and we will review the decision.'};
+ const tr={'Бубен':'Buben','Новый чат':'New chat','Настройки':'Settings','Настройте приложение под себя':'Personalize your app','Язык интерфейса':'App language','Язык':'Language','Выберите язык меню и элементов приложения.':'Choose the language used in menus and app controls.','Язык приложения':'App language','Конфиденциальность':'Privacy','Документы и информация о данных.':'Documents and data information.','Показать уведомление о данных':'Show the data notice again','Мини-приложение Telegram':'Telegram Mini App','Язык и параметры приложения':'Language and app preferences','Назад':'Back','Условия использования':'Terms of Use','Политика конфиденциальности':'Privacy Policy','Фото':'Photo','Файл':'File','Отправить':'Send','Отмена':'Cancel','История':'History','Пока нет чатов':'No chats yet','Очистить':'Clear','Точно?':'Are you sure?','Думаю над ответом':'Thinking','Бот':'Bot','Живой':'Human','Код':'Code','Перед началом работы':'Before you begin','Мы проанализировали историю общения и временно отключили отправку сообщений, голосовой ввод и вложения.':'We have reviewed the conversation history and temporarily disabled messaging, voice input and attachments.','Считаете, что это ошибка? Напишите в поддержку, и мы проверим решение.':'If you think this is a mistake, contact support and we will review the decision.'};
  const consent=$('#consent-card');if(consent){
   const p=consent.querySelectorAll('p');
   if(p[0])p[0].innerHTML='Before using Buben, read the <a href="https://t.me/Privacybubeny/3" target="_blank" rel="noopener">Terms of Use</a> and <a href="https://t.me/Privacybubeny/2" target="_blank" rel="noopener">Privacy Policy</a>.';
