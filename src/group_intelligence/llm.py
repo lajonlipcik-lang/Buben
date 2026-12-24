@@ -229,7 +229,16 @@ class GroqResponder:
             os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.8-27b").strip()
             if image_data_url else self.model
         )
-        effective_system_prompt = (AETHER_SHARED_CONTEXT + "\n" + (system_prompt or SYSTEM_PROMPT)).strip()
+        effective_system_prompt = (AETHER_SHARED_CONTEXT + "\\n" + (system_prompt or SYSTEM_PROMPT)).strip()
+        if os.getenv("FIRECRAWL_API_KEY", "").strip() and not image_data_url:
+            effective_system_prompt += (
+                "\\n\\nИНТЕРНЕТ-ПОИСК\\n"
+                "- Если вопрос требует актуальных или меняющихся сведений, свежих новостей, текущих цен, релизов либо проверки фактов, используй инструмент поиска. "
+                "Не ищи в интернете для обычной беседы, творчества и устойчивых общеизвестных фактов.\\n"
+                "- После поиска опирайся на полученные материалы, отделяй подтверждённые факты от предположений. "
+                "Добавляй в ответ прямые ссылки на использованные источники.\\n"
+                "- Если поиск не дал надёжных результатов, честно скажи об этом и не выдумывай источники."
+            )
         request_payload = {
             "model": request_model,
             "temperature": 0.75,
