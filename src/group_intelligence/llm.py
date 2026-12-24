@@ -152,7 +152,7 @@ class GroqResponder:
             if image_data_url else self.model
         )
         effective_system_prompt = (AETHER_SHARED_CONTEXT + "\n" + (system_prompt or SYSTEM_PROMPT)).strip()
-        payload_data = {
+        payload = json.dumps({
             "model": request_model,
             "temperature": 0.75,
             "top_p": 0.9,
@@ -162,13 +162,7 @@ class GroqResponder:
                 {"role": "system", "content": effective_system_prompt},
                 {"role": "user", "content": user_content},
             ],
-        }
-        # Groq's GPT-OSS models provide server-side browser search.
-        # Keep the existing selected model; enable search only where supported.
-        if request_model in {"openai/gpt-oss-120b", "openai/gpt-oss-20b"}:
-            payload_data["tools"] = [{"type": "browser_search"}]
-            payload_data["citation_options"] = "enabled"
-        payload = json.dumps(payload_data, ensure_ascii=False).encode("utf-8")
+        }, ensure_ascii=False).encode("utf-8")
         request = urllib.request.Request(
             "https://api.groq.com/openai/v1/chat/completions",
             data=payload,
