@@ -3,7 +3,8 @@ import os
 import unittest
 from unittest.mock import patch
 
-from group_intelligence.llm import (GroqResponder, SYSTEM_PROMPT, AETHER_SHARED_CONTEXT,\n                                    FIRECRAWL_SEARCH_TOOL, firecrawl_search)
+from group_intelligence.llm import (GroqResponder, SYSTEM_PROMPT, AETHER_SHARED_CONTEXT,
+                                    FIRECRAWL_SEARCH_TOOL, firecrawl_search)
 from group_intelligence.bot.responses import ResponseEngine
 from group_intelligence.memory import InMemoryMessageRepository
 
@@ -92,7 +93,7 @@ class GroqResponderTests(unittest.TestCase):
             _HttpResponse({"choices": [{
                 "message": {"tool_calls": [{
                     "id": "call_search_1", "type": "function",
-                    "function": {"name": "firecrawl_search", "arguments": "{\\"query\\":\\"новости технологий\\"}"}
+                    "function": {"name": "firecrawl_search", "arguments": json.dumps({"query": "новости технологий"}, ensure_ascii=False)}
                 }]},
                 "finish_reason": "tool_calls"
             }]}),
