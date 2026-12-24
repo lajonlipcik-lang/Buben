@@ -120,11 +120,11 @@ button:active{transform:scale(.985)}button.off{background:#353535;color:#f2f2f2}
    const panel=document.createElement('section');panel.className='panel models-panel';
    panel.innerHTML='<h2 class="models-title">MODELS</h2>'+
     '<div class="model-list">'+
-    '<article class="model-card"><b>Buben Base</b><span class="model-size">0.4B</span><div class="model-meta"><span>FAST INFERENCE</span><span>LIGHTWEIGHT CORE</span><span>GENERAL TASKS</span></div></article>'+
-    '<article class="model-card"><b>Buben Human</b><span class="model-size">96B</span><div class="model-meta"><span>NATURAL DIALOGUE</span><span>CONTEXT ANALYSIS</span><span>ADAPTIVE WRITING</span></div></article>'+
-    '<article class="model-card"><b>Buben Man</b><span class="model-size">110B</span><div class="model-meta"><span>DEEP REASONING</span><span>MULTI-STEP PLANNING</span><span>ADVANCED ANALYSIS</span></div></article>'+
-    '<article class="model-card"><b>Buben Code</b><span class="model-size">120B</span><div class="model-meta"><span>CODE GENERATION</span><span>DEBUGGING LOGIC</span><span>ARCHITECTURE DESIGN</span></div></article>'+
-    '<article class="model-card"><b>Buben Vision</b><span class="model-size">27B</span><div class="model-meta"><span>VISUAL RECOGNITION</span><span>IMAGE UNDERSTANDING</span><span>SCENE ANALYSIS</span></div></article>'+
+    '<article class="model-card"><b>Buben Base</b><span class="model-size">0.4B</span><div class="model-meta"><span>ENGINE: openai/gpt-oss-120b</span><span>TEMP: 0.75</span><span>TOP_P: 0.90</span><span>OUTPUT: 350 TG / 2048 APP</span><span>WEB TOOL: AUTO</span></div></article>'+
+    '<article class="model-card"><b>Buben Human</b><span class="model-size">96B</span><div class="model-meta"><span>ENGINE: openai/gpt-oss-120b</span><span>PROFILE: HUMAN DIALOGUE</span><span>TEMP: 0.75</span><span>TOP_P: 0.90</span><span>OUTPUT: 350 TG / 2048 APP</span></div></article>'+
+    '<article class="model-card"><b>Buben Man</b><span class="model-size">110B</span><div class="model-meta"><span>ENGINE: openai/gpt-oss-120b</span><span>PROFILE: REASONING</span><span>TEMP: 0.75</span><span>TOP_P: 0.90</span><span>OUTPUT: 350 TG / 2048 APP</span></div></article>'+
+    '<article class="model-card"><b>Buben Code</b><span class="model-size">120B</span><div class="model-meta"><span>ENGINE: openai/gpt-oss-120b</span><span>PROFILE: CODE ASSISTANT</span><span>TEMP: 0.75</span><span>TOP_P: 0.90</span><span>OUTPUT: 350 TG / 2048 APP</span></div></article>'+
+    '<article class="model-card"><b>Buben Vision</b><span class="model-size">27B</span><div class="model-meta"><span>ENGINE: qwen/qwen3.8-27b</span><span>INPUT: IMAGE + TEXT</span><span>TEMP: 0.75</span><span>TOP_P: 0.90</span><span>OUTPUT: 350 TG / 2048 APP</span></div></article>'+
     '</div>';
    return panel;
   })()]]
