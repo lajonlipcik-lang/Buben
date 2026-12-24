@@ -377,7 +377,7 @@ html.buben-background *,html.buben-background *::before,html.buben-background *:
   <button class="newchat" id="newChat"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Новый чат</button>
   <div id="hist"></div>
   <button class="drawer-settings" id="drawer-settings" type="button">
-   <span class="drawer-gear"><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path d="m19.4 13.5 1.2.9-1.2 2-1.4-.5a7.7 7.7 0 0 1-1.5.9l-.3 1.5h-2.3l-.4-1.4a7.7 7.7 0 0 1-1.7 0l-.8 1.2-2-1 .4-1.4a7.7 7.7 0 0 1-1.1-1.4l-1.5-.1-.3-2.2 1.4-.6c.1-.6.3-1.1.6-1.6l-.7-1.3 1.7-1.4 1.2.9a7.7 7.7 0 0 1 1.7-.3l.6-1.4 2.2.3.2 1.5c.6.2 1.1.5 1.5.9l1.4-.4 1 2-1.1.9c.1.6.1 1.2 0 1.7Z"/></svg></span>
+   <span class="drawer-gear"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6Z"/><path d="m19.4 13.5 1.1.9-1.4 2.4-1.4-.5a7.5 7.5 0 0 1-1.6.9l-.3 1.5h-2.8l-.3-1.5a7.5 7.5 0 0 1-1.7-.7l-1.3.7-2-2  .7-1.3a7.5 7.5 0 0 1-.7-1.7l-1.5-.3V9.1l1.5-.3a7.5 7.5 0 0 1 .7-1.7L7.7 5.8l2-2 1.3.7a7.5 7.5 0 0 1 1.7-.7l.3-1.5h2.8l.3 1.5a7.5 7.5 0 0 1 1.6.9l1.4-.5 1.4 2.4-1.1.9c.1.7.1 1.4 0 2.1Z"/></svg></span>
    <span class="drawer-settings-copy"><b>Настройки</b><small>Язык и параметры приложения</small></span>
    <svg class="drawer-chevron" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
   </button>
@@ -419,11 +419,8 @@ html.buben-background *,html.buben-background *::before,html.buben-background *:
  <section id="settings-screen" aria-hidden="true" aria-labelledby="settings-title">
   <header class="settings-head"><button class="settings-back" id="settings-back" type="button" aria-label="Назад"><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button><div><h2 id="settings-title">Настройки</h2><p>Настройте приложение под себя</p></div></header>
   <div class="settings-content">
-   <section class="settings-group"><h3>Язык интерфейса</h3><p>Выберите язык меню и элементов приложения.</p>
-    <div class="settings-options"><button class="settings-option" type="button" data-language="ru"><span class="language-badge">RU</span><span class="settings-option-label"><b>Русский</b><small>Язык приложения</small></span><span class="settings-radio"></span></button><button class="settings-option" type="button" data-language="en"><span class="language-badge">EN</span><span class="settings-option-label"><b>English</b><small>Application language</small></span><span class="settings-radio"></span></button></div>
-   </section>
-   <section class="settings-group"><h3>Отклик</h3><p>Тактильный отклик при выборе модели.</p>
-    <button class="settings-switch-row" id="haptics-setting" type="button" role="switch" aria-checked="true"><span class="settings-switch-copy"><b>Вибрация</b><small>Короткий отклик при переключении</small></span><span class="switch-track"><i></i></span></button>
+   <section class="settings-group settings-language-group"><h3>Язык</h3>
+    <div class="settings-language-switch" role="group" aria-label="Язык интерфейса"><button class="settings-language-option" type="button" data-language="ru">Русский</button><button class="settings-language-option" type="button" data-language="en">English</button></div>
    </section>
    <section class="settings-group"><h3>Конфиденциальность</h3><p>Документы и информация о данных.</p>
     <button class="settings-link-row" id="settings-terms" type="button"><span>Условия использования</span><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
@@ -912,6 +909,15 @@ renderHist();setModel(model,true);refreshChats().catch(error=>{console.error(err
 .drawer-gear svg{width:28px;height:28px;stroke-width:1.8;color:#f4f4f6}
 .drawer-settings-copy{display:flex;flex:1;min-width:0;flex-direction:column;gap:3px}.drawer-settings-copy b{font-size:15px;font-weight:600}.drawer-settings-copy small{font-size:11px;color:#92949b;line-height:1.35}
 .drawer-chevron{width:18px;height:18px;color:#73757d;flex:none}
+.drawer-gear{width:54px;height:54px;background:radial-gradient(circle at 34% 24%,#55555a 0%,#38383d 42%,#242428 78%,#17171a 100%);border:1px solid rgba(255,255,255,.32);box-shadow:inset 0 2px 3px rgba(255,255,255,.3),inset 0 -3px 5px rgba(0,0,0,.55),0 3px 8px rgba(0,0,0,.55);position:relative}
+.drawer-gear:before{content:"";position:absolute;inset:2px;border-radius:50%;border:1px solid rgba(255,255,255,.09);pointer-events:none}
+.drawer-gear svg{width:31px;height:31px;fill:none;stroke:#f4f4f6;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 1px #0008)}
+.settings-language-group{padding:15px 14px 14px}
+.settings-language-group h3{margin:0 0 11px}
+.settings-language-switch{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:4px;border-radius:13px;background:rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.07)}
+.settings-language-option{min-height:38px;padding:7px 12px;border-radius:9px;color:#a5a7ae;font-size:13px;font-weight:550;transition:background .16s,color .16s,box-shadow .16s}
+.settings-language-option.selected{background:rgba(255,255,255,.14);color:#f4f4f5;box-shadow:inset 0 1px rgba(255,255,255,.12),0 1px 3px #0004}
+.settings-options,.settings-option,.language-badge,.settings-option-label,.settings-radio,.settings-switch-row,.switch-track{display:none!important}
 #settings-screen{position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 8px) 16px calc(env(safe-area-inset-bottom,0px) + 14px);background:#131316;transform:translateX(102%);visibility:hidden;transition:transform .28s cubic-bezier(.2,.8,.2,1),visibility .28s;overflow:hidden}
 #settings-screen.open{transform:none;visibility:visible}
 .settings-head{height:64px;flex:none;display:flex;align-items:center;justify-content:flex-start;gap:12px;padding:0;margin:0}
