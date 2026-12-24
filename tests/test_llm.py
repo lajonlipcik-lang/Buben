@@ -117,7 +117,7 @@ class GroqResponderTests(unittest.TestCase):
         urlopen.return_value = _HttpResponse({
             "success": True,
             "data": {"web": [{"title": "Документация", "url": "https://example.com",
-                               "markdown": "Текст страницы"}], "news": []}
+                               "highlights": ["Краткий фрагмент страницы"]}], "news": []}
         })
         with patch.dict(os.environ, {"FIRECRAWL_API_KEY": "firecrawl-test"}):
             result = json.loads(firecrawl_search("новая версия API"))
@@ -126,7 +126,7 @@ class GroqResponderTests(unittest.TestCase):
         self.assertEqual(request.get_header("Authorization"), "Bearer firecrawl-test")
         sent = json.loads(request.data.decode("utf-8"))
         self.assertEqual(sent["sources"], ["web", "news"])
-        self.assertEqual(result["web"][0]["content"], "Текст страницы")
+        self.assertEqual(result["web"][0]["highlights"], ["Краткий фрагмент страницы"])\n        self.assertEqual(sent["highlights"], {"maxCharacters": 700})\n        self.assertNotIn("scrapeOptions", sent)
 
     def test_base_mode_knows_aether_developed_buben(self):
         engine = ResponseEngine(InMemoryMessageRepository())
