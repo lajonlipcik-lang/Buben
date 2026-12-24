@@ -1,8 +1,9 @@
 import json
+import os
 import unittest
 from unittest.mock import patch
 
-from group_intelligence.llm import GroqResponder, SYSTEM_PROMPT, AETHER_SHARED_CONTEXT
+from group_intelligence.llm import (GroqResponder, SYSTEM_PROMPT, AETHER_SHARED_CONTEXT,\n                                    FIRECRAWL_SEARCH_TOOL, firecrawl_search)
 from group_intelligence.bot.responses import ResponseEngine
 from group_intelligence.memory import InMemoryMessageRepository
 
@@ -70,6 +71,61 @@ class GroqResponderTests(unittest.TestCase):
         self.assertEqual(user_payload["relevant_learned_dialogue_examples"], [
             {"prompt": "Как дела?", "reply": "Нормально!"}
         ])
+
+    @patch.dict(os.environ, {"FIRECRAWL_API_KEY": "firecrawl-test"})
+    @patch("group_intelligence.llm.urllib.request.urlopen")
+    def test_firecrawl_tool_is_available_to_every_responder_call(self, urlopen):
+        urlopen.return_value = _HttpResponse({
+            "choices": [{"message": {"content": "Краткий ответ"}}]
+        })
+        responder = GroqResponder(api_key="groq-test")
+        self.assertEqual(responder.generate_reply("Что нового?"), "Краткий ответ")
+        payload = json.loads(urlopen.call_args.args[0].data.decode("utf-8"))
+        self.assertEqual(payload["tools"], [FIRECRAWL_SEARCH_TOOL])
+        self.assertEqual(payload["tool_choice"], "auto")
+        self.assertFalse(payload["parallel_tool_calls"])
+
+    @patch("group_intelligence.llm.firecrawl_search", return_value='{"web":[{"title":"Источник","url":"https://example.com"}]}')
+    @patch("group_intelligence.llm.urllib.request.urlopen")
+    def test_model_can_call_firecrawl_and_use_results(self, urlopen, search):
+        urlopen.side_effect = [
+            _HttpResponse({"choices": [{
+                "message": {"tool_calls": [{
+                    "id": "call_search_1", "type": "function",
+                    "function": {"name": "firecrawl_search", "arguments": "{\\"query\\":\\"новости технологий\\"}"}
+                }]},
+                "finish_reason": "tool_calls"
+            }]}),
+            _HttpResponse({"choices": [{
+                "message": {"content": "Вот что удалось найти."},
+                "finish_reason": "stop"
+            }]})
+        ]
+        with patch.dict(os.environ, {"FIRECRAWL_API_KEY": "firecrawl-test"}):
+            responder = GroqResponder(api_key="groq-test")
+            answer = responder.generate_reply("Найди свежие новости технологий")
+        self.assertEqual(answer, "Вот что удалось найти.")
+        search.assert_called_once_with("новости технологий")
+        follow_payload = json.loads(urlopen.call_args_list[1].args[0].data.decode("utf-8"))
+        self.assertEqual(follow_payload["messages"][-1]["role"], "tool")
+        self.assertEqual(follow_payload["messages"][-1]["tool_call_id"], "call_search_1")
+        self.assertNotIn("tools", follow_payload)
+
+    @patch("group_intelligence.llm.urllib.request.urlopen")
+    def test_firecrawl_search_uses_v2_and_returns_bounded_sources(self, urlopen):
+        urlopen.return_value = _HttpResponse({
+            "success": True,
+            "data": {"web": [{"title": "Документация", "url": "https://example.com",
+                               "markdown": "Текст страницы"}], "news": []}
+        })
+        with patch.dict(os.environ, {"FIRECRAWL_API_KEY": "firecrawl-test"}):
+            result = json.loads(firecrawl_search("новая версия API"))
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.full_url, "https://api.firecrawl.dev/v2/search")
+        self.assertEqual(request.get_header("Authorization"), "Bearer firecrawl-test")
+        sent = json.loads(request.data.decode("utf-8"))
+        self.assertEqual(sent["sources"], ["web", "news"])
+        self.assertEqual(result["web"][0]["content"], "Текст страницы")
 
     def test_base_mode_knows_aether_developed_buben(self):
         engine = ResponseEngine(InMemoryMessageRepository())
