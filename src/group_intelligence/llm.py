@@ -37,7 +37,7 @@ FIRECRAWL_SEARCH_TOOL = {
 
 
 def firecrawl_search(query: str, *, api_key: str | None = None,
-                     timeout: float = 25.0) -> str:
+                     timeout: float = 18.0) -> str:
     """Search web and news, returning bounded page content for the model."""
     key = (api_key if api_key is not None else os.getenv("FIRECRAWL_API_KEY", "")).strip()
     query = str(query or "").strip()[:500]
@@ -46,8 +46,8 @@ def firecrawl_search(query: str, *, api_key: str | None = None,
     payload = json.dumps({
         "query": query,
         "sources": ["web", "news"],
-        "limit": 5,
-        "scrapeOptions": {"formats": ["markdown"]},
+        "limit": 3,
+        "highlights": {"maxCharacters": 700},
     }, ensure_ascii=False).encode("utf-8")
     request = urllib.request.Request(
         "https://api.firecrawl.dev/v2/search",
@@ -66,18 +66,21 @@ def firecrawl_search(query: str, *, api_key: str | None = None,
         data = result.get("data") or {}
         output = {}
         for source in ("web", "news"):
-            items = data.get(source) or []
+            items = data.get(source) or [] if isinstance(data, dict) else []
             output[source] = []
-            for item in items[:5]:
+            for item in items[:3]:
                 if not isinstance(item, dict):
                     continue
                 metadata = item.get("metadata") or {}
+                highlights = item.get("highlights") or []
+                if isinstance(highlights, str):
+                    highlights = [highlights]
                 output[source].append({
                     "title": str(item.get("title") or metadata.get("title") or "")[:300],
-                    "url": str(item.get("url") or metadata.get("url") or "")[:1000],
-                    "description": str(item.get("description") or "")[:700],
-                    "content": str(item.get("markdown") or item.get("content") or "")[:5000],
-                    "date": str(metadata.get("publishedTime") or metadata.get("date") or "")[:80],
+                    "url": str(item.get("url") or metadata.get("url") or metadata.get("sourceURL") or "")[:1000],
+                    "description": str(item.get("description") or item.get("snippet") or "")[:700],
+                    "highlights": [str(part)[:700] for part in highlights[:3]],
+                    "date": str(item.get("date") or metadata.get("publishedTime") or metadata.get("date") or "")[:80],
                 })
         encoded = json.dumps(output, ensure_ascii=False)
         return encoded[:22000]
@@ -243,7 +246,7 @@ class GroqResponder:
             "model": request_model,
             "temperature": 0.75,
             "top_p": 0.9,
-            "max_completion_tokens": 8192 if miniapp else 350,
+            "max_completion_tokens": 2048 if miniapp else 350,
             "stream": cancel_event is not None,
             "messages": [
                 {"role": "system", "content": effective_system_prompt},
@@ -361,7 +364,7 @@ class GroqResponder:
                     follow_payload.pop("parallel_tool_calls", None)
                     follow_payload["messages"] = messages
                     follow_payload["stream"] = False
-                    follow_payload["max_completion_tokens"] = 8192 if miniapp else 700
+                    follow_payload["max_completion_tokens"] = 2048 if miniapp else 700
                     follow_request = urllib.request.Request(
                         "https://api.groq.com/openai/v1/chat/completions",
                         data=json.dumps(follow_payload, ensure_ascii=False).encode("utf-8"),
