@@ -186,7 +186,7 @@ function showOverlay(id){$(id).classList.add('open');$(id).setAttribute('aria-hi
 function hideOverlay(id){$(id).classList.remove('open');$(id).setAttribute('aria-hidden','true')}
 function terminalTime(value){if(!value)return'—';const d=new Date(value);return Number.isNaN(d.getTime())?String(value):d.toLocaleString()}
 let terminalLoading=false;
-async function loadTerminal(){
+async function loadTerminal(scrollToLatest=false){
  if(terminalLoading)return;
  terminalLoading=true;
  const out=$('terminal-output'),status=$('terminal-status');
@@ -206,14 +206,15 @@ async function loadTerminal(){
     '<div class="terminal-entry-body">  '+esc(terminalTime(x.time))+'  ЗАПРОС ПОЛУЧЕН\n\n  USER &gt; '+prompt+'\n\n  BUBEN &gt; '+answer+'\n\n  <span class="terminal-entry-meta">'+esc(terminalTime(x.generated_at))+'  ОТВЕТ СГЕНЕРИРОВАН\n  '+esc(terminalTime(x.replied_at))+'  ОТВЕТ ОТПРАВЛЕН</span></div>'+
     '</section>';
   }).join('');
+  if(scrollToLatest)out.scrollTop=out.scrollHeight;
   status.textContent=' · обновлено '+new Date().toLocaleTimeString();
  }catch(e){
   if(!hasContent)out.textContent='Не удалось загрузить терминал: '+e.message;
   status.textContent=' · ошибка обновления';
  }finally{terminalLoading=false}
 }
-function openTerminal(){showOverlay('terminal-overlay');loadTerminal();}
-window.__bubenOpenTerminal=()=>{const t=$('terminal-overlay');t.classList.add('admin-terminal-page','open');t.setAttribute('aria-hidden','false');loadTerminal();};
+function openTerminal(){showOverlay('terminal-overlay');loadTerminal(true);}
+window.__bubenOpenTerminal=()=>{const t=$('terminal-overlay');t.classList.add('admin-terminal-page','open');t.setAttribute('aria-hidden','false');loadTerminal(true);};
 $('open-terminal').addEventListener('click',openTerminal);
 $('close-terminal').addEventListener('click',()=>hideOverlay('terminal-overlay'));
 $('terminal-overlay').classList.add('admin-terminal-page');
