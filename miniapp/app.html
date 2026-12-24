@@ -6,7 +6,7 @@
 <meta name="claude:search" content="Бубен — мобильный ИИ-чат в тёмной монохромной теме с логотипом-бегемотом. Три модели (Buben, Human, Code): при смене модели открывается новый чат со своим приветствием. Есть боковое меню с поиском по истории. Похож на GigaChat.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#121214">
-<script>try{if(localStorage.getItem('buben_language')==='en')document.documentElement.classList.add('en-pending')}catch(_){}</script>
+<script>try{if(localStorage.getItem('buben_language'))document.documentElement.classList.add('lang-pending')}catch(_){}</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Бубен">
 <link rel="apple-touch-icon" sizes="256x256" href="/apple-touch-icon.png">
@@ -16,7 +16,7 @@
 font-family:'Golos Text',-apple-system,'SF Pro Text',Arial,sans-serif;color-scheme:dark;box-sizing:border-box}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);overflow:hidden}
-html.en-pending #app{visibility:hidden}
+html.lang-pending #app{visibility:hidden}
 #app{position:relative;height:100%;max-width:520px;margin:0 auto;display:flex;flex-direction:column;overflow:hidden;
 padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
 background:var(--bg);isolation:isolate}
@@ -990,7 +990,7 @@ renderHist();setModel(model,true);refreshChats().catch(error=>{console.error(err
  const roots=['#app','#consent-gate'];
  function translate(root){const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;while(n=w.nextNode()){if(!n.parentElement||n.parentElement.closest('script,style,#msgs,#hist,#lb,#hp,#hg,.tx,.cb'))continue;const v=n.nodeValue.trim();if(Object.prototype.hasOwnProperty.call(tr,v))n.nodeValue=n.nodeValue.replace(v,tr[v]);}}
  roots.forEach(sel=>{const root=$(sel);if(root)translate(root)});
-  document.documentElement.classList.remove('en-pending');
+  document.documentElement.classList.remove('lang-pending');
  $('#inp').placeholder='Ask Buben';
  const hist=$('#hist');if(hist)hist.querySelectorAll('.hh span,.clr').forEach(n=>{if(Object.prototype.hasOwnProperty.call(tr,n.textContent))n.textContent=tr[n.textContent]});
 })();
