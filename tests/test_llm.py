@@ -53,6 +53,8 @@ class GroqResponderTests(unittest.TestCase):
         self.assertEqual(user_payload["current_speaker"], "зелень")
         self.assertEqual(user_payload["known_participants"], ["зелень", "Масек"])
         self.assertEqual(request.get_header("User-agent"), "BubenTelegramBot/1.0")
+        self.assertEqual(payload["tools"], [{"type": "browser_search"}])
+        self.assertEqual(payload["citation_options"], "enabled")
 
     @patch("group_intelligence.llm.urllib.request.urlopen")
     def test_accepts_dictionary_shaped_learned_examples(self, urlopen):
