@@ -126,7 +126,8 @@ class GroqResponderTests(unittest.TestCase):
         self.assertEqual(request.get_header("Authorization"), "Bearer firecrawl-test")
         sent = json.loads(request.data.decode("utf-8"))
         self.assertEqual(sent["sources"], ["web", "news"])
-        self.assertEqual(result["web"][0]["highlights"], ["Краткий фрагмент страницы"])\n        self.assertEqual(sent["highlights"], {"maxCharacters": 700})\n        self.assertNotIn("scrapeOptions", sent)
+        self.assertEqual(result["web"][0]["highlights"], ["Краткий фрагмент страницы"])
+        self.assertEqual(sent["highlights"], {"maxCharacters": 700})\n        self.assertNotIn("scrapeOptions", sent)
 
     def test_base_mode_knows_aether_developed_buben(self):
         engine = ResponseEngine(InMemoryMessageRepository())
