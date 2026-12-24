@@ -11,6 +11,84 @@ import urllib.request
 
 log = logging.getLogger(__name__)
 
+FIRECRAWL_SEARCH_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "firecrawl_search",
+        "description": (
+            "Search the live internet when the user asks about current or changing facts, "
+            "recent events, news, current prices, releases, or information you cannot answer "
+            "reliably from existing knowledge. Do not search for ordinary conversation, "
+            "creative writing, or stable general knowledge. Search only when useful."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "A concise, specific web search query based on the user's question."
+                }
+            },
+            "required": ["query"],
+            "additionalProperties": False
+        }
+    }
+}
+
+
+def firecrawl_search(query: str, *, api_key: str | None = None,
+                     timeout: float = 25.0) -> str:
+    """Search web and news, returning bounded page content for the model."""
+    key = (api_key if api_key is not None else os.getenv("FIRECRAWL_API_KEY", "")).strip()
+    query = str(query or "").strip()[:500]
+    if not key or not query:
+        return json.dumps({"error": "Поиск временно недоступен."}, ensure_ascii=False)
+    payload = json.dumps({
+        "query": query,
+        "sources": ["web", "news"],
+        "limit": 5,
+        "scrapeOptions": {"formats": ["markdown"]},
+    }, ensure_ascii=False).encode("utf-8")
+    request = urllib.request.Request(
+        "https://api.firecrawl.dev/v2/search",
+        data=payload,
+        headers={
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "Buben/1.0",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            result = json.loads(response.read().decode("utf-8"))
+        data = result.get("data") or {}
+        output = {}
+        for source in ("web", "news"):
+            items = data.get(source) or []
+            output[source] = []
+            for item in items[:5]:
+                if not isinstance(item, dict):
+                    continue
+                metadata = item.get("metadata") or {}
+                output[source].append({
+                    "title": str(item.get("title") or metadata.get("title") or "")[:300],
+                    "url": str(item.get("url") or metadata.get("url") or "")[:1000],
+                    "description": str(item.get("description") or "")[:700],
+                    "content": str(item.get("markdown") or item.get("content") or "")[:5000],
+                    "date": str(metadata.get("publishedTime") or metadata.get("date") or "")[:80],
+                })
+        encoded = json.dumps(output, ensure_ascii=False)
+        return encoded[:22000]
+    except urllib.error.HTTPError as error:
+        log.warning("Firecrawl search HTTP failure: status=%s", error.code)
+        return json.dumps({"error": "Не удалось выполнить поиск в интернете."}, ensure_ascii=False)
+    except Exception as error:
+        log.warning("Firecrawl search failed: %s", type(error).__name__)
+        return json.dumps({"error": "Не удалось выполнить поиск в интернете."}, ensure_ascii=False)
+
+
 AETHER_SHARED_CONTEXT = """ОБЩИЕ ФАКТЫ ОБ AETHER И BUBEN
 - Aether — компания-разработчик Buben.
 - Buben — продукт, разработанный Aether.
@@ -152,7 +230,7 @@ class GroqResponder:
             if image_data_url else self.model
         )
         effective_system_prompt = (AETHER_SHARED_CONTEXT + "\n" + (system_prompt or SYSTEM_PROMPT)).strip()
-        payload = json.dumps({
+        request_payload = {
             "model": request_model,
             "temperature": 0.75,
             "top_p": 0.9,
@@ -162,7 +240,13 @@ class GroqResponder:
                 {"role": "system", "content": effective_system_prompt},
                 {"role": "user", "content": user_content},
             ],
-        }, ensure_ascii=False).encode("utf-8")
+        }
+        firecrawl_enabled = bool(os.getenv("FIRECRAWL_API_KEY", "").strip())
+        if firecrawl_enabled and not image_data_url:
+            request_payload["tools"] = [FIRECRAWL_SEARCH_TOOL]
+            request_payload["tool_choice"] = "auto"
+            request_payload["parallel_tool_calls"] = False
+        payload = json.dumps(request_payload, ensure_ascii=False).encode("utf-8")
         request = urllib.request.Request(
             "https://api.groq.com/openai/v1/chat/completions",
             data=payload,
@@ -189,6 +273,7 @@ class GroqResponder:
                         if sock is not None:
                             sock.settimeout(0.5)
                         chunks: list[str] = []
+                        streamed_tool_calls: dict[int, dict] = {}
                         finish = None
                         while not cancel_event.is_set():
                             try:
@@ -210,18 +295,81 @@ class GroqResponder:
                             delta = choice_delta.get("delta") or {}
                             if isinstance(delta.get("content"), str):
                                 chunks.append(delta["content"])
+                            for tool_delta in delta.get("tool_calls") or []:
+                                index = int(tool_delta.get("index", 0))
+                                current = streamed_tool_calls.setdefault(index, {
+                                    "id": "", "type": "function",
+                                    "function": {"name": "", "arguments": ""},
+                                })
+                                if tool_delta.get("id"):
+                                    current["id"] = tool_delta["id"]
+                                function_delta = tool_delta.get("function") or {}
+                                if function_delta.get("name"):
+                                    current["function"]["name"] += function_delta["name"]
+                                if function_delta.get("arguments"):
+                                    current["function"]["arguments"] += function_delta["arguments"]
                             if choice_delta.get("finish_reason") is not None:
                                 finish = choice_delta["finish_reason"]
                         if cancel_event.is_set():
                             return None
-                        body = {"choices": [{"message": {"content": "".join(chunks)},
-                                              "finish_reason": finish}]}
+                        message = {"content": "".join(chunks)}
+                        if streamed_tool_calls:
+                            message["tool_calls"] = [streamed_tool_calls[i] for i in sorted(streamed_tool_calls)]
+                        body = {"choices": [{"message": message, "finish_reason": finish}]}
                 choice = body["choices"][0]
                 finish = choice.get("finish_reason")
                 usage = body.get("usage") or {}
                 log.info("Groq completion model=%s finish_reason=%s completion_tokens=%s miniapp=%s attempt=%s",
                          body.get("model", self.model), finish, usage.get("completion_tokens"),
                          miniapp, attempt + 1)
+                if choice.get("message", {}).get("tool_calls"):
+                    if cancel_event is not None and cancel_event.is_set():
+                        return None
+                    messages = list(request_payload["messages"])
+                    messages.append({
+                        "role": "assistant",
+                        "content": choice["message"].get("content") or None,
+                        "tool_calls": choice["message"]["tool_calls"],
+                    })
+                    for tool_call in choice["message"]["tool_calls"][:2]:
+                        function = tool_call.get("function") or {}
+                        if function.get("name") != "firecrawl_search":
+                            continue
+                        try:
+                            arguments = json.loads(function.get("arguments") or "{}")
+                            search_result = firecrawl_search(arguments.get("query", ""))
+                        except (TypeError, ValueError, json.JSONDecodeError):
+                            search_result = json.dumps({"error": "Некорректный поисковый запрос."}, ensure_ascii=False)
+                        messages.append({
+                            "role": "tool",
+                            "tool_call_id": tool_call.get("id", ""),
+                            "name": "firecrawl_search",
+                            "content": search_result,
+                        })
+                    follow_payload = dict(request_payload)
+                    follow_payload.pop("tools", None)
+                    follow_payload.pop("tool_choice", None)
+                    follow_payload.pop("parallel_tool_calls", None)
+                    follow_payload["messages"] = messages
+                    follow_payload["stream"] = False
+                    follow_payload["max_completion_tokens"] = 8192 if miniapp else 700
+                    follow_request = urllib.request.Request(
+                        "https://api.groq.com/openai/v1/chat/completions",
+                        data=json.dumps(follow_payload, ensure_ascii=False).encode("utf-8"),
+                        headers={
+                            "Authorization": f"Bearer {self.api_key}",
+                            "Content-Type": "application/json",
+                            "Accept": "application/json",
+                            "User-Agent": "BubenTelegramBot/1.0",
+                        },
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(follow_request, timeout=self.timeout) as follow_response:
+                        body = json.loads(follow_response.read().decode("utf-8"))
+                    choice = body["choices"][0]
+                    finish = choice.get("finish_reason")
+                    log.info("Buben web-assisted completion finished (finish_reason=%s)", finish)
+                    break
                 if not miniapp or finish == "stop":
                     break
                 if finish != "length" or attempt == 1:
