@@ -895,16 +895,31 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                 if model not in ("base", "human", "code", "man"):
                     return self._send(400, {"error": "unsupported model"})
                 title = str(body.get("title") or "Новый чат").strip()[:80] or "Новый чат"
-                chat_id = uuid4()
+                client_chat_id = body.get("client_chat_id")
+                if client_chat_id is not None:
+                    try:
+                        chat_id = UUID(str(client_chat_id))
+                    except (ValueError, TypeError):
+                        return self._send(400, {"error": "invalid client chat id"})
+                else:
+                    chat_id = uuid4()
                 with self._db() as conn:
                     conn.execute(
                         """INSERT INTO miniapp_chats
                            (id, telegram_user_id, title, model)
-                           VALUES (%s, %s, %s, %s)""",
+                           VALUES (%s, %s, %s, %s)
+                           ON CONFLICT (id) DO NOTHING""",
                         (chat_id, user["id"], title, model),
                     )
+                    chat = conn.execute(
+                        """SELECT id::text, title, model FROM miniapp_chats
+                           WHERE id = %s AND telegram_user_id = %s""",
+                        (chat_id, user["id"]),
+                    ).fetchone()
+                    if not chat:
+                        return self._send(409, {"error": "client chat id is already in use"})
                 return self._send(201, {"chat": {
-                    "id": str(chat_id), "title": title, "model": model
+                    "id": chat[0], "title": chat[1], "model": chat[2]
                 }})
             if path == "/api/chat":
                 if self._ai_blocked():
@@ -924,6 +939,12 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                     return self._send(400, {"error": "invalid generation id"})
                 if generation_id:
                     generation_key = (user["id"], generation_id)
+                client_request_id = body.get("client_request_id")
+                if client_request_id is not None:
+                    try:
+                        client_request_id = UUID(str(client_request_id))
+                    except (ValueError, TypeError):
+                        return self._send(400, {"error": "invalid client request id"})
                 regenerate = bool(body.get("regenerate", False))
                 if not regenerate and (not message or len(message) > 8000):
                     return self._send(400, {"error": "message must contain 1-8000 characters"})
@@ -955,25 +976,78 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                             attachment_filename = ""
                         attachment_filename = attachment_filename[:255]
                     user_message_row = None
+                    completed_request_row = None
                     if not regenerate:
                         stored_message = message
                         if image_data_url:
                             stored_message += "\n[Изображение прикреплено]"
-                        user_message_row = conn.execute(
-                            """INSERT INTO miniapp_messages
-                               (chat_id, role, content, attachment_data_url, attachment_filename)
-                               VALUES (%s, 'user', %s, %s, %s) RETURNING id""",
-                            (chat_id, stored_message, image_data_url,
-                             attachment_filename if image_data_url else None),
-                        ).fetchone()
+                        stored_filename = attachment_filename if image_data_url else None
+                        if client_request_id:
+                            user_message_row = conn.execute(
+                                """INSERT INTO miniapp_messages
+                                   (chat_id, role, content, attachment_data_url,
+                                    attachment_filename, client_request_id)
+                                   VALUES (%s, 'user', %s, %s, %s, %s)
+                                   ON CONFLICT (chat_id, client_request_id, role)
+                                   WHERE client_request_id IS NOT NULL DO NOTHING
+                                   RETURNING id""",
+                                (chat_id, stored_message, image_data_url,
+                                 stored_filename, client_request_id),
+                            ).fetchone()
+                            if not user_message_row:
+                                existing_user = conn.execute(
+                                    """SELECT id, content, attachment_data_url, attachment_filename
+                                       FROM miniapp_messages
+                                       WHERE chat_id = %s AND client_request_id = %s
+                                         AND role = 'user'""",
+                                    (chat_id, client_request_id),
+                                ).fetchone()
+                                if not existing_user:
+                                    return self._send(409, {"error": "message request could not be reconciled"})
+                                if (existing_user[1] != stored_message
+                                        or existing_user[2] != image_data_url
+                                        or existing_user[3] != stored_filename):
+                                    return self._send(409, {"error": "request id was reused with different message content"})
+                                user_message_row = (existing_user[0],)
+                            completed_request_row = conn.execute(
+                                """SELECT id, content FROM miniapp_messages
+                                   WHERE chat_id = %s AND client_request_id = %s
+                                     AND role = 'assistant'""",
+                                (chat_id, client_request_id),
+                            ).fetchone()
+                        else:
+                            user_message_row = conn.execute(
+                                """INSERT INTO miniapp_messages
+                                   (chat_id, role, content, attachment_data_url, attachment_filename)
+                                   VALUES (%s, 'user', %s, %s, %s) RETURNING id""",
+                                (chat_id, stored_message, image_data_url, stored_filename),
+                            ).fetchone()
                         conn.execute(
                             "UPDATE miniapp_chats SET updated_at = now() WHERE id = %s",
                             (chat_id,),
                         )
-                    rows = conn.execute(
-                        """SELECT role, content FROM miniapp_messages
-                           WHERE chat_id = %s ORDER BY id DESC LIMIT 12""", (chat_id,)
-                    ).fetchall()
+                    if completed_request_row:
+                        rows = []
+                    else:
+                        if client_request_id and user_message_row:
+                            rows = conn.execute(
+                                """SELECT role, content FROM miniapp_messages
+                                   WHERE chat_id = %s AND id <= %s
+                                   ORDER BY id DESC LIMIT 12""",
+                                (chat_id, user_message_row[0]),
+                            ).fetchall()
+                        else:
+                            rows = conn.execute(
+                                """SELECT role, content FROM miniapp_messages
+                                   WHERE chat_id = %s ORDER BY id DESC LIMIT 12""", (chat_id,)
+                            ).fetchall()
+                if completed_request_row:
+                    return self._send(200, {
+                        "answer": completed_request_row[1], "model": chat[0],
+                        "message_id": completed_request_row[0],
+                        "user_message_id": user_message_row[0],
+                        "already_completed": True,
+                    })
                 history = list(reversed(rows))
                 if regenerate:
                     if not history or history[-1][0] != "assistant":
@@ -1011,14 +1085,32 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                         "Прежде чем продолжить, уточни, пожалуйста: сколько тебе лет?"
                     )
                     with self._db() as conn:
-                        age_reply = conn.execute(
-                            "INSERT INTO miniapp_messages(chat_id, role, content) VALUES (%s, 'assistant', %s) RETURNING id",
-                            (chat_id, age_question),
-                        ).fetchone()
+                        if client_request_id:
+                            age_reply = conn.execute(
+                                """INSERT INTO miniapp_messages(chat_id, role, content, client_request_id)
+                                   VALUES (%s, 'assistant', %s, %s)
+                                   ON CONFLICT (chat_id, client_request_id, role)
+                                   WHERE client_request_id IS NOT NULL DO NOTHING
+                                   RETURNING id""",
+                                (chat_id, age_question, client_request_id),
+                            ).fetchone()
+                            if not age_reply:
+                                age_reply = conn.execute(
+                                    """SELECT id FROM miniapp_messages
+                                       WHERE chat_id = %s AND client_request_id = %s
+                                         AND role = 'assistant'""",
+                                    (chat_id, client_request_id),
+                                ).fetchone()
+                        else:
+                            age_reply = conn.execute(
+                                "INSERT INTO miniapp_messages(chat_id, role, content) VALUES (%s, 'assistant', %s) RETURNING id",
+                                (chat_id, age_question),
+                            ).fetchone()
                     self._request_log("age_safety", "age_question", 0, user_message,
                                       age_question, user_id=user["id"])
                     return self._send(200, {"answer": age_question, "model": chat[0],
-                                            "age_check_required": True, "message_id": age_reply[0]})
+                                            "age_check_required": True, "message_id": age_reply[0],
+                                            "user_message_id": user_message_row[0] if user_message_row else None})
                 mode = chat[0]
                 generation_event = None
                 if generation_id:
@@ -1119,10 +1211,30 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                             if not last or last[1] != "assistant" or last[2] != rows[0][1]:
                                 return self._send(409, {"error": "история чата изменилась"})
                             conn.execute("DELETE FROM miniapp_messages WHERE id = %s", (last[0],))
-                        message_row = conn.execute(
-                            "INSERT INTO miniapp_messages(chat_id, role, content) VALUES (%s, 'assistant', %s) RETURNING id",
-                            (chat_id, answer),
-                        ).fetchone()
+                        if client_request_id:
+                            message_row = conn.execute(
+                                """INSERT INTO miniapp_messages
+                                   (chat_id, role, content, client_request_id)
+                                   VALUES (%s, 'assistant', %s, %s)
+                                   ON CONFLICT (chat_id, client_request_id, role)
+                                   WHERE client_request_id IS NOT NULL DO NOTHING
+                                   RETURNING id""",
+                                (chat_id, answer, client_request_id),
+                            ).fetchone()
+                            if not message_row:
+                                message_row = conn.execute(
+                                    """SELECT id, content FROM miniapp_messages
+                                       WHERE chat_id = %s AND client_request_id = %s
+                                         AND role = 'assistant'""",
+                                    (chat_id, client_request_id),
+                                ).fetchone()
+                            elif message_row:
+                                message_row = (message_row[0], answer)
+                        else:
+                            message_row = conn.execute(
+                                "INSERT INTO miniapp_messages(chat_id, role, content) VALUES (%s, 'assistant', %s) RETURNING id",
+                                (chat_id, answer),
+                            ).fetchone()
                         conn.execute(
                             "UPDATE miniapp_chats SET updated_at = now() WHERE id = %s",
                             (chat_id,),
@@ -1215,6 +1327,10 @@ def start_miniapp_server(repository: PostgresMessageRepository, bot_token: str, 
         conn.execute("ALTER TABLE miniapp_chats DROP CONSTRAINT IF EXISTS miniapp_chats_model_check")
         conn.execute("""ALTER TABLE miniapp_chats ADD CONSTRAINT miniapp_chats_model_check
                         CHECK (model IN ('base', 'human', 'code', 'man'))""")
+        conn.execute("ALTER TABLE miniapp_messages ADD COLUMN IF NOT EXISTS client_request_id UUID")
+        conn.execute("""CREATE UNIQUE INDEX IF NOT EXISTS miniapp_messages_client_request_role_uidx
+                        ON miniapp_messages(chat_id, client_request_id, role)
+                        WHERE client_request_id IS NOT NULL""")
     host = os.environ.get("MINIAPP_HOST", "0.0.0.0")
     port = int(os.environ.get("PORT", "8080"))
     server = MiniAppServer((host, port), MiniAppHandler,
