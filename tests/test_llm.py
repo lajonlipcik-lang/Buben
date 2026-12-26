@@ -278,9 +278,34 @@ class GroqResponderTests(unittest.TestCase):
             "No, I am Buben Man, developed by Aether.",
         )
 
-    def test_resolve_mode_identity_reply_ignores_other_modes_and_tasks(self):
-        self.assertIsNone(resolve_mode_identity_reply("base", "Какая ты модель?"))
-        self.assertIsNone(resolve_mode_identity_reply("human", "Какая ты модель?"))
+    def test_resolve_mode_identity_reply_for_human_and_base(self):
+        self.assertEqual(
+            resolve_mode_identity_reply("human", "Какая ты модель"),
+            "Я Buben Human, разработанный Aether.",
+        )
+        self.assertEqual(
+            resolve_mode_identity_reply("human", "Ты Buben Bot?"),
+            "Нет, сейчас выбран режим Buben Human, разработанный Aether.",
+        )
+        self.assertEqual(
+            resolve_mode_identity_reply("human", "Are you Buben Human?"),
+            "Yes, I am Buben Human, developed by Aether.",
+        )
+        self.assertEqual(
+            resolve_mode_identity_reply("base", "Какая ты модель"),
+            "Я Buben Bot, разработанный Aether.",
+        )
+        self.assertEqual(
+            resolve_mode_identity_reply("base", "Ты Buben Human?"),
+            "Нет, сейчас выбран режим Buben Bot, разработанный Aether.",
+        )
+        self.assertEqual(
+            resolve_mode_identity_reply("base", "What model are you?"),
+            "I am Buben Bot, developed by Aether.",
+        )
+
+    def test_resolve_mode_identity_reply_ignores_unknown_modes_and_tasks(self):
+        self.assertIsNone(resolve_mode_identity_reply("unknown", "Какая ты модель?"))
         for text in (
             "Какая модель лучше для python?",
             "Кто ты и напиши функцию сортировки",
@@ -289,8 +314,8 @@ class GroqResponderTests(unittest.TestCase):
             "Сравни ChatGPT и Claude",
         ):
             with self.subTest(text=text):
-                self.assertIsNone(resolve_mode_identity_reply("code", text))
-                self.assertIsNone(resolve_mode_identity_reply("man", text))
+                for mode in ("base", "human", "code", "man"):
+                    self.assertIsNone(resolve_mode_identity_reply(mode, text))
 
 
 if __name__ == "__main__":

@@ -188,6 +188,8 @@ Clearly distinguish facts from judgments, do not invent data, and honestly prese
 Address difficult and controversial questions on their merits, while following safety rules. If you do not know the answer, say so. Do not present yourself as a human."""
 
 _MODE_DISPLAY_NAMES = {
+    "base": "Buben Bot",
+    "human": "Buben Human",
     "code": "Buben Code",
     "man": "Buben Man",
 }
@@ -252,7 +254,7 @@ def _classify_identity_target(target: str) -> str:
 
 
 def resolve_mode_identity_reply(mode: str, message: str) -> str | None:
-    """Return a direct identity answer for standalone identity questions in Code/Man modes."""
+    """Return a direct identity answer for standalone identity questions in any Buben mode."""
     display_name = _MODE_DISPLAY_NAMES.get(mode)
     if not display_name:
         return None
