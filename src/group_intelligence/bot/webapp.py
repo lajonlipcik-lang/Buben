@@ -97,6 +97,26 @@ class MiniAppServer(ThreadingHTTPServer):
         self.responder = responder
         self.generation_events: dict[tuple[int, str], threading.Event] = {}
         self.generation_lock = threading.Lock()
+        self.request_locks: dict[tuple[int, str, str], dict] = {}
+        self.request_lock_guard = threading.Lock()
+
+    def acquire_request_lock(self, key):
+        with self.request_lock_guard:
+            entry = self.request_locks.get(key)
+            if entry is None:
+                entry = {"lock": threading.Lock(), "users": 0}
+                self.request_locks[key] = entry
+            entry["users"] += 1
+        entry["lock"].acquire()
+        return key, entry
+
+    def release_request_lock(self, token):
+        key, entry = token
+        entry["lock"].release()
+        with self.request_lock_guard:
+            entry["users"] -= 1
+            if entry["users"] == 0 and self.request_locks.get(key) is entry:
+                self.request_locks.pop(key, None)
 
     def expire_generation_event(self, key, event):
         def cleanup():
@@ -741,6 +761,7 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
     def do_POST(self):
         path = urlparse(self.path).path
         generation_key = None
+        request_lock_token = None
         try:
             if path == "/api/admin/login":
                 password = os.environ.get("ADMIN_PASSWORD", "")
@@ -947,6 +968,9 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                         client_request_id = UUID(str(client_request_id))
                     except (ValueError, TypeError):
                         return self._send(400, {"error": "invalid client request id"})
+                    request_lock_token = self.server.acquire_request_lock(
+                        (user["id"], str(chat_id), str(client_request_id))
+                    )
                 regenerate = bool(body.get("regenerate", False))
                 if not regenerate and (not message or len(message) > 8000):
                     return self._send(400, {"error": "message must contain 1-8000 characters"})
@@ -1259,6 +1283,8 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
             if generation_key:
                 with self.server.generation_lock:
                     self.server.generation_events.pop(generation_key, None)
+            if request_lock_token:
+                self.server.release_request_lock(request_lock_token)
 
 
     def do_PATCH(self):
