@@ -425,7 +425,7 @@ html.buben-background *,html.buben-background *::before,html.buben-background *:
   <header class="settings-head"><button class="settings-back" id="settings-back" type="button" aria-label="Назад"><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button><div><h2 id="settings-title">Настройки</h2><p>Настройте приложение под себя</p></div></header>
   <div class="settings-content">
    <section class="settings-group settings-language-group"><h3>Язык</h3>
-    <div class="settings-language-switch" role="group" aria-label="Язык интерфейса"><button class="settings-language-option" type="button" data-language="ru">Русский</button><button class="settings-language-option" type="button" data-language="en">English</button></div>
+    <div class="settings-language-switch" id="settings-language-switch" role="group" aria-label="Язык интерфейса"><i class="settings-language-drop" id="settings-language-drop" aria-hidden="true"></i><button class="settings-language-option" type="button" data-language="ru">Русский</button><button class="settings-language-option" type="button" data-language="en">English</button></div>
    </section>
    <section class="settings-group"><h3>Конфиденциальность</h3><p>Документы и информация о данных.</p>
     <button class="settings-link-row" id="settings-terms" type="button"><span>Условия использования</span><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
@@ -921,9 +921,11 @@ renderHist();setModel(model,true);refreshChats().catch(error=>{console.error(err
 #drawer-settings .drawer-gear svg{display:block!important;width:48%!important;height:48%!important;max-width:none!important;max-height:none!important;fill:none!important;stroke:#fff!important;stroke-width:1.7!important;stroke-linecap:round!important;stroke-linejoin:round!important;filter:none!important}
 .settings-language-group{padding:15px 14px 14px}
 .settings-language-group h3{margin:0 0 11px}
-.settings-language-switch{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:4px;border-radius:13px;background:rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.07)}
-.settings-language-option{min-height:38px;padding:7px 12px;border-radius:9px;color:#a5a7ae;font-size:13px;font-weight:550;transition:background .16s,color .16s,box-shadow .16s}
-.settings-language-option.selected{background:rgba(255,255,255,.14);color:#f4f4f5;box-shadow:inset 0 1px rgba(255,255,255,.12),0 1px 3px #0004}
+.settings-language-switch{position:relative;isolation:isolate;display:flex;align-items:stretch;gap:0;padding:4px;overflow:visible;touch-action:none;border-radius:999px;background:rgba(255,255,255,.08);-webkit-backdrop-filter:blur(14px) saturate(180%);backdrop-filter:blur(14px) saturate(180%);border:1px solid rgba(255,255,255,.18);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),inset 0 -1px 0 rgba(255,255,255,.035),0 5px 16px rgba(0,0,0,.24)}
+.settings-language-drop{position:absolute;z-index:0;left:5px;top:4px;bottom:4px;width:calc(50% - 5px);border:1px solid rgba(255,255,255,.28);border-radius:999px;background:linear-gradient(155deg,rgba(255,255,255,.28),rgba(255,255,255,.13) 48%,rgba(255,255,255,.2));-webkit-backdrop-filter:blur(8px) saturate(190%);backdrop-filter:blur(8px) saturate(190%);box-shadow:inset 0 1px 1px rgba(255,255,255,.46),inset 0 -1px 1px rgba(255,255,255,.12),inset 1px 0 1px rgba(255,255,255,.2),inset -1px 0 1px rgba(255,255,255,.2),0 4px 12px rgba(0,0,0,.24);pointer-events:none;transform:translate3d(0,0,0) scale(1,1);transform-origin:50% 50%;will-change:transform}
+.settings-language-drop::after{content:"";position:absolute;inset:1px;border-radius:inherit;border-top:1px solid rgba(255,255,255,.38);border-left:1px solid rgba(255,255,255,.12);border-right:1px solid rgba(255,255,255,.12);opacity:.72;pointer-events:none}
+.settings-language-option{position:relative;z-index:1;flex:1;min-width:0;min-height:38px;padding:7px 12px;border:0;border-radius:999px;background:transparent;color:#a5a7ae;font-size:13px;font-weight:550;transition:color .2s ease;-webkit-tap-highlight-color:transparent;touch-action:none}
+.settings-language-option.selected{color:#fff}
 .settings-options,.settings-option,.language-badge,.settings-option-label,.settings-radio,.settings-switch-row,.switch-track{display:none!important}
 #settings-screen{position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 8px) 16px calc(env(safe-area-inset-bottom,0px) + 14px);background:#131316;transform:translateX(102%);visibility:hidden;transition:transform .28s cubic-bezier(.2,.8,.2,1),visibility .28s;overflow:hidden}
 #settings-screen.open{transform:none;visibility:visible}
@@ -971,31 +973,42 @@ renderHist();setModel(model,true);refreshChats().catch(error=>{console.error(err
 </style>
 <script>
 (function(){
- document.documentElement.lang=uiLanguage;
- const settingsLogo=$('#settings-screen .settings-logo');if(settingsLogo)settingsLogo.src=LOGO;
- const languageOptions=[...document.querySelectorAll('.settings-language-option[data-language]')];
- function syncSettings(){languageOptions.forEach(option=>{const selected=option.dataset.language===uiLanguage;option.classList.toggle('selected',selected);option.setAttribute('aria-pressed',String(selected))})}
- syncSettings();
- languageOptions.forEach(option=>option.addEventListener('click',()=>{const language=option.dataset.language;if(language===uiLanguage)return;try{localStorage.setItem('buben_language',language)}catch(_){}location.reload()}));
- $('#settings-terms').onclick=()=>window.open(TERMS_URL,'_blank','noopener');
- $('#settings-privacy').onclick=()=>window.open(PRIVACY_URL,'_blank','noopener');
- $('#settings-consent').onclick=()=>{try{localStorage.removeItem(CONSENT_KEY)}catch(_){}closeSettings();drawer(false);$('#consent-gate').classList.add('show');document.body.style.overflow='hidden'};
- if(uiLanguage!=='en'){document.documentElement.classList.remove('lang-pending');return;}
  const tr={'Бубен':'Buben','Новый чат':'New chat','Настройки':'Settings','Настройте приложение под себя':'Personalize your app','Язык интерфейса':'App language','Язык':'Language','Выберите язык меню и элементов приложения.':'Choose the language used in menus and app controls.','Язык приложения':'App language','Конфиденциальность':'Privacy','Документы и информация о данных.':'Documents and data information.','Показать уведомление о данных':'Show the data notice again','Мини-приложение Telegram':'Telegram Mini App','Язык и параметры приложения':'Language and app preferences','Назад':'Back','Условия использования':'Terms of Use','Политика конфиденциальности':'Privacy Policy','Фото':'Photo','Файл':'File','Отправить':'Send','Отмена':'Cancel','История':'History','Пока нет чатов':'No chats yet','Очистить':'Clear','Точно?':'Are you sure?','Думаю над ответом':'Thinking','Бот':'Bot','Живой':'Human','Код':'Code','Перед началом работы':'Before you begin','Мы проанализировали историю общения и временно отключили отправку сообщений, голосовой ввод и вложения.':'We have reviewed the conversation history and temporarily disabled messaging, voice input and attachments.','Считаете, что это ошибка? Напишите в поддержку, и мы проверим решение.':'If you think this is a mistake, contact support and we will review the decision.'};
- const consent=$('#consent-card');if(consent){
-  const p=consent.querySelectorAll('p');
-  if(p[0])p[0].innerHTML='Before using Buben, read the <a href="https://t.me/Privacybubeny/3" target="_blank" rel="noopener">Terms of Use</a> and <a href="https://t.me/Privacybubeny/2" target="_blank" rel="noopener">Privacy Policy</a>.';
-  if(p[1])p[1].textContent='Buben specialists may review your messages and system responses to monitor quality and improve the service.';
-  if(p[2])p[2].textContent='By pressing OK, you confirm that you have read and agree to the terms.';
-  $('#consent-ok').textContent='OK';
- }
- // Translate only static interface elements once; never observe chat mutations.
- const roots=['#app','#consent-gate'];
- function translate(root){const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;while(n=w.nextNode()){if(!n.parentElement||n.parentElement.closest('script,style,#msgs,#hist,#lb,#hp,#hg,.tx,.cb'))continue;const v=n.nodeValue.trim();if(Object.prototype.hasOwnProperty.call(tr,v))n.nodeValue=n.nodeValue.replace(v,tr[v]);}}
- roots.forEach(sel=>{const root=$(sel);if(root)translate(root)});
-  document.documentElement.classList.remove('lang-pending');
- $('#inp').placeholder='Ask Buben';
- const hist=$('#hist');if(hist)hist.querySelectorAll('.hh span,.clr').forEach(n=>{if(Object.prototype.hasOwnProperty.call(tr,n.textContent))n.textContent=tr[n.textContent]});
+ const enToRu=Object.fromEntries(Object.entries(tr).map(([ru,en])=>[en,ru]));
+ const settingsLogo=$('#settings-screen .settings-logo');if(settingsLogo)settingsLogo.src=LOGO;
+ const languageSwitch=$('#settings-language-switch'),languageDrop=$('#settings-language-drop');
+ const languageOptions=[...document.querySelectorAll('.settings-language-option[data-language]')];
+ let switchX=0,switchV=0,scaleX=1,scaleY=1,scaleVX=0,scaleVY=0,targetX=0,targetScaleX=1,targetScaleY=1,frame=0,lastFrame=0,pointerActive=false,pointerMoved=false,pointerStartX=0,grabOffset=0,lastPointerX=0,lastPointerTime=0,pointerSpeed=0,lastRawX=0;
+ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+ function languageStep(){const a=languageOptions[0].getBoundingClientRect(),b=languageOptions[1].getBoundingClientRect();return Math.max(0,(b.left+b.width/2)-(a.left+a.width/2))}
+ function setLanguageTransform(){languageDrop.style.transform='translate3d('+switchX.toFixed(2)+'px,0,0) scale('+scaleX.toFixed(3)+','+scaleY.toFixed(3)+')'}
+ function spring(pos,vel,target,dt){vel+=((target-pos)*300-vel*20)*dt;pos+=vel*dt;return[pos,vel]}
+ function animateLanguageDrop(now){frame=0;const dt=lastFrame?clamp((now-lastFrame)/1000,.001,.032):.016;lastFrame=now;
+  [switchX,switchV]=spring(switchX,switchV,targetX,dt);[scaleX,scaleVX]=spring(scaleX,scaleVX,targetScaleX,dt);[scaleY,scaleVY]=spring(scaleY,scaleVY,targetScaleY,dt);setLanguageTransform();
+  if(pointerActive||Math.abs(switchX-targetX)>.12||Math.abs(switchV)>.8||Math.abs(scaleX-targetScaleX)>.003||Math.abs(scaleY-targetScaleY)>.003||Math.abs(scaleVX)>.015||Math.abs(scaleVY)>.015)frame=requestAnimationFrame(animateLanguageDrop);else lastFrame=0}
+ function wakeLanguageSpring(){if(!frame)frame=requestAnimationFrame(animateLanguageDrop)}
+ function setDropTarget(language){targetX=(language==='en'?1:0)*languageStep();wakeLanguageSpring()}
+ function syncSettings(){languageOptions.forEach(option=>{const selected=option.dataset.language===uiLanguage;option.classList.toggle('selected',selected);option.setAttribute('aria-pressed',String(selected))});languageSwitch.setAttribute('aria-label',uiLanguage==='en'?'Interface language':'Язык интерфейса');if(!pointerActive)setDropTarget(uiLanguage)}
+ function translateRoot(root,language){if(!root)return;const map=language==='en'?tr:enToRu;const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let node;while(node=walker.nextNode()){if(!node.parentElement||node.parentElement.closest('script,style,#msgs,#hist,#lb,#hp,#hg,.tx,.cb'))continue;const value=node.nodeValue.trim();if(Object.prototype.hasOwnProperty.call(map,value))node.nodeValue=node.nodeValue.replace(value,map[value])}}
+ function applyLanguage(language){uiLanguage=language==='en'?'en':'ru';try{localStorage.setItem('buben_language',uiLanguage)}catch(_){}document.documentElement.lang=uiLanguage;
+  translateRoot($('#app'),uiLanguage);translateRoot($('#consent-gate'),uiLanguage);
+  const english=uiLanguage==='en',consent=$('#consent-card');
+  if(consent){consent.querySelector('h2').textContent=english?'Before you begin':'Перед началом работы';const p=consent.querySelectorAll('p');if(english){p[0].innerHTML='Before using Buben, read the <a href="https://t.me/Privacybubeny/3" target="_blank" rel="noopener">Terms of Use</a> and <a href="https://t.me/Privacybubeny/2" target="_blank" rel="noopener">Privacy Policy</a>.';p[1].textContent='Buben specialists may review your messages and system responses to monitor quality and improve the service.';p[2].textContent='By pressing OK, you confirm that you have read and agree to the terms.';$('#consent-ok').textContent='OK'}else{p[0].innerHTML='Перед использованием Buben ознакомьтесь с <a href="https://t.me/Privacybubeny/3" target="_blank" rel="noopener">Условиями использования</a> и <a href="https://t.me/Privacybubeny/2" target="_blank" rel="noopener">Политикой конфиденциальности</a>.';p[1].textContent='Обращаем ваше внимание: специалисты Buben могут проверять ваши сообщения и ответы системы для контроля качества и улучшения работы сервиса.';p[2].textContent='Нажимая «ОК», вы подтверждаете, что ознакомились с условиями и согласны с ними.';$('#consent-ok').textContent='ОК'}}
+  $('#inp').placeholder=english?'Ask Buben':'Спросите Бубен';$('#settings-back').setAttribute('aria-label',english?'Back':'Назад');$('#settings-language-switch').setAttribute('aria-label',english?'Interface language':'Язык интерфейса');$('#newTop').setAttribute('aria-label',english?'New chat':'Новый чат');$('#photo-viewer').setAttribute('aria-label',english?'Photo viewer':'Просмотр фотографии');$('#photo-close').setAttribute('aria-label',english?'Close photo':'Закрыть просмотр');document.title=english?'Buben — AI assistant':'Бубен — ИИ-помощник';
+  $('#hg').textContent=english?(hr<5?'Good night':hr<12?'Good morning':hr<18?'Good afternoon':'Good evening'):(hr<5?'Доброй ночи':hr<12?'Доброе утро':hr<18?'Добрый день':'Добрый вечер');$('#hp').textContent=(english?PH_EN:PH_RU)[pi];
+  updateModelDescriptions();const short=english?{base:'Bot',human:'Human',man:'Man',code:'Code'}:{base:'Бот',human:'Живой',man:'Man',code:'Код'};$('#ms2').textContent=short[model]||short.base;if(cur?.model){const entry=MODELS[cur.model]||MODELS.base;$('#ct').innerHTML='<b>'+entry.n+'</b><small>'+short[cur.model]+'</small>'}
+  renderHist();syncSettings();document.documentElement.classList.remove('lang-pending')}
+ function selectLanguage(language){if(language!==uiLanguage)applyLanguage(language);else syncSettings()}
+ syncSettings();
+ languageOptions.forEach(option=>option.addEventListener('click',event=>{if(event.detail===0)selectLanguage(option.dataset.language)}));
+ languageSwitch.addEventListener('pointerdown',event=>{if(event.button!==undefined&&event.button>0)return;event.preventDefault();const first=languageOptions[0].getBoundingClientRect(),firstCenter=first.left+first.width/2;pointerActive=true;pointerMoved=false;pointerStartX=event.clientX;grabOffset=event.clientX-(firstCenter+switchX);lastPointerX=event.clientX;lastPointerTime=performance.now();pointerSpeed=0;targetScaleX=targetScaleY=1.15;try{languageSwitch.setPointerCapture(event.pointerId)}catch(_){}wakeLanguageSpring()});
+ languageSwitch.addEventListener('pointermove',event=>{if(!pointerActive)return;const now=performance.now(),dt=Math.max(1,now-lastPointerTime),dx=event.clientX-lastPointerX;pointerSpeed=clamp(dx/dt*1000,-1800,1800);if(Math.abs(event.clientX-pointerStartX)>2)pointerMoved=true;lastPointerX=event.clientX;lastPointerTime=now;const first=languageOptions[0].getBoundingClientRect(),firstCenter=first.left+first.width/2,step=languageStep(),raw=event.clientX-grabOffset-firstCenter;lastRawX=raw;targetX=raw<0?raw*.2:raw>step?step+(raw-step)*.2:raw;const stretch=clamp(Math.abs(pointerSpeed)/1800,0,.17);targetScaleX=1+stretch;targetScaleY=clamp(1-stretch*.58,.9,1);wakeLanguageSpring()});
+ function finishLanguagePointer(event,cancelled=false){if(!pointerActive)return;pointerActive=false;const step=languageStep(),first=languageOptions[0].getBoundingClientRect(),firstCenter=first.left+first.width/2;let index;if(cancelled)index=uiLanguage==='en'?1:0;else if(!pointerMoved)index=Math.abs(event.clientX-firstCenter)<=Math.abs(event.clientX-(firstCenter+step))?0:1;else index=clamp(Math.round((lastRawX+pointerSpeed*.09)/Math.max(step,1)),0,1);switchV=clamp(pointerSpeed*.18,-240,240);scaleVX=clamp(pointerSpeed/4200,-.38,.38);scaleVY=-scaleVX*.55;targetScaleX=targetScaleY=1;selectLanguage(index?'en':'ru');wakeLanguageSpring()}
+ languageSwitch.addEventListener('pointerup',event=>finishLanguagePointer(event));languageSwitch.addEventListener('pointercancel',event=>finishLanguagePointer(event,true));
+ window.addEventListener('resize',()=>{if(!pointerActive){switchX=targetX=(uiLanguage==='en'?1:0)*languageStep();switchV=0;setLanguageTransform()}});
+ $('#settings-terms').onclick=()=>window.open(TERMS_URL,'_blank','noopener');$('#settings-privacy').onclick=()=>window.open(PRIVACY_URL,'_blank','noopener');
+ $('#settings-consent').onclick=()=>{try{localStorage.removeItem(CONSENT_KEY)}catch(_){}closeSettings();drawer(false);$('#consent-gate').classList.add('show');document.body.style.overflow='hidden'};
+ applyLanguage(uiLanguage);
 })();
 </script>
 <!-- Бубен: плавная клавиатура на iPhone (v2) -->
