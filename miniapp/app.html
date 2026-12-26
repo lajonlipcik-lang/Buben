@@ -781,7 +781,7 @@ let model='base';try{model=localStorage.getItem('buben_model')||'base'}catch(_){
 if(!MODELS[model])model='base';
 const tools=document.createElement('div');tools.className='tools';
 const LOGO=document.querySelector('#homeTop .brand img').src;
-const ICO={man:'<img src="'+LOGO+'" alt="">',base:'<img src="'+LOGO+'" alt="">',human:'<img src="'+LOGO+'" alt="">',code:'<img src="'+LOGO+'" alt=""><i class="cd"><svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5-5M14 5l-4 14"/></svg></i>'};
+const ICO={man:'<img src="'+LOGO+'" alt="">',base:'<img src="'+LOGO+'" alt="">',human:'<img src="'+LOGO+'" alt="">',code:'<img src="'+LOGO+'" alt=""><i class="cd"><svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 5l-4 14"/></svg></i>'};
 tools.innerHTML='<button id="model" type="button"><i class="mi" id="mi"></i><b id="mn"></b><span id="ms2"></span><svg class="chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>';
 $('.bar').insertBefore(tools.firstChild,$('#mic'));
 
