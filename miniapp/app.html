@@ -573,7 +573,7 @@ function mkAns(txt,done,messageId=null,rating=null){const d=document.createEleme
  d.innerHTML=`<div class="a"></div><div class="act"${done?' style="opacity:1"':''}><button class="up">${svg(IC.up)}</button><button class="dn">${svg(IC.dn)}</button><button class="cp">${svg(IC.cp)}</button><button class="rg">${svg(IC.re)}</button></div>`;
  if(rating)d.querySelector('.'+rating)?.classList.add('on');
  if(done)fmt(d.querySelector('.a'),txt);return d}
-async function answer(q,regenerate=false,previous=null,imageDataUrl=null,attachmentFilename='',chat=cur,clientRequestId=null){
+async function answer(q,regenerate=false,previous=null,imageDataUrl=null,attachmentFilename='',chat=cur,clientRequestId=null,effortLevel=picker.effort()){
   const generation=activeGeneration||{id:newGenerationId(),controller:new AbortController()};
   activeGeneration=generation;generation.started=true;
   const generationId=generation.id,controller=generation.controller;
@@ -581,7 +581,7 @@ async function answer(q,regenerate=false,previous=null,imageDataUrl=null,attachm
   try{
    await api('/api/chat/prepare',{method:'POST',signal:controller.signal,body:{generation_id:generationId}});
    if(activeGeneration?.id!==generationId||cur!==chat)return false;
-   const data=await api('/api/chat',{method:'POST',signal:controller.signal,body:{chat_id:chat.id,message:q,regenerate,mode:chat.model,language:uiLanguage,generation_id:generationId,client_request_id:clientRequestId||undefined,image_data_url:imageDataUrl||undefined,attachment_filename:attachmentFilename||undefined}});
+   const data=await api('/api/chat',{method:'POST',signal:controller.signal,body:{chat_id:chat.id,message:q,regenerate,mode:chat.model,language:uiLanguage,effort:effortLevel,generation_id:generationId,client_request_id:clientRequestId||undefined,image_data_url:imageDataUrl||undefined,attachment_filename:attachmentFilename||undefined}});
    if(activeGeneration?.id!==generationId||cur!==chat)return false;
    if(data.user_message_id&&chat.m.length){const user=clientRequestId?[...chat.m].reverse().find(m=>m.r==='u'&&m.requestId===clientRequestId):[...chat.m].reverse().find(m=>m.r==='u'&&!m.id);if(user&&!user.id){user.id=data.user_message_id;save()}}
    th.remove();busy(false);const txt=data.answer,d=mkAns(txt,false,data.message_id);if(regenerate&&previous){chat.m.pop();previous.remove()}hAdd('a',txt,{messageId:data.message_id,requestId:clientRequestId||undefined});msgs.appendChild(d);stream(d.querySelector('.a'),txt,d.querySelector('.act'));msgs.scrollTop=1e5;return true;
@@ -670,8 +670,8 @@ async function send(q){
   const targetModel=cur?.model||model,inputSnapshot=inp.value;
   const displayMessage=imageDataUrl?q+'\n[Изображение прикреплено]':q;
   const attachmentKey=attachment?[attachment.name,attachment.size,attachment.lastModified,attachment.type].join('|'):'';
-  const contextKey=cur?.id||'new';
-  const pendingKey=JSON.stringify([contextKey,targetModel,displayMessage,attachmentKey]);
+  const contextKey=cur?.id||'new',effortLevel=picker.effort();
+  const pendingKey=JSON.stringify([contextKey,targetModel,displayMessage,attachmentKey,effortLevel]);
   let pending=pendingSends.get(pendingKey);
   if(!pending){
    const last=cur?.m?.[cur.m.length-1];
@@ -681,7 +681,7 @@ async function send(q){
    pending={
     clientRequestId:unfinished?last.requestId:newGenerationId(),
     clientChatId:unfinished?null:newGenerationId(),
-    chatId:cur?.id||null,model:targetModel,text:q,displayMessage,
+    chatId:cur?.id||null,model:targetModel,effort:effortLevel,text:q,displayMessage,
     attachment,attachmentKey,imageDataUrl,filename:imageDataUrl&&attachment?attachment.name:'',
     appended:!!unfinished,localMessage:unfinished?last:null,key:pendingKey,
    };
@@ -699,7 +699,7 @@ async function send(q){
    const targetChat=cur;
    if(pending.chatId&&pending.chatId!==targetChat.id)throw new Error('Откройте исходный чат, чтобы повторить отправку.');
    pending.chatId=targetChat.id;
-   const stableKey=JSON.stringify([targetChat.id,pending.model,pending.displayMessage,pending.attachmentKey]);
+   const stableKey=JSON.stringify([targetChat.id,pending.model,pending.displayMessage,pending.attachmentKey,pending.effort]);
    if(pending.key!==stableKey){pendingSends.delete(pending.key);pending.key=stableKey;pendingSends.set(stableKey,pending)}
    if(!app.classList.contains('chat')){const h=$('#home');h.classList.add('out');setTimeout(()=>{app.classList.add('chat');h.classList.remove('out')},280)}
    if(!pending.appended){
@@ -708,7 +708,7 @@ async function send(q){
     pending.localMessage=hAdd('u',pending.displayMessage,{attachmentDataUrl:pending.imageDataUrl,attachmentFilename:pending.filename,requestId:pending.clientRequestId});
     pending.appended=true;
    }
-   const accepted=await answer(pending.text,false,null,pending.imageDataUrl,pending.filename,targetChat,pending.clientRequestId);
+   const accepted=await answer(pending.text,false,null,pending.imageDataUrl,pending.filename,targetChat,pending.clientRequestId,pending.effort);
    if(accepted){
     if(inp.value===inputSnapshot){inp.value='';inp.style.height='';box.classList.remove('typing')}
     if(attachment&&file===attachment){file=null;chip.classList.remove('on');fi.value=''}
@@ -893,7 +893,7 @@ const picker=(()=>{
  },{passive:true});
  sheet.addEventListener('touchcancel',()=>{dragging=false;dragStarted=false;sheet.style.transition='';sheet.style.transform='';},{passive:true});
  document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
- return {close,render,effort:()=>effort==='high'?undefined:effort};
+ return {close,render,effort:()=>effort};
 })();
 function setModel(k,quiet){model=k;try{localStorage.setItem('buben_model',k)}catch(_){}
  $('#mn').textContent=MODELS[k].n;$('#ms2').textContent=MODELS[k].s;$('#mi').innerHTML=ICO[k];

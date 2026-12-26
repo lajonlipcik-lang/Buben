@@ -1149,6 +1149,31 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                 requested_mode = body.get("mode")
                 if requested_mode is not None and requested_mode != mode:
                     return self._send(409, {"error": "selected mode does not match this chat"})
+                effort = body.get("effort", "high")
+                if not isinstance(effort, str) or effort not in {"low", "medium", "high", "very_high", "maximum"}:
+                    return self._send(400, {"error": "unsupported effort level"})
+                effort_guidance = {
+                    "low": (
+                        "Отвечай кратко и сосредоточься на главном. Сохраняй точность и безопасность.",
+                        "Keep the answer concise and focus on the essentials. Preserve accuracy and safety.",
+                    ),
+                    "medium": (
+                        "Дай сбалансированный ответ: достаточно деталей для решения задачи, без лишних отступлений.",
+                        "Give a balanced answer with enough detail to solve the task and no unnecessary digressions.",
+                    ),
+                    "high": (
+                        "Тщательно проверь ключевые предположения и включи важные нюансы задачи.",
+                        "Carefully check key assumptions and include the important nuances of the task.",
+                    ),
+                    "very_high": (
+                        "Основательно проверь предпосылки, альтернативы и существенные крайние случаи. Покажи выводы, но не скрытую цепочку рассуждений.",
+                        "Thoroughly check assumptions, alternatives, and meaningful edge cases. Show conclusions, not hidden chain-of-thought.",
+                    ),
+                    "maximum": (
+                        "Для сложной задачи проведи максимально тщательную проверку фактов, расчётов и крайних случаев. В ответе дай выводы и обоснование, но не скрытую цепочку рассуждений.",
+                        "For a complex task, check facts, calculations, and edge cases as carefully as possible. Give conclusions and rationale, not hidden chain-of-thought.",
+                    ),
+                }
                 started = time.monotonic()
                 status = "error"
                 generated_at = None
@@ -1190,15 +1215,21 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                         "При ошибке объясняй причину и показывай исправленный вариант."
                     )
                     if answer is None:
+                        language_hint = (
+                            hint + " Respond in English."
+                            if body.get("language") == "en" else
+                            hint + " Отвечай на русском языке."
+                            if body.get("language") == "ru" else hint
+                        )
+                        effort_hint = effort_guidance[effort][1 if body.get("language") == "en" else 0]
                         answer = responder.generate_reply(
                             user_message, miniapp=True, context=context, learned_examples=shared_examples,
                             image_data_url=image_data_url,
                             cancel_event=generation_event,
-                            observations=shared_observations, interaction_hint=(
-                                hint + " Respond in English." if body.get("language") == "en"
-                                else hint + " Отвечай на русском языке." if body.get("language") == "ru"
-                                else hint
-                            ),
+                            observations=shared_observations,
+                            interaction_hint=language_hint + "\n" + (
+                                "Уровень усилий: " if body.get("language") != "en" else "Reasoning level: "
+                            ) + effort_hint,
                             speaker_name=(user.get("first_name") or "Пользователь"),
                             system_prompt=(
                                 CODE_SYSTEM_PROMPT if mode == "code" else
