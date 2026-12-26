@@ -842,7 +842,7 @@ document.querySelectorAll('.dlogo').forEach(i=>i.src=LOGO);
 $('#dclose').onclick=()=>drawer(false);
 const settingsScreen=$('#settings-screen');
 function openSettings(){settingsScreen.classList.add('open');settingsScreen.setAttribute('aria-hidden','false');try{$('#settings-back').focus({preventScroll:true})}catch(_){$('#settings-back').focus()}}
-function closeSettings(){clearTimeout(settingsTransitionTimer);if(settingsAnimationFrame)cancelAnimationFrame(settingsAnimationFrame);settingsAnimationFrame=0;settingsMain.hidden=false;settingsMain.inert=false;settingsMain.setAttribute('aria-hidden','false');settingsDetail.hidden=true;settingsDetail.inert=true;settingsDetail.setAttribute('aria-hidden','true');[settingsMain,settingsDetail].forEach(view=>view.classList.remove('settings-view-active','settings-view-enter-left','settings-view-enter-right','settings-view-exit-left','settings-view-exit-right'));activeSettingsPage='';settingsTitle.textContent='Настройки';settingsSubtitle.textContent='Настройте приложение под себя';settingsScreen.classList.remove('open');settingsScreen.setAttribute('aria-hidden','true')}
+function closeSettings(){settingsScreen.classList.remove('open');settingsScreen.setAttribute('aria-hidden','true')}
 $('#drawer-settings').onclick=()=>{drawer(false);openSettings()};
 $('#settings-back').onclick=closeSettings;
 settingsScreen.addEventListener('click',e=>{if(e.target===settingsScreen)closeSettings()});
