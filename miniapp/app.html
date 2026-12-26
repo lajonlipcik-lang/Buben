@@ -446,7 +446,7 @@ html.buben-background *,html.buben-background *::before,html.buben-background *:
   <div id="hist"></div>
   <div class="dlegal"><button id="lt" type="button">Условия использования</button><i>·</i><button id="lp" type="button">Политика конфиденциальности</button></div>
   <div class="dby"><b>Aether</b> × Telegram</div>
-  <div class="dversion">1.1.6</div>
+  <div class="dversion">1.1.7</div>
  </aside>
 
  <header id="homeTop">
@@ -849,9 +849,29 @@ const picker=(()=>{
   else if(level){effort=level;try{localStorage.setItem('buben_effort',level)}catch(_){}page='';render()}
   else if(m){pickModel(m);render();setTimeout(close,180)}
  });
- let y=0;const head=q('.mpk-head');
- head.addEventListener('touchstart',e=>{y=e.touches[0].clientY},{passive:true});
- head.addEventListener('touchend',e=>{if(e.changedTouches[0].clientY-y>60)close()},{passive:true});
+ /* Drag the entire sheet down to dismiss, while preserving taps and list scrolling. */
+ const sheet=q('.mpk-sheet');
+ let dragY=0,dragging=false,dragAllowed=false;
+ sheet.addEventListener('touchstart',e=>{
+  if(!root.classList.contains('open')||e.touches.length!==1)return;
+  dragY=e.touches[0].clientY;dragging=true;
+  const pageEl=e.target.closest('.mpk-page');
+  dragAllowed=!pageEl||pageEl.scrollTop<=0;
+  sheet.style.transition='none';
+ },{passive:true});
+ sheet.addEventListener('touchmove',e=>{
+  if(!dragging||!dragAllowed||e.touches.length!==1)return;
+  const dy=e.touches[0].clientY-dragY;
+  if(dy>0){if(e.cancelable)e.preventDefault();sheet.style.transform='translateY('+dy+'px)'}
+ },{passive:false});
+ sheet.addEventListener('touchend',e=>{
+  if(!dragging)return;
+  const dy=e.changedTouches[0].clientY-dragY;dragging=false;
+  sheet.style.transition='';
+  if(dragAllowed&&dy>90){sheet.style.transform='';close()}
+  else sheet.style.transform='';
+ },{passive:true});
+ sheet.addEventListener('touchcancel',()=>{dragging=false;sheet.style.transition='';sheet.style.transform='';},{passive:true});
  document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
  return {close,render,effort:()=>effort==='high'?undefined:effort};
 })();
