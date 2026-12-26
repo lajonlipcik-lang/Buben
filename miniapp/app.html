@@ -422,8 +422,9 @@ html.buben-background *,html.buben-background *::before,html.buben-background *:
 .mpk-dim{background:rgba(0,0,0,.58)}
 .mpk-head:before{background:#555}
 /* Spacious, branded picker inspired by the reference sheet. */
-.mpk-sheet{height:calc(100% - env(safe-area-inset-top,0px) - 12px);max-height:calc(100% - env(safe-area-inset-top,0px) - 12px);border-radius:30px 30px 0 0;transition:transform .42s cubic-bezier(.2,.9,.22,1)}
-.mpk-dim{backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);transition:opacity .32s ease,backdrop-filter .32s ease}
+#mpk{transition:visibility .52s}
+.mpk-sheet{height:calc(100% - env(safe-area-inset-top,0px) - 12px);max-height:calc(100% - env(safe-area-inset-top,0px) - 12px);border-radius:30px 30px 0 0;transition:transform .52s cubic-bezier(.22,1,.36,1)}
+.mpk-dim{backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);transition:opacity .4s ease,backdrop-filter .4s ease}
 .mpk-head{height:78px}
 .mpk-head:before{top:8px;width:38px;height:4px;background:rgba(255,255,255,.22)!important}
 #mpk .mpk-x{width:42px;height:42px;top:19px;border:1px solid rgba(255,255,255,.07);transition:transform .2s ease,background .2s ease}
@@ -437,6 +438,10 @@ html.buben-background *,html.buben-background *::before,html.buben-background *:
 .mpk-row small{margin-top:4px;font-size:13px;font-weight:500;line-height:1.35;color:rgba(235,235,242,.58)!important}
 .mpk-row svg.ok{width:22px;height:22px;padding:1px;border-radius:50%;background:none;color:var(--blue)!important;stroke-width:2.3}
 .mpk-row em{padding:3px 7px;background:rgba(255,255,255,.075);color:rgba(255,255,255,.66);font-size:10px;letter-spacing:.3px}
+.mpk-row em.effort-recommended{margin-left:9px;background:rgba(255,255,255,.09);color:rgba(255,255,255,.62);font-size:11px;letter-spacing:0}
+.mpk-row em.effort-max{display:inline-flex;align-items:center;margin-top:6px;margin-left:0;background:rgba(255,174,42,.13);color:#f0ad36;font-size:11px;letter-spacing:0}
+.mpk-row em.effort-max svg{width:14px;height:14px;margin-right:5px;color:currentColor}
+.mpk-effort-note{margin:12px 18px 0;color:rgba(235,235,242,.58);font-size:14px;line-height:1.5}
 @media(prefers-reduced-motion:reduce){.mpk-sheet,.mpk-track,.mpk-dim,#mpk .mpk-row,#mpk .mpk-x{transition:none!important}.mpk-dim{backdrop-filter:none;-webkit-backdrop-filter:none}}
 </style>
 
@@ -833,7 +838,7 @@ function pickModel(k){if(k===model)return;const v=inp.value;setModel(k);reset();
 /* Новая панель выбора моделей из отдельного интерфейса. */
 const picker=(()=>{
  const MAIN=['man','code','human','base'];
- const LV={low:['Низкий','Low'],medium:['Средний','Medium'],high:['Высокий','High']};
+ const LV={low:['Низкий','Low'],medium:['Средний','Medium'],high:['Высокий','High'],very_high:['Сверхвысокий','Very high'],maximum:['Максимальный','Maximum']};
  let effort='high';try{const v=localStorage.getItem('buben_effort');if(LV[v])effort=v}catch(_){}
  const t=(ru,en)=>uiLanguage==='en'?en:ru,lv=k=>t(...LV[k]);
  const CK='<svg class="ok" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>',GO='<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>';
@@ -848,7 +853,7 @@ const picker=(()=>{
  function render(){
   main.innerHTML='<div class="mpk-card">'+MAIN.map(row).join('')+'</div>'
    +link('effort',t('Усилия','Effort'),lv(effort));
-  if(page)sub.innerHTML='<div class="mpk-card">'+Object.keys(LV).map(k=>'<button type="button" class="mpk-row'+(k===effort?' selected':'')+'" data-e="'+k+'"><span>'+lv(k)+'</span>'+(k===effort?CK:'')+'</button>').join('')+'</div>';
+  if(page)sub.innerHTML='<div class="mpk-card">'+Object.keys(LV).map(k=>'<button type="button" class="mpk-row'+(k===effort?' selected':'')+'" data-e="'+k+'"><span>'+lv(k)+(k==='medium'?'<em class="effort-recommended">'+t('Рекомендуется','Recommended')+'</em>':'')+(k==='maximum'?'<small><em class="effort-max"><svg viewBox="0 0 24 24"><path d="M12 3 2.8 19a1.5 1.5 0 0 0 1.3 2.2h15.8a1.5 1.5 0 0 0 1.3-2.2L12 3Z"/><path d="M12 9v5m0 3h.01"/></svg>'+t('Для самых сложных задач','For the hardest tasks')+'</em></small>':'')+'</span>'+(k===effort?CK:'')+'</button>').join('')+'</div><p class="mpk-effort-note">'+t('Средний уровень подходит для большинства задач. Выбирайте более высокий уровень для сложных запросов.','Medium is suitable for most tasks. Choose a higher level for more complex requests.')+'</p>';
   else sub.innerHTML='';
   title.textContent=page?t('Усилия','Effort'):t('Модель','Model');
   x.innerHTML=page?BACK:X;x.setAttribute('aria-label',page?t('Назад','Back'):t('Закрыть','Close'));
