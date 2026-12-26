@@ -424,9 +424,13 @@ html.buben-background *,html.buben-background *::before,html.buben-background *:
  <section id="settings-screen" aria-hidden="true" aria-labelledby="settings-title">
   <header class="settings-head"><button class="settings-back" id="settings-back" type="button" aria-label="Назад"><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button><div><h2 id="settings-title">Настройки</h2><p>Выберите язык приложения</p></div></header>
   <div class="settings-content">
-   <section class="settings-group settings-language-group"><h3>Язык</h3>
-    <div class="settings-language-switch" id="settings-language-switch" role="group" aria-label="Язык интерфейса"><i class="settings-language-drop" id="settings-language-drop" aria-hidden="true"></i><button class="settings-language-option" type="button" data-language="ru" aria-pressed="false">Русский</button><button class="settings-language-option" type="button" data-language="en" aria-pressed="false">English</button></div>
-   </section>
+   <section class="settings-language-group" aria-labelledby="settings-language-title">
+     <h3 id="settings-language-title">Язык</h3>
+     <div class="settings-language-switch" id="settings-language-switch" role="group" aria-label="Язык интерфейса">
+      <button class="settings-language-option" type="button" data-language="ru" aria-pressed="false">Русский</button>
+      <button class="settings-language-option" type="button" data-language="en" aria-pressed="false">English</button>
+     </div>
+    </section>
   </div>
  </section>
  <div id="modal"><div class="sheet">
@@ -968,76 +972,31 @@ renderHist();setModel(model,true);refreshChats().catch(error=>{console.error(err
 #photo-close:hover,#photo-close:focus-visible{background:#45454b;outline:2px solid rgba(255,255,255,.65);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){#photo-viewer{transition:none}#hl.anim{transition:none!important}}
 
-/* Language selector: match the solid, restrained model picker style. */
-.settings-language-switch{
-  padding:6px;
-  gap:4px;
-  border-radius:16px;
-  background:linear-gradient(145deg,#29292e,#202024 64%,#26262b);
-  border:1px solid rgba(255,255,255,.13);
-  box-shadow:0 12px 32px rgba(0,0,0,.38),inset 0 1px rgba(255,255,255,.08);
-  -webkit-backdrop-filter:none;
-  backdrop-filter:none;
-}
-.settings-language-switch::before{content:none}
-.settings-language-drop{
-  top:6px;
-  bottom:6px;
-  left:6px;
-  width:calc(50% - 8px);
-  border:1px solid rgba(255,255,255,.1);
-  border-radius:12px;
-  background:rgba(255,255,255,.13);
-  -webkit-backdrop-filter:none;
-  backdrop-filter:none;
-  box-shadow:inset 0 1px rgba(255,255,255,.24),0 3px 10px rgba(0,0,0,.2);
-}
-.settings-language-drop::after{content:none}
-#settings-language-switch:active .settings-language-drop{
-  background:rgba(255,255,255,.13);
-  box-shadow:inset 0 1px rgba(255,255,255,.24),0 3px 10px rgba(0,0,0,.2);
-}
-.settings-language-option{
-  min-height:42px;
-  border-radius:12px;
-  color:#aeb0b8;
-  font-weight:550;
-}
-.settings-language-option.selected{color:#fff}
-
-.settings-language-group{padding:12px 14px 14px}
-.settings-language-group h3{
-  display:block;
-  width:100%;
-  margin:0 0 15px;
-  text-align:center;
-  color:#f0f0f3;
-  font-size:15px;
-  line-height:1.25;
-  font-weight:600;
-  letter-spacing:.01em;
-}
+/* Compact language section, visually quiet like a simple settings row. */
+.settings-language-group{margin:34px 0 0;padding:0 2px;background:none;border:0;border-radius:0}
+.settings-language-group h3{margin:0 0 9px;color:#aeb0b8;font-size:12px;line-height:1.3;font-weight:550;letter-spacing:0}
+.settings-language-switch{display:flex;align-items:center;gap:6px;padding:0;border:0;border-radius:0;background:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+.settings-language-option{flex:0 1 auto;min-width:88px;min-height:34px;padding:7px 13px;border:1px solid rgba(255,255,255,.09);border-radius:10px;background:rgba(255,255,255,.035);color:#aeb0b8;font-size:12px;font-weight:500;text-align:center;transition:background-color .16s ease,border-color .16s ease,color .16s ease;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.settings-language-option.selected{color:#fff;background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.2)}
+.settings-language-option:active{transform:scale(.98)}
+@media(hover:hover) and (pointer:fine){.settings-language-option:hover{background:rgba(255,255,255,.08)}.settings-language-option.selected:hover{background:rgba(255,255,255,.14)}}
 </style>
 <script>
 (function(){
  const tr={'Бубен':'Buben','Поведение Buben':'Buben behaviour','Предпочтения общения':'Conversation preferences','Взаимодействие':'Interaction','Эффекты и отклик':'Effects and feedback','Память и данные':'Memory and data','История и сохранённые данные':'History and saved data','О приложении':'About','Информация о Buben':'About Buben','Стиль и параметры ответов':'Response style and preferences','Анимации, звук и отклик':'Animations, sound and feedback','Документы и управление данными':'Documents and data controls','Уменьшить анимации':'Reduce animations','Отключить часть движений и переходов':'Reduce some motion and transitions','Увеличенный текст чата':'Larger chat text','Сделать сообщения немного крупнее':'Make messages slightly larger','Длина ответов':'Response length','Предпочтительный объём объяснений':'Preferred level of detail','Короткие':'Short','Обычные':'Normal','Подробные':'Detailed','Стиль общения':'Conversation style','Тон ответов Buben':'Buben response tone','Сбалансированный':'Balanced','Дружелюбный':'Friendly','Сдержанный':'Formal','Звуки интерфейса':'Interface sounds','Звуковые сигналы при действиях':'Sounds for interface actions','Тактильный отклик':'Haptic feedback','Лёгкая вибрация при поддержке устройством':'Light vibration when supported','Очистить историю чатов':'Clear chat history','Удаление истории необратимо. Отдельные чаты также можно удалить в боковом меню.':'Deleting history cannot be undone. You can also delete individual chats from the side menu.','История переписок хранится в аккаунте и синхронизируется с сервером.':'Chat history is stored in your account and synced with the server.','Buben — персональный помощник в Telegram.':'Buben is a personal assistant in Telegram.','Новый чат':'New chat','Настройки':'Settings','Настройте приложение под себя':'Personalize your app','Язык интерфейса':'App language','Язык':'Language','Выберите язык меню и элементов приложения.':'Choose the language used in menus and app controls.','Язык приложения':'App language','Конфиденциальность':'Privacy','Документы и информация о данных.':'Documents and data information.','Показать уведомление о данных':'Show the data notice again','Мини-приложение Telegram':'Telegram Mini App','Язык и параметры приложения':'Language and app preferences','Назад':'Back','Условия использования':'Terms of Use','Политика конфиденциальности':'Privacy Policy','Фото':'Photo','Файл':'File','Отправить':'Send','Отмена':'Cancel','История':'History','Пока нет чатов':'No chats yet','Очистить':'Clear','Точно?':'Are you sure?','Думаю над ответом':'Thinking','Бот':'Bot','Живой':'Human','Код':'Code','Перед началом работы':'Before you begin','Мы проанализировали историю общения и временно отключили отправку сообщений, голосовой ввод и вложения.':'We have reviewed the conversation history and temporarily disabled messaging, voice input and attachments.','Считаете, что это ошибка? Напишите в поддержку, и мы проверим решение.':'If you think this is a mistake, contact support and we will review the decision.'};
  const enToRu=Object.fromEntries(Object.entries(tr).map(([ru,en])=>[en,ru]));
  const settingsLogo=$('#settings-screen .settings-logo');if(settingsLogo)settingsLogo.src=LOGO;
- const languageSwitch=$('#settings-language-switch'),languageDrop=$('#settings-language-drop');
- const languageOptions=[...document.querySelectorAll('.settings-language-option[data-language]')];
- let switchX=0,switchV=0,scaleX=1,scaleY=1,scaleVX=0,scaleVY=0,targetX=0,targetScaleX=1,targetScaleY=1,frame=0,lastFrame=0,pointerActive=false,pointerMoved=false,pointerStartX=0,grabOffset=0,lastPointerX=0,lastPointerTime=0,pointerSpeed=0,lastRawX=0;
- const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
- function languageGeometry(){const r=languageSwitch.getBoundingClientRect(),cs=getComputedStyle(languageSwitch),bl=parseFloat(cs.borderLeftWidth)||0,pl=parseFloat(cs.paddingLeft)||0,pr=parseFloat(cs.paddingRight)||0,br=parseFloat(cs.borderRightWidth)||0,w=Math.max(0,(r.width-bl-br-pl-pr)/2),a=languageOptions[0].getBoundingClientRect(),b=languageOptions[1].getBoundingClientRect(),firstCenter=a.left+a.width/2;languageDrop.style.left=(firstCenter-r.left-bl-w/2)+'px';languageDrop.style.width=w+'px';return{firstCenter,step:Math.max(0,b.left+b.width/2-firstCenter),dropWidth:w}}
- function languageStep(){return languageGeometry().step}
- function setLanguageTransform(){const g=languageGeometry(),sx=clamp(scaleX,1,Math.min(1.2,1+12/Math.max(g.dropWidth,1))),sy=Math.max(.9,scaleY),extra=g.dropWidth*(sx-1)/2,tx=clamp(switchX,-6+extra,g.step+6-extra);languageDrop.style.transform='translateX('+tx.toFixed(2)+'px) scaleX('+sx.toFixed(3)+') scaleY('+sy.toFixed(3)+')'}
- function spring(pos,vel,target,dt){vel+=((target-pos)*300-vel*20)*dt;pos+=vel*dt;return[pos,vel]}
- function animateLanguageDrop(now){frame=0;const dt=lastFrame?clamp((now-lastFrame)/1000,.001,.032):.016;lastFrame=now;
-  [switchX,switchV]=spring(switchX,switchV,targetX,dt);[scaleX,scaleVX]=spring(scaleX,scaleVX,targetScaleX,dt);[scaleY,scaleVY]=spring(scaleY,scaleVY,targetScaleY,dt);setLanguageTransform();
-  if(pointerActive||Math.abs(switchX-targetX)>.12||Math.abs(switchV)>.8||Math.abs(scaleX-targetScaleX)>.003||Math.abs(scaleY-targetScaleY)>.003||Math.abs(scaleVX)>.015||Math.abs(scaleVY)>.015)frame=requestAnimationFrame(animateLanguageDrop);else lastFrame=0}
- function wakeLanguageSpring(){if(!frame)frame=requestAnimationFrame(animateLanguageDrop)}
- function setDropTarget(language){targetX=(language==='en'?1:0)*languageStep();wakeLanguageSpring()}
- function syncSettings(){languageOptions.forEach(option=>{const selected=option.dataset.language===uiLanguage;option.classList.toggle('selected',selected);option.setAttribute('aria-pressed',String(selected))});languageSwitch.setAttribute('aria-label',uiLanguage==='en'?'Interface language':'Язык интерфейса');if(!pointerActive)setDropTarget(uiLanguage)}
- function translateRoot(root,language){if(!root)return;const map=language==='en'?tr:enToRu;const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let node;while(node=walker.nextNode()){if(!node.parentElement||node.parentElement.closest('script,style,#msgs,#hist,#lb,#hp,#hg,.tx,.cb'))continue;const value=node.nodeValue.trim();if(Object.prototype.hasOwnProperty.call(map,value))node.nodeValue=node.nodeValue.replace(value,map[value])}}
+ const languageSwitch=$('#settings-language-switch');
+  const languageOptions=[...document.querySelectorAll('.settings-language-option[data-language]')];
+  function syncSettings(){
+   languageOptions.forEach(option=>{
+    const selected=option.dataset.language===uiLanguage;
+    option.classList.toggle('selected',selected);
+    option.setAttribute('aria-pressed',String(selected));
+   });
+   languageSwitch.setAttribute('aria-label',uiLanguage==='en'?'Interface language':'Язык интерфейса');
+  }
+  function translateRoot(root,language){if(!root)return;const map=language==='en'?tr:enToRu;const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let node;while(node=walker.nextNode()){if(!node.parentElement||node.parentElement.closest('script,style,#msgs,#hist,#lb,#hp,#hg,.tx,.cb'))continue;const value=node.nodeValue.trim();if(Object.prototype.hasOwnProperty.call(map,value))node.nodeValue=node.nodeValue.replace(value,map[value])}}
  function applyLanguage(language){uiLanguage=language==='en'?'en':'ru';try{localStorage.setItem('buben_language',uiLanguage)}catch(_){}document.documentElement.lang=uiLanguage;
   translateRoot($('#app'),uiLanguage);translateRoot($('#consent-gate'),uiLanguage);
   const english=uiLanguage==='en',consent=$('#consent-card');
@@ -1047,14 +1006,8 @@ renderHist();setModel(model,true);refreshChats().catch(error=>{console.error(err
   updateModelDescriptions();const short=english?{base:'Bot',human:'Human',man:'Man',code:'Code'}:{base:'Бот',human:'Живой',man:'Man',code:'Код'};$('#ms2').textContent=short[model]||short.base;if(cur?.model){const entry=MODELS[cur.model]||MODELS.base;$('#ct').innerHTML='<b>'+entry.n+'</b><small>'+short[cur.model]+'</small>'}
   renderHist();syncSettings();document.documentElement.classList.remove('lang-pending')}
  function selectLanguage(language){if(language!==uiLanguage)applyLanguage(language);else syncSettings()}
- syncSettings();
- languageOptions.forEach(option=>option.addEventListener('click',event=>{if(event.detail===0)selectLanguage(option.dataset.language)}));
- languageSwitch.addEventListener('pointerdown',event=>{if(event.button!==undefined&&event.button>0)return;event.preventDefault();const g=languageGeometry();pointerActive=true;pointerMoved=false;pointerStartX=event.clientX;grabOffset=event.clientX-(g.firstCenter+switchX);lastPointerX=event.clientX;lastPointerTime=performance.now();pointerSpeed=0;targetScaleX=1.08;targetScaleY=1.08;try{languageSwitch.setPointerCapture(event.pointerId)}catch(_){}wakeLanguageSpring()});
- languageSwitch.addEventListener('pointermove',event=>{if(!pointerActive)return;const now=performance.now(),dt=Math.max(1,now-lastPointerTime),dx=event.clientX-lastPointerX;pointerSpeed=clamp(dx/dt*1000,-1800,1800);if(Math.abs(event.clientX-pointerStartX)>2)pointerMoved=true;lastPointerX=event.clientX;lastPointerTime=now;const g=languageGeometry(),raw=event.clientX-grabOffset-g.firstCenter;lastRawX=raw;const stretch=clamp(Math.abs(pointerSpeed)/1800,0,.17),maxScaleX=Math.min(1.2,1+12/Math.max(g.dropWidth,1));targetScaleX=clamp(1+stretch,1,maxScaleX);targetScaleY=clamp(1-stretch*.58,.9,1);const extra=g.dropWidth*(targetScaleX-1)/2;targetX=raw<0?raw*.2:raw>g.step?g.step+(raw-g.step)*.2:raw;targetX=clamp(targetX,-6+extra,g.step+6-extra);wakeLanguageSpring()});
- function finishLanguagePointer(event){if(!pointerActive)return;pointerActive=false;const g=languageGeometry(),raw=pointerMoved?lastRawX+pointerSpeed*.09:event.clientX-g.firstCenter,index=clamp(Math.round(raw/Math.max(g.step,1)),0,1);switchV=clamp(pointerSpeed*.18,-240,240);scaleVX=clamp(pointerSpeed/4200,-.38,.38);scaleVY=-scaleVX*.55;targetScaleX=targetScaleY=1;selectLanguage(index?'en':'ru');wakeLanguageSpring()}
- languageSwitch.addEventListener('pointerup',finishLanguagePointer);languageSwitch.addEventListener('pointercancel',finishLanguagePointer);
- window.addEventListener('resize',()=>{if(!pointerActive){switchX=targetX=(uiLanguage==='en'?1:0)*languageStep();switchV=0;setLanguageTransform()}});
- applyLanguage(uiLanguage);
+  languageOptions.forEach(option=>option.addEventListener('click',()=>selectLanguage(option.dataset.language)));
+  applyLanguage(uiLanguage);
 })();
 </script>
 <!-- Бубен: плавная клавиатура на iPhone (v2) -->
