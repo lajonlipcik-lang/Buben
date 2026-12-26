@@ -495,7 +495,7 @@ async function answer(q,regenerate=false,previous=null,imageDataUrl=null,attachm
    const data=await api('/api/chat',{method:'POST',signal:controller.signal,body:{chat_id:chat.id,message:q,regenerate,mode:chat.model,language:uiLanguage,generation_id:generationId,client_request_id:clientRequestId||undefined,image_data_url:imageDataUrl||undefined,attachment_filename:attachmentFilename||undefined}});
    if(activeGeneration?.id!==generationId||cur!==chat)return false;
    if(data.user_message_id&&chat.m.length){const user=clientRequestId?[...chat.m].reverse().find(m=>m.r==='u'&&m.requestId===clientRequestId):[...chat.m].reverse().find(m=>m.r==='u'&&!m.id);if(user&&!user.id){user.id=data.user_message_id;save()}}
-   th.remove();busy(false);const txt=data.answer,d=mkAns(txt,false,data.message_id);if(regenerate&&previous){chat.m.pop();previous.remove()}hAdd('a',txt,{messageId:data.message_id});msgs.appendChild(d);stream(d.querySelector('.a'),txt,d.querySelector('.act'));msgs.scrollTop=1e5;return true;
+   th.remove();busy(false);const txt=data.answer,d=mkAns(txt,false,data.message_id);if(regenerate&&previous){chat.m.pop();previous.remove()}hAdd('a',txt,{messageId:data.message_id,requestId:clientRequestId||undefined});msgs.appendChild(d);stream(d.querySelector('.a'),txt,d.querySelector('.act'));msgs.scrollTop=1e5;return true;
   }catch(error){if(error.name==='AbortError'||activeGeneration?.id!==generationId||cur!==chat)return false;th.remove();busy(false);if(error.age_restricted){applyAgeRestriction()}else if(error.limit_reached){const note=document.createElement('div');note.className='limit-note';note.innerHTML='<img class="limit-note-mark" src="/apple-touch-icon.png" alt="" aria-hidden="true"><span class="limit-note-text">Вы превысили лимит</span>';msgs.appendChild(note)}else{const d=mkAns('Не удалось получить ответ: '+error.message,true);msgs.appendChild(d)}msgs.scrollTop=1e5;return false}
   finally{if(activeGeneration?.id===generationId)activeGeneration=null}
  }
@@ -700,6 +700,8 @@ async function openChat(c){if(activeGeneration)cancelGeneration();clearTimeout(T
  try{
   const data=await api('/api/chats/'+c.id);const saved=data.chat;
   cur={id:saved.id,title:saved.title,model:saved.model,m:saved.messages.map(m=>({r:m.role==='user'?'u':'a',t:m.content,id:m.id,rating:m.rating,attachmentDataUrl:m.attachment_data_url,attachmentFilename:m.attachment_filename,requestId:m.client_request_id}))};
+  const completedRequests=new Set(cur.m.filter(m=>m.r==='a'&&m.requestId).map(m=>m.requestId));
+  for(const [key,pending] of pendingSends){if(pending.chatId===cur.id&&completedRequests.has(pending.clientRequestId))pendingSends.delete(key)}
   setModel(MODELS[cur.model]?cur.model:'base',true);msgs.innerHTML='';
   cur.m.forEach(m=>{if(m.r==='u')msgs.appendChild(makeUserMessage(m));else msgs.appendChild(mkAns(m.t,true,m.id,m.rating))});
   app.classList.add('chat');drawer(false);renderHist();msgs.scrollTop=1e5;
