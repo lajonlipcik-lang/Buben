@@ -378,16 +378,7 @@ html.buben-background *,html.buben-background *::before,html.buben-background *:
   <div class="dh"><div class="brand"><img class="dlogo" alt=""><div><b>Бубен</b></div></div><button class="ib" id="dclose"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <button class="newchat" id="newChat"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Новый чат</button>
   <div id="hist"></div>
-  <button class="drawer-settings" id="drawer-settings" type="button">
-   <span class="drawer-gear"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width:48%;height:48%;display:block" aria-hidden="true">
-    <path d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.325.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 0 1 1.37.49l1.296 2.247a1.125 1.125 0 0 1-.26 1.431l-1.003.827c-.293.241-.438.613-.43.992a7.723 7.723 0 0 1 0 .255c-.008.378.137.75.43.991l1.004.827c.424.35.534.955.26 1.43l-1.298 2.247a1.125 1.125 0 0 1-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.47 6.47 0 0 1-.22.128c-.331.183-.581.495-.644.869l-.213 1.281c-.09.543-.56.94-1.11.94h-2.594c-.55 0-1.019-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 0 1-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 0 1-1.369-.49l-1.297-2.247a1.125 1.125 0 0 1 .26-1.431l1.004-.827c.292-.24.437-.613.43-.991a6.932 6.932 0 0 1 0-.255c.007-.38-.138-.751-.43-.992l-1.004-.827a1.125 1.125 0 0 1-.26-1.43l1.297-2.247a1.125 1.125 0 0 1 1.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.086.22-.128.332-.183.582-.495.644-.869l.214-1.28Z"/>
-    <circle cx="12" cy="12" r="3"/>
-   </svg></span>
-   <span class="drawer-settings-copy"><b>Настройки</b><small>Язык и параметры приложения</small></span>
-   <svg class="drawer-chevron" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
-  </button>
-  <div class="dlegal"><button id="lt">Условия использования</button><i>·</i><button id="lp">Политика конфиденциальности</button></div>
-  <div class="dby"><b>Aether</b> × Telegram</div>
+
  </aside>
 
  <header id="homeTop">
@@ -421,18 +412,7 @@ html.buben-background *,html.buben-background *::before,html.buben-background *:
  </div>
  
  <div id="lmodal"><div class="sheet"><button class="x" id="lx"><svg viewBox="0 0 24 24" style="width:18px;height:18px"><path d="M6 6l12 12M18 6L6 18"/></svg></button><h3 id="lh"></h3><div id="lb"></div></div></div>
- <section id="settings-screen" aria-hidden="true" aria-labelledby="settings-title">
-  <header class="settings-head"><button class="settings-back" id="settings-back" type="button" aria-label="Назад"><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button><div><h2 id="settings-title">Настройки</h2><p>Выберите язык приложения</p></div></header>
-  <div class="settings-content">
-   <section class="settings-language-group" aria-labelledby="settings-language-title">
-     <h3 id="settings-language-title">Язык</h3>
-     <div class="settings-language-switch" id="settings-language-switch" role="group" aria-label="Язык интерфейса">
-      <button class="settings-language-option" type="button" data-language="ru" aria-pressed="false">Русский</button>
-      <button class="settings-language-option" type="button" data-language="en" aria-pressed="false">English</button>
-     </div>
-    </section>
-  </div>
- </section>
+
  <div id="modal"><div class="sheet">
   <button class="x" id="mx"><svg viewBox="0 0 24 24" style="width:18px;height:18px"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   <h3 id="rh"></h3><p id="rp"></p><div id="opts"></div>
@@ -844,15 +824,10 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 /* боковое меню */
 document.querySelectorAll('.dlogo').forEach(i=>i.src=LOGO);
 $('#dclose').onclick=()=>drawer(false);
-const settingsScreen=$('#settings-screen');
-function openSettings(){settingsScreen.classList.add('open');settingsScreen.setAttribute('aria-hidden','false');try{$('#settings-back').focus({preventScroll:true})}catch(_){$('#settings-back').focus()}}
-function closeSettings(){settingsScreen.classList.remove('open');settingsScreen.setAttribute('aria-hidden','true')}
-$('#drawer-settings').onclick=()=>{drawer(false);openSettings()};
-$('#settings-back').onclick=closeSettings;
-settingsScreen.addEventListener('click',e=>{if(e.target===settingsScreen)closeSettings()});
+
 {let tx=0,ty0=0;dr.addEventListener('touchstart',e=>{tx=e.touches[0].clientX;ty0=e.touches[0].clientY},{passive:true});
  dr.addEventListener('touchend',e=>{const t=e.changedTouches[0];if(t.clientX-tx<-60&&Math.abs(t.clientY-ty0)<50)drawer(false)},{passive:true})}
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){drawer(false);closeSettings();closePop();cm()}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){drawer(false);closePop();cm()}});
 /* юридические тексты */
 const LEGAL={
  t:['Условия использования',`<p>Бубен — чат-помощник. Все ответы формируются по заранее заданным правилам внутри приложения. Buben Bot не использует нейросеть.</p>
@@ -1015,17 +990,6 @@ renderHist();setModel(model,true);refreshChats().catch(error=>{console.error(err
 (function(){
  const tr={'Бубен':'Buben','Поведение Buben':'Buben behaviour','Предпочтения общения':'Conversation preferences','Взаимодействие':'Interaction','Эффекты и отклик':'Effects and feedback','Память и данные':'Memory and data','История и сохранённые данные':'History and saved data','О приложении':'About','Информация о Buben':'About Buben','Стиль и параметры ответов':'Response style and preferences','Анимации, звук и отклик':'Animations, sound and feedback','Документы и управление данными':'Documents and data controls','Уменьшить анимации':'Reduce animations','Отключить часть движений и переходов':'Reduce some motion and transitions','Увеличенный текст чата':'Larger chat text','Сделать сообщения немного крупнее':'Make messages slightly larger','Длина ответов':'Response length','Предпочтительный объём объяснений':'Preferred level of detail','Короткие':'Short','Обычные':'Normal','Подробные':'Detailed','Стиль общения':'Conversation style','Тон ответов Buben':'Buben response tone','Сбалансированный':'Balanced','Дружелюбный':'Friendly','Сдержанный':'Formal','Звуки интерфейса':'Interface sounds','Звуковые сигналы при действиях':'Sounds for interface actions','Тактильный отклик':'Haptic feedback','Лёгкая вибрация при поддержке устройством':'Light vibration when supported','Очистить историю чатов':'Clear chat history','Удаление истории необратимо. Отдельные чаты также можно удалить в боковом меню.':'Deleting history cannot be undone. You can also delete individual chats from the side menu.','История переписок хранится в аккаунте и синхронизируется с сервером.':'Chat history is stored in your account and synced with the server.','Buben — персональный помощник в Telegram.':'Buben is a personal assistant in Telegram.','Новый чат':'New chat','Настройки':'Settings','Настройте приложение под себя':'Personalize your app','Язык интерфейса':'App language','Язык':'Language','Выберите язык меню и элементов приложения.':'Choose the language used in menus and app controls.','Язык приложения':'App language','Конфиденциальность':'Privacy','Документы и информация о данных.':'Documents and data information.','Показать уведомление о данных':'Show the data notice again','Мини-приложение Telegram':'Telegram Mini App','Язык и параметры приложения':'Language and app preferences','Назад':'Back','Условия использования':'Terms of Use','Политика конфиденциальности':'Privacy Policy','Фото':'Photo','Файл':'File','Отправить':'Send','Отмена':'Cancel','История':'History','Пока нет чатов':'No chats yet','Очистить':'Clear','Точно?':'Are you sure?','Думаю над ответом':'Thinking','Бот':'Bot','Живой':'Human','Код':'Code','Перед началом работы':'Before you begin','Мы проанализировали историю общения и временно отключили отправку сообщений, голосовой ввод и вложения.':'We have reviewed the conversation history and temporarily disabled messaging, voice input and attachments.','Считаете, что это ошибка? Напишите в поддержку, и мы проверим решение.':'If you think this is a mistake, contact support and we will review the decision.'};
  const enToRu=Object.fromEntries(Object.entries(tr).map(([ru,en])=>[en,ru]));
- const settingsLogo=$('#settings-screen .settings-logo');if(settingsLogo)settingsLogo.src=LOGO;
- const languageSwitch=$('#settings-language-switch');
-  const languageOptions=[...document.querySelectorAll('.settings-language-option[data-language]')];
-  function syncSettings(){
-   languageOptions.forEach(option=>{
-    const selected=option.dataset.language===uiLanguage;
-    option.classList.toggle('selected',selected);
-    option.setAttribute('aria-pressed',String(selected));
-   });
-   languageSwitch.setAttribute('aria-label',uiLanguage==='en'?'Interface language':'Язык интерфейса');
-  }
   function translateRoot(root,language){if(!root)return;const map=language==='en'?tr:enToRu;const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let node;while(node=walker.nextNode()){if(!node.parentElement||node.parentElement.closest('script,style,#msgs,#hist,#lb,#hp,#hg,.tx,.cb'))continue;const value=node.nodeValue.trim();if(Object.prototype.hasOwnProperty.call(map,value))node.nodeValue=node.nodeValue.replace(value,map[value])}}
  function applyLanguage(language){uiLanguage=language==='en'?'en':'ru';try{localStorage.setItem('buben_language',uiLanguage)}catch(_){}document.documentElement.lang=uiLanguage;
   translateRoot($('#app'),uiLanguage);translateRoot($('#consent-gate'),uiLanguage);
@@ -1034,9 +998,7 @@ renderHist();setModel(model,true);refreshChats().catch(error=>{console.error(err
   $('#inp').placeholder=english?'Ask Buben':'Спросите Бубен';$('#settings-back').setAttribute('aria-label',english?'Back':'Назад');$('#settings-language-switch').setAttribute('aria-label',english?'Interface language':'Язык интерфейса');$('#newTop').setAttribute('aria-label',english?'New chat':'Новый чат');$('#photo-viewer').setAttribute('aria-label',english?'Photo viewer':'Просмотр фотографии');$('#photo-close').setAttribute('aria-label',english?'Close photo':'Закрыть просмотр');document.title=english?'Buben — AI assistant':'Бубен — ИИ-помощник';
   $('#hg').textContent=english?(hr<5?'Good night':hr<12?'Good morning':hr<18?'Good afternoon':'Good evening'):(hr<5?'Доброй ночи':hr<12?'Доброе утро':hr<18?'Добрый день':'Добрый вечер');$('#hp').textContent=(english?PH_EN:PH_RU)[pi];
   updateModelDescriptions();const short=english?{base:'Bot',human:'Human',man:'Man',code:'Code'}:{base:'Бот',human:'Живой',man:'Man',code:'Код'};$('#ms2').textContent=short[model]||short.base;if(cur?.model){const entry=MODELS[cur.model]||MODELS.base;$('#ct').innerHTML='<b>'+entry.n+'</b><small>'+short[cur.model]+'</small>'}
-  renderHist();syncSettings();document.documentElement.classList.remove('lang-pending')}
- function selectLanguage(language){if(language!==uiLanguage)applyLanguage(language);else syncSettings()}
-  languageOptions.forEach(option=>option.addEventListener('click',()=>selectLanguage(option.dataset.language)));
+  renderHist();document.documentElement.classList.remove('lang-pending')}
   applyLanguage(uiLanguage);
 })();
 </script>
