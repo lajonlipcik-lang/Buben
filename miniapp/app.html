@@ -978,6 +978,9 @@ renderHist();setModel(model,true);refreshChats().catch(error=>{console.error(err
 #models button{-webkit-tap-highlight-color:transparent}
 #models button:focus-visible{background:transparent!important;outline:2px solid rgba(255,255,255,.28);outline-offset:-2px}
 #models button:active{background:transparent!important;transform:scale(.985)}
+/* Keep the original blue Buben mark unchanged in every model state. */
+#models .mi img,#model .mi img{filter:none!important;opacity:1!important;mix-blend-mode:normal!important;transform:none!important}
+#models .on .mi{background:transparent!important}
 @media(hover:hover) and (pointer:fine){#models button:hover{background:rgba(255,255,255,.08)!important;outline:none}}
 #models button.on{background:transparent!important;box-shadow:none!important}
 #models small{color:#b3b5bd!important}
