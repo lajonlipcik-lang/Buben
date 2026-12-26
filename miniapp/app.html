@@ -490,12 +490,12 @@ async function answer(q,regenerate=false,previous=null,imageDataUrl=null,attachm
   const th=document.createElement('div');th.className='think';th.innerHTML='<i></i>Думаю над ответом';msgs.appendChild(th);msgs.scrollTop=1e5;busy(true);
   try{
    await api('/api/chat/prepare',{method:'POST',signal:controller.signal,body:{generation_id:generationId}});
-   if(activeGeneration?.id!==generationId||cur!==chat)return;
+   if(activeGeneration?.id!==generationId||cur!==chat)return false;
    const data=await api('/api/chat',{method:'POST',signal:controller.signal,body:{chat_id:chat.id,message:q,regenerate,mode:chat.model,language:uiLanguage,generation_id:generationId,image_data_url:imageDataUrl||undefined,attachment_filename:attachmentFilename||undefined}});
-   if(activeGeneration?.id!==generationId||cur!==chat)return;
+   if(activeGeneration?.id!==generationId||cur!==chat)return false;
    if(data.user_message_id&&chat.m.length){const user=chat.m[chat.m.length-1];if(user.r==='u'&&!user.id){user.id=data.user_message_id;save()}}
-   th.remove();busy(false);const txt=data.answer,d=mkAns(txt,false,data.message_id);if(regenerate&&previous){chat.m.pop();previous.remove()}hAdd('a',txt,{messageId:data.message_id});msgs.appendChild(d);stream(d.querySelector('.a'),txt,d.querySelector('.act'));msgs.scrollTop=1e5;
-  }catch(error){if(error.name==='AbortError'||activeGeneration?.id!==generationId||cur!==chat)return;th.remove();busy(false);if(error.age_restricted){applyAgeRestriction()}else if(error.limit_reached){const note=document.createElement('div');note.className='limit-note';note.innerHTML='<img class="limit-note-mark" src="/apple-touch-icon.png" alt="" aria-hidden="true"><span class="limit-note-text">Вы превысили лимит</span>';msgs.appendChild(note)}else{const d=mkAns('Не удалось получить ответ: '+error.message,true);msgs.appendChild(d)}msgs.scrollTop=1e5}
+   th.remove();busy(false);const txt=data.answer,d=mkAns(txt,false,data.message_id);if(regenerate&&previous){chat.m.pop();previous.remove()}hAdd('a',txt,{messageId:data.message_id});msgs.appendChild(d);stream(d.querySelector('.a'),txt,d.querySelector('.act'));msgs.scrollTop=1e5;return true;
+  }catch(error){if(error.name==='AbortError'||activeGeneration?.id!==generationId||cur!==chat)return false;th.remove();busy(false);if(error.age_restricted){applyAgeRestriction()}else if(error.limit_reached){const note=document.createElement('div');note.className='limit-note';note.innerHTML='<img class="limit-note-mark" src="/apple-touch-icon.png" alt="" aria-hidden="true"><span class="limit-note-text">Вы превысили лимит</span>';msgs.appendChild(note)}else{const d=mkAns('Не удалось получить ответ: '+error.message,true);msgs.appendChild(d)}msgs.scrollTop=1e5;return false}
   finally{if(activeGeneration?.id===generationId)activeGeneration=null}
  }
 function cancelGeneration(){
@@ -573,7 +573,7 @@ async function send(q){
    }
    if(q.length>8000){throw new Error('Сообщение вместе с файлом должно быть не длиннее 8000 символов.')}
   }catch(error){if(activeGeneration?.id===generation.id)activeGeneration=null;busy(false);alert(error.message);return}
-  const targetModel=model;
+  const targetModel=model,inputSnapshot=inp.value;
   try{
    if(!cur){
     const created=await api('/api/chats',{method:'POST',signal:generation.controller.signal,body:{model:targetModel,title:q.slice(0,40)||'Новый чат'}});
@@ -584,11 +584,10 @@ async function send(q){
    const targetChat=cur;
    const displayMessage=imageDataUrl?q+'\n[Изображение прикреплено]':q;
    const userMessage={r:'u',t:displayMessage,attachmentDataUrl:imageDataUrl,attachmentFilename:imageDataUrl?attachment.name:''};
-   inp.value='';inp.style.height='';box.classList.remove('typing');
-   if(attachment){file=null;chip.classList.remove('on');fi.value=''}
    if(!app.classList.contains('chat')){const h=$('#home');h.classList.add('out');setTimeout(()=>{app.classList.add('chat');h.classList.remove('out')},280)}
    msgs.appendChild(makeUserMessage(userMessage));hAdd('u',displayMessage,{attachmentDataUrl:imageDataUrl,attachmentFilename:userMessage.attachmentFilename});
-   await answer(q,false,null,imageDataUrl,userMessage.attachmentFilename,targetChat);
+   const accepted=await answer(q,false,null,imageDataUrl,userMessage.attachmentFilename,targetChat);
+   if(accepted){if(inp.value===inputSnapshot){inp.value='';inp.style.height='';box.classList.remove('typing')}if(attachment&&file===attachment){file=null;chip.classList.remove('on');fi.value=''}}
   }catch(error){
    if(error.name==='AbortError'||activeGeneration?.id!==generation.id)return;
    busy(false);if(error.age_restricted){applyAgeRestriction()}else{const d=mkAns('Не удалось отправить сообщение: '+error.message,true);msgs.appendChild(d)}
