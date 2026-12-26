@@ -404,6 +404,23 @@ html.buben-background *,html.buben-background *::before,html.buben-background *:
 .mpk-row svg{width:18px;height:18px;flex:none;color:#77777c}
 .mpk-row svg.ok{color:#7aa7e9;stroke-width:2.2}
 @media(prefers-reduced-motion:reduce){.mpk-sheet,.mpk-track{transition:none}}
+
+/* Match the main Buben interface palette and typography. */
+#mpk{color:var(--text);font-family:inherit}
+.mpk-sheet{background:var(--bg)!important}
+.mpk-head b{font-family:inherit;font-size:19px;font-weight:800;letter-spacing:-.25px}
+#mpk .mpk-x{background:var(--card2)!important;color:var(--text)}
+.mpk-card{background:var(--card)!important;border:1px solid rgba(255,255,255,.035)}
+#mpk .mpk-row{font-family:inherit;font-weight:700;font-size:17px;color:var(--text)}
+.mpk-row>span{font-weight:700}
+.mpk-row small{font-family:inherit;font-size:14px;font-weight:600;color:var(--mut)}
+#mpk .mpk-row+.mpk-row:before{background:rgba(255,255,255,.075)}
+.mpk-row i{font-family:inherit;font-weight:600;color:var(--mut)}
+.mpk-row em{font-weight:700}
+.mpk-row svg{color:var(--mut)}
+.mpk-row svg.ok{color:var(--blue)}
+.mpk-dim{background:rgba(0,0,0,.58)}
+.mpk-head:before{background:#555}
 </style>
 
 </head>
