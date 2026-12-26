@@ -660,7 +660,124 @@ function renderHist(){const h=$('#hist');h.innerHTML='';
   d.append(b,e,x);h.appendChild(d)})}
 
 async function openChat(c){if(activeGeneration)cancelGeneration();clearTimeout(T);clearInterval(S);busy(false);
-  try{
+ try{
+  const data=await api('/api/chats/'+c.id);const saved=data.chat;
+  cur={id:saved.id,title:saved.title,model:saved.model,m:saved.messages.map(m=>({r:m.role==='user'?'u':'a',t:m.content,id:m.id,rating:m.rating,attachmentDataUrl:m.attachment_data_url,attachmentFilename:m.attachment_filename,requestId:m.client_request_id}))};
+  setModel(MODELS[cur.model]?cur.model:'base',true);msgs.innerHTML='';
+  cur.m.forEach(m=>{if(m.r==='u')msgs.appendChild(makeUserMessage(m));else msgs.appendChild(mkAns(m.t,true,m.id,m.rating))});
+  app.classList.add('chat');drawer(false);renderHist();msgs.scrollTop=1e5;
+ }catch(error){alert('Не удалось открыть чат: '+error.message)}
+}
+function makeUserMessage(message){
+ const bubble=document.createElement('div');bubble.className='u';
+ const text=message.attachmentDataUrl?String(message.t).replace(/\n?\[Изображение прикреплено\]$/,''):message.t;
+ if(text)bubble.appendChild(document.createTextNode(text));
+ if(message.attachmentDataUrl){
+  bubble.classList.add('photo-message');
+  const button=document.createElement('button');button.type='button';button.className='chat-photo';button.setAttribute('aria-label','Открыть отправленное фото');
+  const image=document.createElement('img');image.src=message.attachmentDataUrl;image.alt=message.attachmentFilename||'Отправленное фото';image.loading='lazy';button.appendChild(image);
+  button.addEventListener('click',()=>openPhoto(message.attachmentDataUrl,image.alt));bubble.appendChild(button);
+ }
+ return bubble;
+}
+const photoViewer=$('#photo-viewer'),photoFull=$('#photo-full');
+function openPhoto(src,alt){if(!src)return;photoFull.src=src;photoFull.alt=alt||'Оригинал отправленного изображения';photoViewer.classList.add('open');photoViewer.setAttribute('aria-hidden','false');document.body.style.overflow='hidden';try{$('#photo-close').focus({preventScroll:true})}catch(_){$('#photo-close').focus()}}
+function closePhoto(){if(!photoViewer.classList.contains('open'))return;photoViewer.classList.remove('open');photoViewer.setAttribute('aria-hidden','true');photoFull.removeAttribute('src');document.body.style.overflow=''}
+$('#photo-close').addEventListener('click',closePhoto);
+photoViewer.addEventListener('click',e=>{if(e.target===photoViewer)closePhoto()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closePhoto()});
+const MODELS={
+ base:{n:'Buben Bot',s:'Бот',d:'Без ИИ'},
+ human:{n:'Buben Human',s:'Живой',d:'Лучший для живого общения и ролевой игры'},
+ man:{n:'Buben Man',s:'Man',d:'Самая умная модель для общения'},
+ code:{n:'Buben Code',s:'Код',d:'Для написания и разбора кода'}};
+const modelDescriptionsEN={base:'Without AI',human:'Best for natural conversation and roleplay',man:'The smartest model for conversation',code:'For writing and reviewing code'};
+let uiLanguage='ru';try{uiLanguage=localStorage.getItem('buben_language')==='en'?'en':'ru'}catch(_){}
+const modelDescriptionsRU=Object.fromEntries(Object.entries(MODELS).map(([k,v])=>[k,v.d]));
+function updateModelDescriptions(){Object.keys(MODELS).forEach(k=>{MODELS[k].d=(uiLanguage==='en'?modelDescriptionsEN:modelDescriptionsRU)[k]});if(document.getElementById('models'))document.getElementById('models').querySelectorAll('button[data-k]').forEach(b=>{b.querySelector('.tx small').textContent=MODELS[b.dataset.k].d})}
+updateModelDescriptions();
+let model='base';try{model=localStorage.getItem('buben_model')||'base'}catch(_){}
+if(!MODELS[model])model='base';
+const tools=document.createElement('div');tools.className='tools';
+const LOGO=document.querySelector('#homeTop .brand img').src;
+const ICO={man:'<img src="'+LOGO+'" alt="">',base:'<img src="'+LOGO+'" alt="">',human:'<img src="'+LOGO+'" alt="">',code:'<img src="'+LOGO+'" alt=""><i class="cd"><svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 5l-4 14"/></svg></i>'};
+tools.innerHTML='<button id="model"><i class="mi" id="mi"></i><b id="mn"></b><span id="ms2"></span><svg class="chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>';
+const pop=document.createElement('div');pop.id='models';
+pop.innerHTML=Object.keys(MODELS).map(k=>`<button data-k="${k}"><i class="mi">${ICO[k]}</i><div class="tx"><span class="model-name"><b>${MODELS[k].n}</b>${k==='man'?'<em class="model-new">NEW</em>':''}</span><small>${MODELS[k].d}</small></div><svg class="ck" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg></button>`).join('');
+const gooSVG=document.createElement('div');gooSVG.innerHTML='<svg style="position:absolute;width:0;height:0" aria-hidden="true"><filter id="goo" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur in="SourceGraphic" stdDeviation="7" result="b"/><feColorMatrix in="b" values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 22 -9"/></filter></svg>';
+const goo=document.createElement('div');goo.id='goo';goo.innerHTML='<i id="g1"></i><i id="g2"></i>';
+box.append(goo,gooSVG.firstChild,pop);$('.bar').insertBefore(tools.firstChild,$('#mic'));
+let popOpen=false;
+function relativeRect(el,parent){const r=el.getBoundingClientRect(),p=parent.getBoundingClientRect();return{x:r.left-p.left,y:r.top-p.top,width:r.width,height:r.height}}
+function place(el,src){const r=relativeRect(src,box);el.style.left=r.x+'px';el.style.top=r.y+'px';el.style.width=r.width+'px';el.style.height=r.height+'px'}
+function syncPill(){place($('#g1'),$('#model'))}
+function togglePop(){popOpen?closePop():openPop()}
+const gl=document.createElement('div');gl.id='gl';box.insertBefore(gl,pop);
+function geo(){const m=relativeRect($('#model'),gl),p=relativeRect(pop,gl),sx=m.width/p.width,sy=m.height/p.height;
+ return{a:{transform:'translate('+((m.x-p.x))+'px,'+((m.y-p.y))+'px) scale('+sx+','+sy+')',borderRadius:(m.height/2/sx)+'px / '+(m.height/2/sy)+'px'},b:{transform:'translate(0px,0px) scale(1,1)',borderRadius:'30px / 30px'}}}
+function openPop(){if(popOpen)return;popOpen=true;const m=$('#model');m.classList.add('open');
+ pop.getAnimations().forEach(a=>a.cancel());gl.getAnimations().forEach(a=>a.cancel());
+ pop.style.maxHeight='';syncPill();pop.style.left=Math.max(8,Math.min(m.offsetLeft-6,box.clientWidth-pop.offsetWidth-8))+'px';pop.style.bottom=(box.offsetHeight-m.offsetTop+6)+'px';pop.style.visibility='visible';pop.style.pointerEvents='auto';
+ {const mr=m.getBoundingClientRect(),top=app.getBoundingClientRect().top+(parseFloat(getComputedStyle(app).paddingTop)||0);
+ pop.style.maxHeight=Math.max(Math.floor(mr.top-top-16),130)+'px';const ov=pop.scrollHeight>pop.clientHeight+1;pop.style.touchAction=ov?'pan-y':'none';
+  const on=pop.querySelector('button.on');pop.scrollTop=ov&&on?Math.max(0,on.offsetTop-pop.clientHeight/2+on.offsetHeight/2):0;moveHl(on)}
+ place(gl,pop);gl.style.visibility='visible';
+ const q=geo();
+ /* стекло вытекает из кнопки: тот же слой, только масштаб и перенос, без скачков */
+ gl.animate([{...q.a,opacity:0},{opacity:1,offset:.35},{...q.b,opacity:1}],{duration:380,easing:'cubic-bezier(.16,1,.3,1)',fill:'forwards'});
+ pop.animate([{opacity:0,transform:'translateY(6px)'},{opacity:1,transform:'none'}],{duration:240,delay:140,easing:'cubic-bezier(.22,1,.36,1)',fill:'both'})}
+function closePop(){if(!popOpen)return;popOpen=false;if(typeof hl!=='undefined'&&!dragging)hl.classList.remove('on');$('#model').classList.remove('open');
+ setTimeout(()=>{if(!popOpen)pop.style.pointerEvents='none'},500);
+ const q=geo();
+ pop.animate([{opacity:1,transform:'none'},{opacity:0,transform:'translateY(4px)'}],{duration:130,easing:'ease-in',fill:'forwards'});
+ const a=gl.animate([{...q.b,opacity:1},{opacity:.45,offset:.4},{...q.a,opacity:0}],{duration:260,easing:'cubic-bezier(.4,0,.2,1)',fill:'forwards'});
+ a.onfinish=()=>{if(!popOpen){gl.style.visibility='hidden';pop.style.visibility='hidden'}}}
+addEventListener('resize',syncPill);document.fonts&&document.fonts.ready.then(syncPill);
+function setModel(k,quiet){model=k;try{localStorage.setItem('buben_model',k)}catch(_){}
+ $('#mn').textContent=MODELS[k].n;$('#ms2').textContent=MODELS[k].s;$('#mi').innerHTML=ICO[k];
+ ['#mn','#ms2'].forEach(x=>{const e=$(x);e.style.animation='none';void e.offsetWidth;e.style.animation=''});
+ pop.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.k===k));
+$('#ct').innerHTML='<b>'+MODELS[k].n+'</b><small>'+MODELS[k].s+'</small>';
+ requestAnimationFrame(syncPill)}
+/* смена модели = новый чат этой модели */
+function pickModel(k){if(k===model)return;const v=inp.value;setModel(k);reset();inp.value=v;inp.oninput()}
+$('#model').onclick=e=>{e.stopPropagation();if(suppress)return;att.classList.remove('open');plus.classList.remove('open');togglePop()};
+pop.querySelectorAll('button').forEach(b=>b.onclick=e=>{e.stopPropagation();if(suppress)return;pickModel(b.dataset.k);closePop()});
+document.addEventListener('click',()=>closePop());
+inp.addEventListener('focus',()=>{if(suppress)inp.blur()});
+/* зажми кнопку модели и веди пальцем: список листается плавно, отпусти — выбор */
+let suppress=false;
+const hl=document.createElement('i');hl.id='hl';pop.prepend(hl);
+const pbtns=()=>[...pop.querySelectorAll('button')];
+function moveHl(b){
+ hl.classList.remove('drag');
+ if(!b){hl.classList.remove('on');return}
+ const first=!hl.classList.contains('on');
+ if(first)hl.classList.remove('anim');
+ hl.style.transform='translate('+b.offsetLeft+'px,'+b.offsetTop+'px)';hl.style.width=b.offsetWidth+'px';hl.style.height=b.offsetHeight+'px';
+ if(first){void hl.offsetWidth;hl.classList.add('on','anim')}else hl.classList.add('on')}
+document.addEventListener("visibilitychange",()=>{
+ document.documentElement.classList.toggle("buben-background",document.hidden);
+});
+document.documentElement.classList.toggle("buben-background",document.hidden);
+function followHl(y){
+ if(!hov){hl.classList.remove('on');return}
+ const bs=pbtns(),f=bs[0],l=bs[bs.length-1],r=pop.getBoundingClientRect();
+ if(y<r.top+34)pop.scrollTop-=10;else if(y>r.bottom-34)pop.scrollTop+=10;
+ hl.classList.remove('drag');
+ hl.style.transform='translate('+hov.offsetLeft+'px,'+Math.min(Math.max(hov.offsetTop,f.offsetTop),l.offsetTop)+'px)';
+ hl.style.width=hov.offsetWidth+'px';hl.style.height=hov.offsetHeight+'px';hl.classList.add('on')}
+function btnAt(x,y){const r=pop.getBoundingClientRect();if(x<r.left-60||x>r.right+60||y<r.top-30||y>r.bottom+30)return null;
+ let best=null,bd=1e9;pbtns().forEach(b=>{const q=b.getBoundingClientRect(),d=y<q.top?q.top-y:y>q.bottom?y-q.bottom:0;if(d<bd){bd=d;best=b}});return best}
+let holdT=null,dragging=false,hov=null,sx=0,sy=0;
+const mb=$('#model');
+function endHold(){clearTimeout(holdT);holdT=null;mb.classList.remove('hold')}
+mb.addEventListener('contextmenu',e=>e.preventDefault());
+mb.addEventListener('pointerdown',e=>{
+ if(e.button>0)return;sx=e.clientX;sy=e.clientY;dragging=false;
+ clearTimeout(holdT);
+ holdT=setTimeout(()=>{holdT=null;dragging=true;mb.classList.remove('hold');
+  att.classList.remove('open');plus.classList.remove('open');
   try{mb.setPointerCapture(e.pointerId)}catch(_){}
   openPop();hov=pop.querySelector('button.on')||pbtns()[0];moveHl(hov);
 },180);
