@@ -716,7 +716,8 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                         return self._send(404, {"error": "chat not found"})
                     rows = conn.execute(
                         """SELECT m.id, m.role, m.content, m.created_at, f.rating,
-                                  m.attachment_data_url, m.attachment_filename
+                                  m.attachment_data_url, m.attachment_filename,
+                                  m.client_request_id::text
                            FROM miniapp_messages m
                            LEFT JOIN miniapp_message_feedback f
                              ON f.message_id = m.id AND f.telegram_user_id = %s
@@ -727,7 +728,8 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                     "id": chat[0], "title": chat[1], "model": chat[2],
                     "messages": [{"id": r[0], "role": r[1], "content": r[2],
                                   "created_at": r[3].isoformat(), "rating": r[4],
-                                  "attachment_data_url": r[5], "attachment_filename": r[6]} for r in rows],
+                                  "attachment_data_url": r[5], "attachment_filename": r[6],
+                                  "client_request_id": r[7]} for r in rows],
                 }})
             return self._send(404, {"error": "not found"})
         except ValueError as error:
