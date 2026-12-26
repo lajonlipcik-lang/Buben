@@ -1241,6 +1241,8 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                             "UPDATE miniapp_chats SET updated_at = now() WHERE id = %s",
                             (chat_id,),
                         )
+                if client_request_id:
+                    answer = message_row[1]
                 from datetime import datetime, timezone
                 replied_at = datetime.now(timezone.utc)
                 self._request_log(mode, status, duration_ms, user_message, answer,
