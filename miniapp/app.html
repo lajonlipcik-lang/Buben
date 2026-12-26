@@ -421,6 +421,22 @@ html.buben-background *,html.buben-background *::before,html.buben-background *:
 .mpk-row svg.ok{color:var(--blue)}
 .mpk-dim{background:rgba(0,0,0,.58)}
 .mpk-head:before{background:#555}
+/* Spacious, branded picker inspired by the reference sheet. */
+.mpk-sheet{height:calc(100% - env(safe-area-inset-top,0px) - 12px);max-height:calc(100% - env(safe-area-inset-top,0px) - 12px);border-radius:30px 30px 0 0;transition:transform .42s cubic-bezier(.2,.9,.22,1)}
+.mpk-dim{backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);transition:opacity .32s ease,backdrop-filter .32s ease}
+.mpk-head{height:78px}
+.mpk-head:before{top:8px;width:38px;height:4px;background:rgba(255,255,255,.22)!important}
+#mpk .mpk-x{width:42px;height:42px;top:19px;border:1px solid rgba(255,255,255,.07);transition:transform .2s ease,background .2s ease}
+#mpk .mpk-x:active{transform:scale(.92);background:rgba(255,255,255,.12)!important}
+.mpk-page{padding-left:18px;padding-right:18px;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 28px)}
+#mpk .mpk-card{margin-bottom:14px;border-radius:24px;background:linear-gradient(145deg,rgba(255,255,255,.065),rgba(255,255,255,.035))!important;border-color:rgba(255,255,255,.065)!important;box-shadow:0 8px 26px rgba(0,0,0,.16)}
+#mpk .mpk-row{min-height:76px;padding:14px 18px;font-size:16px;transition:background .2s ease,transform .18s cubic-bezier(.2,.8,.2,1)}
+#mpk .mpk-row:active{transform:scale(.988);background:rgba(255,255,255,.075)}
+#mpk .mpk-row.selected{background:rgba(255,255,255,.045)}
+.mpk-row small{margin-top:5px;font-size:13px;font-weight:500;line-height:1.4;color:rgba(235,235,242,.58)!important}
+.mpk-row svg.ok{width:24px;height:24px;padding:4px;border-radius:50%;background:rgba(255,255,255,.09);color:#fff!important;stroke-width:2.3}
+.mpk-row em{padding:4px 8px;background:rgba(255,255,255,.09);color:rgba(255,255,255,.72);font-size:10px;letter-spacing:.4px}
+@media(prefers-reduced-motion:reduce){.mpk-sheet,.mpk-track,.mpk-dim,#mpk .mpk-row,#mpk .mpk-x{transition:none!important}.mpk-dim{backdrop-filter:none;-webkit-backdrop-filter:none}}
 </style>
 
 <style id="model-picker-palette-116">
@@ -815,7 +831,7 @@ function pickModel(k){if(k===model)return;const v=inp.value;setModel(k);reset();
 
 /* Новая панель выбора моделей из отдельного интерфейса. */
 const picker=(()=>{
- const MAIN=['man','code','human'],OTHER=['base'];
+ const MAIN=['man','code','human','base'];
  const LV={low:['Низкий','Low'],medium:['Средний','Medium'],high:['Высокий','High']};
  let effort='high';try{const v=localStorage.getItem('buben_effort');if(LV[v])effort=v}catch(_){}
  const t=(ru,en)=>uiLanguage==='en'?en:ru,lv=k=>t(...LV[k]);
@@ -826,15 +842,14 @@ const picker=(()=>{
  app.appendChild(root);
  const q=s=>root.querySelector(s),[main,sub]=root.querySelectorAll('.mpk-page'),x=q('.mpk-x'),title=q('.mpk-head b');
  let page='';
- const row=k=>'<button type="button" class="mpk-row" data-m="'+k+'"><span>'+MODELS[k].n+(k==='man'?'<em>NEW</em>':'')+'<small>'+MODELS[k].d+'</small></span>'+(k===model?CK:'')+'</button>';
+ const row=k=>'<button type="button" class="mpk-row'+(k===model?' selected':'')+'" data-m="'+k+'"><span>'+MODELS[k].n+(k==='man'?'<em>NEW</em>':'')+'<small>'+MODELS[k].d+'</small></span>'+(k===model?CK:'')+'</button>';
  const link=(p,name,val)=>'<div class="mpk-card"><button type="button" class="mpk-row" data-p="'+p+'"><span>'+name+'</span><i>'+val+'</i>'+GO+'</button></div>';
  function render(){
   main.innerHTML='<div class="mpk-card">'+MAIN.map(row).join('')+'</div>'
-   +link('effort',t('Усилия','Effort'),lv(effort))
-   +link('other',t('Другие модели','Other models'),OTHER.includes(model)?MODELS[model].n:'');
-  if(page)sub.innerHTML='<div class="mpk-card">'+(page==='other'?OTHER.map(row).join(''):Object.keys(LV).map(k=>'<button type="button" class="mpk-row" data-e="'+k+'"><span>'+lv(k)+'</span>'+(k===effort?CK:'')+'</button>').join(''))+'</div>';
+   +link('effort',t('Усилия','Effort'),lv(effort));
+  if(page)sub.innerHTML='<div class="mpk-card">'+Object.keys(LV).map(k=>'<button type="button" class="mpk-row'+(k===effort?' selected':'')+'" data-e="'+k+'"><span>'+lv(k)+'</span>'+(k===effort?CK:'')+'</button>').join('')+'</div>';
   else sub.innerHTML='';
-  title.textContent=page==='other'?t('Другие модели','Other models'):page?t('Усилия','Effort'):t('Модель','Model');
+  title.textContent=page?t('Усилия','Effort'):t('Модель','Model');
   x.innerHTML=page?BACK:X;x.setAttribute('aria-label',page?t('Назад','Back'):t('Закрыть','Close'));
   root.classList.toggle('sub',!!page);
  }
@@ -851,27 +866,26 @@ const picker=(()=>{
  });
  /* Drag the entire sheet down to dismiss, while preserving taps and list scrolling. */
  const sheet=q('.mpk-sheet');
- let dragY=0,dragging=false,dragAllowed=false;
+ let dragX=0,dragY=0,dragging=false,dragAllowed=false,dragStarted=false;
  sheet.addEventListener('touchstart',e=>{
   if(!root.classList.contains('open')||e.touches.length!==1)return;
-  dragY=e.touches[0].clientY;dragging=true;
+  dragX=e.touches[0].clientX;dragY=e.touches[0].clientY;dragging=true;dragStarted=false;
   const pageEl=e.target.closest('.mpk-page');
   dragAllowed=!pageEl||pageEl.scrollTop<=0;
-  sheet.style.transition='none';
  },{passive:true});
  sheet.addEventListener('touchmove',e=>{
   if(!dragging||!dragAllowed||e.touches.length!==1)return;
-  const dy=e.touches[0].clientY-dragY;
-  if(dy>0){if(e.cancelable)e.preventDefault();sheet.style.transform='translateY('+dy+'px)'}
+  const dy=e.touches[0].clientY-dragY,dx=e.touches[0].clientX-dragX;
+  if(dy>8&&dy>Math.abs(dx)){dragStarted=true;if(e.cancelable)e.preventDefault();sheet.style.transition='none';sheet.style.transform='translateY('+dy+'px)'}
  },{passive:false});
  sheet.addEventListener('touchend',e=>{
   if(!dragging)return;
   const dy=e.changedTouches[0].clientY-dragY;dragging=false;
   sheet.style.transition='';
-  if(dragAllowed&&dy>90){sheet.style.transform='';close()}
+  if(dragAllowed&&dragStarted&&dy>90){sheet.style.transform='';close()}
   else sheet.style.transform='';
  },{passive:true});
- sheet.addEventListener('touchcancel',()=>{dragging=false;sheet.style.transition='';sheet.style.transform='';},{passive:true});
+ sheet.addEventListener('touchcancel',()=>{dragging=false;dragStarted=false;sheet.style.transition='';sheet.style.transform='';},{passive:true});
  document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
  return {close,render,effort:()=>effort==='high'?undefined:effort};
 })();
