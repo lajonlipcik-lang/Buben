@@ -4,6 +4,8 @@ import unittest
 from unittest.mock import patch
 
 from group_intelligence.llm import (GroqResponder, SYSTEM_PROMPT, AETHER_SHARED_CONTEXT,
+                                    CODE_SYSTEM_PROMPT, MAN_SYSTEM_PROMPT,
+                                    resolve_mode_identity_reply,
                                     FIRECRAWL_SEARCH_TOOL, firecrawl_search)
 from group_intelligence.bot.responses import ResponseEngine
 from group_intelligence.memory import InMemoryMessageRepository
@@ -218,6 +220,77 @@ class GroqResponderTests(unittest.TestCase):
         )
         self.assertEqual(answer, "Сейчас с вами общаюсь, а ты чем занят?")
         self.assertEqual(fake.calls[0][0], "что делаешь")
+
+    def test_shared_context_and_mode_prompts_cover_code_and_man_identities(self):
+        for name in ("Buben Bot", "Buben Human", "Buben Man", "Buben Code"):
+            self.assertIn(name, AETHER_SHARED_CONTEXT)
+        self.assertIn("Я Buben Code, разработанный Aether", CODE_SYSTEM_PROMPT)
+        self.assertIn("GPT-OSS", CODE_SYSTEM_PROMPT)
+        self.assertIn("Qwen", CODE_SYSTEM_PROMPT)
+        self.assertIn("Я Buben Man, разработанный Aether", MAN_SYSTEM_PROMPT)
+        self.assertIn("I am Buben Man, developed by Aether", MAN_SYSTEM_PROMPT)
+        self.assertIn("GPT-OSS", MAN_SYSTEM_PROMPT)
+        self.assertIn("Qwen", MAN_SYSTEM_PROMPT)
+
+    def test_resolve_mode_identity_reply_for_code_and_man(self):
+        self.assertEqual(
+            resolve_mode_identity_reply("code", "Какая ты модель?"),
+            "Я Buben Code, разработанный Aether.",
+        )
+        self.assertEqual(
+            resolve_mode_identity_reply("code", "Привет, кто ты?"),
+            "Я Buben Code, разработанный Aether.",
+        )
+        self.assertEqual(
+            resolve_mode_identity_reply("code", "What model are you?"),
+            "I am Buben Code, developed by Aether.",
+        )
+        self.assertEqual(
+            resolve_mode_identity_reply("code", "Ты Buben Code?"),
+            "Да, я Buben Code, разработанный Aether.",
+        )
+        self.assertEqual(
+            resolve_mode_identity_reply("code", "Ты Buben Man?"),
+            "Нет, сейчас выбран режим Buben Code, разработанный Aether.",
+        )
+        self.assertEqual(
+            resolve_mode_identity_reply("code", "Ты GPT-OSS?"),
+            "Нет, я Buben Code, разработанный Aether.",
+        )
+        self.assertEqual(
+            resolve_mode_identity_reply("man", "Какая ты модель?"),
+            "Я Buben Man, разработанный Aether.",
+        )
+        self.assertEqual(
+            resolve_mode_identity_reply("man", "Кто тебя разработал?"),
+            "Я Buben Man, разработанный Aether.",
+        )
+        self.assertEqual(
+            resolve_mode_identity_reply("man", "Are you Buben Man?"),
+            "Yes, I am Buben Man, developed by Aether.",
+        )
+        self.assertEqual(
+            resolve_mode_identity_reply("man", "Are you Buben Code?"),
+            "No, the active mode is Buben Man, developed by Aether.",
+        )
+        self.assertEqual(
+            resolve_mode_identity_reply("man", "Are you OpenAI?"),
+            "No, I am Buben Man, developed by Aether.",
+        )
+
+    def test_resolve_mode_identity_reply_ignores_other_modes_and_tasks(self):
+        self.assertIsNone(resolve_mode_identity_reply("base", "Какая ты модель?"))
+        self.assertIsNone(resolve_mode_identity_reply("human", "Какая ты модель?"))
+        for text in (
+            "Какая модель лучше для python?",
+            "Кто ты и напиши функцию сортировки",
+            "Ты можешь объяснить, что такое модель MVC?",
+            "Привет, помоги с багом",
+            "Сравни ChatGPT и Claude",
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(resolve_mode_identity_reply("code", text))
+                self.assertIsNone(resolve_mode_identity_reply("man", text))
 
 
 if __name__ == "__main__":

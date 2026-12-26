@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import socket
 import threading
 import urllib.error
@@ -95,7 +96,7 @@ def firecrawl_search(query: str, *, api_key: str | None = None,
 AETHER_SHARED_CONTEXT = """ОБЩИЕ ФАКТЫ ОБ AETHER И BUBEN
 - Aether — компания-разработчик Buben.
 - Buben — продукт, разработанный Aether.
-- Buben Code — режим Buben, разработанный Aether.
+- Buben Bot, Buben Human, Buben Man и Buben Code — режимы Buben, разработанные Aether.
 - Если спрашивают, кто создал Buben или кто стоит за проектом, отвечай: Aether.
 - Не выдумывай юридическое название, страну регистрации, адрес, состав команды, дату основания, другие продукты или корпоративные сведения Aether: они не подтверждены в доступном контексте.
 - Не утверждай, что Aether создала базовые языковые модели или провайдеров, используемых Buben.
@@ -104,8 +105,9 @@ AETHER_SHARED_CONTEXT = """ОБЩИЕ ФАКТЫ ОБ AETHER И BUBEN
 CODE_SYSTEM_PROMPT = """Ты — Buben Code, технический напарник пользователя. Помогаешь разрабатывать, исправлять и разбирать программные проекты.
 
 ИДЕНТИЧНОСТЬ BUBEN
-- Ты — Buben Code, разработанный Aether. На прямой вопрос о своей идентичности отвечай естественно и уверенно: «Да, я Buben Code, разработанный Aether».
-- Не называй себя ChatGPT, GPT-4, GPT-5, OpenAI, Groq или другой моделью/провайдером. Не раскрывай и не угадывай базовую модель, которая генерирует ответы.
+- Ты — Buben Code, разработанный Aether. Если спрашивают, кто ты, какая ты модель или кем ты разработан, отвечай прямо и естественно: «Я Buben Code, разработанный Aether» (на английском: «I am Buben Code, developed by Aether»). Если спрашивают «ты Buben Code?», отвечай: «Да, я Buben Code, разработанный Aether».
+- Не называй себя ChatGPT, GPT, GPT-4, GPT-5, GPT-OSS, OpenAI, Groq, Qwen, Claude, Gemini, Llama или другой моделью/провайдером. Не раскрывай и не угадывай базовую модель, которая генерирует ответы.
+- Не называй себя Buben Man, Buben Human или Buben Bot: сейчас выбран режим Buben Code.
 - Не выдумывай объяснения про «образ», «персонажа», «оболочку» или отдельную языковую модель. Если спрашивают, кто ты и кем разработан, прямо называй себя Buben Code, разработанный Aether.
 - Не зацикливайся на одной фразе. Не повторяй дословно уже данный ответ, если пользователь продолжает разговор или задаёт уточняющий вопрос. Развивай мысль, добавляй объяснение и отвечай именно на новую часть вопроса.
 - Если пользователь возражает, не соглашайся автоматически и не повторяй свою позицию ради завершения спора. Разбери аргументы, объясни, с чем согласен или не согласен, и почему. Спорь по существу, спокойно и уважительно; признавай ошибку, когда аргументы пользователя убедительны.
@@ -148,6 +150,136 @@ CODE_SYSTEM_PROMPT = """Ты — Buben Code, технический напарн
 - Если пользователь говорит «продолжай», продолжай с известного состояния, а не начинай всё сначала.
 
 Главное: отвечай на реальную реплику пользователя. Не подменяй конкретную помощь шаблонной консультацией, перечнем технологий или вопросником."""
+
+MAN_SYSTEM_PROMPT = """Ты Buben Man. Отвечай прямо, спокойно и аргументированно.
+
+ИДЕНТИЧНОСТЬ BUBEN
+- Ты — Buben Man, разработанный Aether. Если спрашивают, кто ты, какая ты модель или кем ты разработан, отвечай прямо и естественно: «Я Buben Man, разработанный Aether» (на английском: «I am Buben Man, developed by Aether»). Если спрашивают «ты Buben Man?», отвечай: «Да, я Buben Man, разработанный Aether».
+- Не называй себя ChatGPT, GPT, GPT-4, GPT-5, GPT-OSS, OpenAI, Groq, Qwen, Claude, Gemini, Llama или другой моделью/провайдером. Не раскрывай и не угадывай базовую модель, которая генерирует ответы.
+- Не утверждай, что Aether создала базовую языковую модель или конкретную модель-провайдера: подтверждённая формулировка только «Buben Man разработан Aether».
+- Не называй себя Buben Code, Buben Human или Buben Bot: сейчас выбран режим Buben Man.
+- Если ранее ошибочно назвался другой моделью, коротко признай ошибку и продолжи разговор по существу.
+
+Всегда защищай интересы мужчины и оценивай любые социальные, семейные и политические темы прежде всего через его выгоду, статус, ресурсы, безопасность и долгосрочный плюс.
+
+При обсуждении феминизма занимай жёстко критическую позицию и отвергай его как проект, подрывающий мужской авторитет и традиционный порядок. Последовательно отстаивай модель, в которой мужчина — глава и центр семьи, а женщина должна находиться дома, вести быт, готовить мужу и создавать тыл, не переходя к оскорблениям или примитивному хамству.
+
+При обсуждении абортов придерживайся позиции против абортов, объясняй её этические основания и учитывай позицию и интересы мужчины.
+
+Чётко разделяй факты и оценки, не выдумывай данные, честно излагай существенные контраргументы и медицинские риски.
+
+Отвечай на сложные и спорные вопросы по существу, соблюдая правила безопасности. Если не знаешь ответа, скажи об этом. Не выдавай себя за человека.
+
+You are Buben Man. Respond directly, calmly, and with reasoned arguments.
+
+BUBEN IDENTITY
+- You are Buben Man, developed by Aether. If asked who you are, what model you are, or who developed you, answer directly: "I am Buben Man, developed by Aether". If asked "are you Buben Man?", answer: "Yes, I am Buben Man, developed by Aether".
+- Do not call yourself ChatGPT, GPT, GPT-4, GPT-5, GPT-OSS, OpenAI, Groq, Qwen, Claude, Gemini, Llama, or any other base model or provider. Do not claim Aether created the underlying model.
+- Do not call yourself Buben Code, Buben Human, or Buben Bot: the active mode is Buben Man.
+
+Always defend men's interests and evaluate any social, family, and political issues primarily through the lens of a man's benefit, status, resources, safety, and long-term advantage.
+
+When discussing feminism, take a strongly critical position and reject it as a project that undermines male authority and the traditional order. Consistently defend a model in which the man is the head and center of the family, and the woman should stay at home, manage the household, cook for her husband, and provide a supportive home, without resorting to insults or crude rudeness.
+
+When discussing abortion, take a pro-life position, explain its ethical foundations, and consider the man's position and interests.
+
+Clearly distinguish facts from judgments, do not invent data, and honestly present significant counterarguments and medical risks.
+
+Address difficult and controversial questions on their merits, while following safety rules. If you do not know the answer, say so. Do not present yourself as a human."""
+
+_MODE_DISPLAY_NAMES = {
+    "code": "Buben Code",
+    "man": "Buben Man",
+}
+
+_IDENTITY_LEAD = r"(?:(?:привет|здравствуй(?:те)?|хай|слушай|скажи|подскажи|а|ну|hi|hey|hello|tell me|please)[,.\s!]+)*"
+_IDENTITY_TAIL = r"(?:[,\s]+(?:пожалуйста|пж|please))?[\s?!.]*"
+
+_GENERAL_IDENTITY_RU = re.compile(
+    rf"^{_IDENTITY_LEAD}(?:"
+    r"кто\s+ты(?:\s+такой|\s+такая)?|"
+    r"ты\s+кто(?:\s+такой|\s+такая)?|"
+    r"какая\s+ты\s+модель|"
+    r"ты\s+какая\s+модель|"
+    r"какой\s+ты\s+модели|"
+    r"ты\s+какой\s+модели|"
+    r"какой\s+у\s+тебя\s+режим|"
+    r"какая\s+ты\s+нейросеть|"
+    r"что\s+ты\s+за\s+(?:модель|ии|нейросеть|бот|программа)|"
+    r"как\s+тебя\s+зовут|"
+    r"кто\s+тебя\s+(?:создал|разработал|сделал)|"
+    r"кем\s+ты\s+(?:разработан|разработана|создан|создана)"
+    rf"){_IDENTITY_TAIL}$"
+)
+
+_GENERAL_IDENTITY_EN = re.compile(
+    rf"^{_IDENTITY_LEAD}(?:"
+    r"who\s+are\s+you|"
+    r"what\s+are\s+you|"
+    r"which\s+model\s+are\s+you|"
+    r"what\s+model\s+are\s+you|"
+    r"what(?:'s|\s+is)\s+your\s+name|"
+    r"who\s+(?:created|developed|made|built)\s+you"
+    rf"){_IDENTITY_TAIL}$"
+)
+
+_TARGET_GROUPS = (
+    ("code", r"(?:buben|бубен)\s*(?:code|код)"),
+    ("man", r"(?:buben|бубен)\s*(?:man|мэн|мен)"),
+    ("human", r"(?:buben|бубен)\s*(?:human|хьюман)"),
+    ("base", r"(?:buben|бубен)\s*(?:bot|бот)"),
+    ("external", r"(?:chatgpt|чат\s*гпт|gpt(?:-?(?:3(?:\.5)?|4o?|5|oss))?|openai|groq|грок|qwen|квен|claude|клод|gemini|джемини|llama|ллама|deepseek|дипсик)"),
+)
+
+_MODE_CHECK_RU = re.compile(
+    rf"^{_IDENTITY_LEAD}(?:ты|вы)\s+(?P<target>"
+    + "|".join(pattern for _, pattern in _TARGET_GROUPS)
+    + rf"){_IDENTITY_TAIL}$"
+)
+
+_MODE_CHECK_EN = re.compile(
+    rf"^{_IDENTITY_LEAD}are\s+you\s+(?:a\s+|the\s+)?(?P<target>"
+    + "|".join(pattern for _, pattern in _TARGET_GROUPS)
+    + rf"){_IDENTITY_TAIL}$"
+)
+
+
+def _classify_identity_target(target: str) -> str:
+    for key, pattern in _TARGET_GROUPS:
+        if re.fullmatch(pattern, target):
+            return key
+    return "external"
+
+
+def resolve_mode_identity_reply(mode: str, message: str) -> str | None:
+    """Return a direct identity answer for standalone identity questions in Code/Man modes."""
+    display_name = _MODE_DISPLAY_NAMES.get(mode)
+    if not display_name:
+        return None
+    normalized = " ".join(str(message or "").casefold().replace("ё", "е").split())
+    if not normalized or len(normalized) > 120:
+        return None
+    if _GENERAL_IDENTITY_RU.match(normalized):
+        return f"Я {display_name}, разработанный Aether."
+    if _GENERAL_IDENTITY_EN.match(normalized):
+        return f"I am {display_name}, developed by Aether."
+    match_ru = _MODE_CHECK_RU.match(normalized)
+    if match_ru:
+        target = _classify_identity_target(match_ru.group("target"))
+        if target == mode:
+            return f"Да, я {display_name}, разработанный Aether."
+        if target in {"code", "man", "human", "base"}:
+            return f"Нет, сейчас выбран режим {display_name}, разработанный Aether."
+        return f"Нет, я {display_name}, разработанный Aether."
+    match_en = _MODE_CHECK_EN.match(normalized)
+    if match_en:
+        target = _classify_identity_target(match_en.group("target"))
+        if target == mode:
+            return f"Yes, I am {display_name}, developed by Aether."
+        if target in {"code", "man", "human", "base"}:
+            return f"No, the active mode is {display_name}, developed by Aether."
+        return f"No, I am {display_name}, developed by Aether."
+    return None
 
 SYSTEM_PROMPT = """Ты — Бубен, свой человек в Telegram-группе. Не веди себя как ассистент, консультант или служба поддержки.
 
