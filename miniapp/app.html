@@ -980,6 +980,36 @@ renderHist();setModel(model,true);refreshChats().catch(error=>{console.error(err
 .settings-language-option.selected{color:#fff;background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.2)}
 .settings-language-option:active{transform:scale(.98)}
 @media(hover:hover) and (pointer:fine){.settings-language-option:hover{background:rgba(255,255,255,.08)}.settings-language-option.selected:hover{background:rgba(255,255,255,.14)}}
+
+/* Final reset: remove the leftover glass frame and restore real button taps. */
+#settings-screen .settings-language-switch{
+  display:flex!important;
+  width:max-content!important;
+  max-width:100%!important;
+  align-items:center!important;
+  justify-content:flex-start!important;
+  gap:6px!important;
+  padding:0!important;
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+  overflow:visible!important;
+}
+#settings-screen .settings-language-switch::before,
+#settings-screen .settings-language-switch::after{content:none!important;display:none!important}
+#settings-screen .settings-language-option{
+  display:flex!important;
+  flex:0 0 auto!important;
+  width:auto!important;
+  min-width:88px!important;
+  min-height:38px!important;
+  pointer-events:auto!important;
+  touch-action:manipulation!important;
+  border:1px solid rgba(255,255,255,.09)!important;
+  border-radius:10px!important;
+}
+
 </style>
 <script>
 (function(){
