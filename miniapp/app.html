@@ -188,8 +188,8 @@ html.page-hidden *,html.page-hidden *::before,html.page-hidden *::after{animatio
 #models .mi{width:36px;height:36px;border-radius:12px}
 #models .on .mi{background:#ffffff14}
 .mi img,#model .mi svg,#models .mi svg{width:100%;height:100%;display:block}
-.mi img{filter:none!important;object-fit:contain;opacity:1;width:100%;height:100%;display:block}
-#models .mi img{filter:grayscale(1) brightness(1.45)!important}
+.mi img{filter:brightness(0) invert(1)!important;object-fit:contain;opacity:1;width:100%;height:100%;display:block}
+#models .mi img{filter:brightness(0) invert(1)!important}
 .row{align-items:flex-end}
 .row textarea{padding:8px 0;line-height:22px;min-height:38px}
 #plus{width:38px!important;height:38px!important;flex:none}
@@ -516,7 +516,7 @@ html.buben-background *,html.buben-background *::before,html.buben-background *:
   <div id="hist"></div>
   <div class="dlegal"><button id="lt" type="button">Условия использования</button><i>·</i><button id="lp" type="button">Политика конфиденциальности</button></div>
   <div class="dby"><b>Aether</b> × Telegram</div>
-  <div class="dversion">1.1.7</div>
+  <div class="dversion">1.1.8</div>
  </aside>
 
  <header id="homeTop">
