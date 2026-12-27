@@ -1399,5 +1399,52 @@ html.ios-kb #home{
   document.addEventListener('visibilitychange', () => { if (document.hidden) inp.blur(); });
 })();
 </script>
+<!-- АНИМАЦИЯ ЛОГОТИПА «БУБЕН»
+Задача: вставь весь этот блок в app.html прямо перед </body>. Остальной код не меняй.
+Если такая анимация там уже есть, замени её, а не добавляй вторую.
+Нужна разметка:
+<header id="homeTop"> ... <div class="brand"><img src="..." alt=""><div><b>Бубен</b></div></div> ... </header>
+внутри элемента #app.
+-->
+<style>
+#homeTop .brand{overflow:visible}
+#homeTop .brand img{position:relative;z-index:2}
+#homeTop .brand>div{position:relative;z-index:1}
+.intro-wait #homeTop .brand{visibility:hidden}
+#homeTop .brand b.shine{background:linear-gradient(100deg,#f2f2f2 40%,#7ea2ff 50%,#f2f2f2 60%) 100% 0/300% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:shine 1.1s ease-out both!important}
+@keyframes shine{to{background-position:0 0}}
+</style>
+<script>
+(()=>{
+const root=document.documentElement,brand=document.querySelector('#homeTop .brand');
+if(!brand||!brand.animate||matchMedia('(prefers-reduced-motion:reduce)').matches)return;
+root.classList.add('intro-wait');
+const img=brand.querySelector('img'),box=brand.querySelector('div'),name=brand.querySelector('b');
+function play(){
+ root.classList.remove('intro-wait');
+ const b=brand.getBoundingClientRect(),i=img.getBoundingClientRect();
+ if(!b.width)return;
+ const mid=(b.width-i.width)/2;               // бегемот в центре
+ const far=document.querySelector('#app').getBoundingClientRect().right-b.left+10; // за правым краем
+ const base=getComputedStyle(img).filter;
+ const T=2600,glow=' drop-shadow(0 0 14px #5b85ff)';
+ img.animate([
+  {transform:`translateX(${far}px) rotate(200deg) scale(.6)`,filter:base+' drop-shadow(26px 0 10px #4a7dffcc)',offset:0,easing:'cubic-bezier(.2,.8,.2,1)'},
+  {transform:`translateX(${mid}px) rotate(0) scale(1.1)`,filter:base+glow,offset:.45},
+  {transform:`translateX(${mid}px) scale(1.2,.95)`,filter:base+glow,offset:.53},
+  {transform:`translateX(${mid}px) scale(1.03,1.13)`,filter:base+glow,offset:.61,easing:'cubic-bezier(.6,0,.2,1)'},
+  {transform:'translateX(0) scale(1)',filter:base,offset:1}
+ ],{duration:T,fill:'backwards'});
+ // название выезжает из бегемота
+ box.animate([
+  {transform:`translateX(${-box.offsetWidth/2}px) scale(.3)`,opacity:0,clipPath:'inset(-20% 100% -20% 0)',filter:'blur(8px)',offset:0},
+  {transform:`translateX(${-box.offsetWidth/2}px) scale(.3)`,opacity:0,clipPath:'inset(-20% 100% -20% 0)',filter:'blur(8px)',offset:.6,easing:'cubic-bezier(.4,0,.2,1)'},
+  {transform:'none',opacity:1,clipPath:'inset(-20% -10% -20% 0)',filter:'blur(0)',offset:1}
+ ],{duration:T,fill:'backwards'});
+ setTimeout(()=>{name.classList.add('shine');name.addEventListener('animationend',()=>name.classList.remove('shine'),{once:true})},T);
+}
+(function wait(){root.classList.contains('lang-pending')||document.querySelector('#consent-gate.show')?setTimeout(wait,50):requestAnimationFrame(play)})();
+})();
+</script>
 </body>
 </html>
