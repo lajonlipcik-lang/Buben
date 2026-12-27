@@ -476,25 +476,27 @@ html.buben-background *,html.buben-background *::before,html.buben-background *:
 #mpk.open .mpk-sheet{transform:translate3d(0,0,0);transition-duration:.56s;transition-timing-function:cubic-bezier(.22,1,.36,1)}
 #mpk .mpk-dim{backdrop-filter:none;-webkit-backdrop-filter:none;transition:opacity .46s ease}
 #mpk.open .mpk-dim{transition-duration:.56s}
-#mpk .mpk-head{position:relative;display:block;height:80px;flex:none}
-#mpk .mpk-head>b{position:absolute;top:30px;left:70px;right:70px;text-align:center}
-#mpk .mpk-head:before{left:50%;margin-left:-19px}
-#mpk .mpk-x,#mpk .mp2-more{position:absolute;top:19px;width:44px;height:44px;border-radius:50%;background:#222127!important;display:grid;place-items:center}
+#mpk .mpk-head{position:relative;display:block;height:88px;flex:none}
+#mpk .mpk-head>b{position:absolute;top:35px;left:70px;right:70px;text-align:center}
+#mpk .mpk-head:before{top:12px;left:50%;margin-left:-19px}
+#mpk .mpk-x,#mpk .mp2-more{position:absolute;top:24px;width:44px;height:44px;border-radius:50%;background:#222127!important;display:grid;place-items:center}
 #mpk .mpk-x{left:16px}#mpk .mp2-more{right:16px;color:var(--text)}
 #mpk .mp2-more svg{width:22px;height:22px;stroke-width:3;stroke-linecap:round}
 #mpk.sub .mp2-more{display:none}
 #mpk .mpk-view{flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain}
 #mpk .mpk-track{height:auto}
 #mpk .mpk-page{overflow:visible;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 12px)}
-.mp2-group h4{margin:10px 2px 4px;font-size:13px;font-weight:600;color:var(--mut)}
+.mp2-group{display:flow-root}
+.mp2-group h4{margin:14px 2px 4px;font-size:13px;font-weight:600;color:var(--mut)}
+.mp2-group .mpk-card{margin:0!important;overflow:visible!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important}
 .mp2-item{display:flex;align-items:center;position:relative;box-shadow:none}
-.mp2-item+.mp2-item:before{content:"";position:absolute;top:0;left:48px;right:0;height:1px;background:rgba(255,255,255,.07)}
-#mpk .mp2-pick{flex:1;min-width:0;gap:0;padding:9px 4px 9px 10px;min-height:64px}
+.mp2-item:after{content:"";position:absolute;left:48px;right:0;bottom:0;height:1px;background:rgba(255,255,255,.07)}
+#mpk .mp2-pick{flex:1;min-width:0;gap:0;padding:10px 4px 10px 0;min-height:64px}
 .mp2-ico{display:grid;place-items:center;flex:none;width:28px;height:28px;margin:0 16px 0 4px}
 .mp2-ico img{display:block;width:28px;height:28px;object-fit:contain}
 #mpk .mpk-row .mp2-tx{flex:1;min-width:0}
 #mpk .mp2-tx b{display:block;font-size:16px;font-weight:700;line-height:1.25}
-#mpk .mp2-pick svg.ok{width:20px;height:20px;margin-left:10px;color:var(--blue)!important;opacity:0;transform:scale(.5);transition:opacity .22s ease,transform .28s cubic-bezier(.34,1.56,.64,1)}
+#mpk .mp2-pick svg.ok{width:20px;height:20px;margin-left:10px;color:var(--text)!important;opacity:0;transform:scale(.5);transition:opacity .22s ease,transform .28s cubic-bezier(.34,1.56,.64,1)}
 #mpk .mp2-pick[aria-pressed="true"] svg.ok{opacity:1;transform:none}
 #mpk .mp2-info{flex:none;width:40px;height:44px;display:grid;place-items:center;color:var(--mut);border-radius:12px}
 #mpk .mp2-info svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -867,12 +869,12 @@ $('#photo-close').addEventListener('click',closePhoto);
 photoViewer.addEventListener('click',e=>{if(e.target===photoViewer)closePhoto()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closePhoto()});
 const MODELS={
- base:{n:'Buben Bot',s:'Бот',d:'Основной помощник Buben'},
+ base:{n:'Buben Bot',s:'Бот',d:'Ответы из базы знаний Бубена'},
  human:{n:'Buben Human',s:'Живой',d:'Живое общение и ролевая игра'},
- man:{n:'Buben Man',s:'Man',d:'Общение, анализ и тексты'},
+ man:{n:'Buben Man',s:'Man',d:'Общение, анализ, тексты и программирование'},
  bunny:{n:'Bunny Codex',s:'Codex',d:'Для сложных задач'},
  code:{n:'Buben Code',s:'Код',d:'Пишет, исправляет и разбирает код'}};
-const modelDescriptionsEN={base:'Buben general assistant',human:'Natural conversation and roleplay',man:'Conversation, analysis and writing',bunny:'For complex tasks',code:'Writes, fixes and reviews code'};
+const modelDescriptionsEN={base:'Answers from Buben knowledge base',human:'Natural conversation and roleplay',man:'Conversation, analysis, writing and programming',bunny:'For complex tasks',code:'Writes, fixes and reviews code'};
 let uiLanguage='ru';try{uiLanguage=localStorage.getItem('buben_language')==='en'?'en':'ru'}catch(_){}
 const modelDescriptionsRU=Object.fromEntries(Object.entries(MODELS).map(([k,v])=>[k,v.d]));
 function updateModelDescriptions(){Object.keys(MODELS).forEach(k=>{MODELS[k].d=(uiLanguage==='en'?modelDescriptionsEN:modelDescriptionsRU)[k]});if(document.getElementById('models'))document.getElementById('models').querySelectorAll('button[data-k]').forEach(b=>{b.querySelector('.tx small').textContent=MODELS[b.dataset.k].d})}
