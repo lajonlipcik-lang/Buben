@@ -516,7 +516,7 @@ html.buben-background *,html.buben-background *::before,html.buben-background *:
   <div id="hist"></div>
   <div class="dlegal"><button id="lt" type="button">Условия использования</button><i>·</i><button id="lp" type="button">Политика конфиденциальности</button></div>
   <div class="dby"><b>Aether</b> × Telegram</div>
-  <div class="dversion">1.1.9</div>
+  <div class="dversion">1.1.10</div>
  </aside>
 
  <header id="homeTop">
@@ -1276,6 +1276,12 @@ html.ios-kb #home{
 .settings-menu-row .settings-chevron{width:16px;height:16px;transition:transform .22s ease,color .22s}
 .settings-menu-row:active .settings-chevron{transform:translateX(3px);color:#c7c9d1}
 @media(prefers-reduced-motion:reduce){.settings-content,.settings-menu-row,.settings-menu-icon,.settings-menu-row .settings-chevron{transition:none!important;filter:none!important;animation:none!important}}html.settings-reduced-motion *,html.settings-reduced-motion *::before,html.settings-reduced-motion *::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}html.settings-large-text #msgs .a,html.settings-large-text #msgs .u{font-size:1.08em!important}
+
+/* Force white model marks in the picker and active-model control. */
+#mpk .mp2-ico img,
+#models .mi img,
+#model .mi img,
+.mi img{filter:brightness(0) invert(1)!important;}
 </style>
 <script>
 (() => {
