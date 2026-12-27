@@ -1244,161 +1244,9 @@ renderHist();setModel(model,true);refreshChats().catch(error=>{console.error(err
   if(uiLanguage==='en')applyLanguage(uiLanguage);else{document.documentElement.lang='ru';document.documentElement.classList.remove('lang-pending');}
 })();
 </script>
-<!-- Бубен: плавная клавиатура на iPhone (v2) -->
-<style>
-html.ios-kb #app{padding-bottom:env(safe-area-inset-bottom,0px)!important}
-html.ios-kb #app .box{
-  transform:translate3d(0,calc(-1 * var(--kb,0px)),0)!important;
-  transition:transform .32s cubic-bezier(.38,.7,.125,1)!important}
-html.ios-kb #app .box::before{
-  -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
-  background:rgba(34,34,40,.97)!important}
-html.ios-kb #app.chat #msgs{clip-path:none!important;padding-bottom:calc(16px + var(--kb,0px))}
-html.ios-kb #home{
-  translate:0 calc(var(--kb,0px) * -.5);
-  transition:translate .32s cubic-bezier(.38,.7,.125,1),opacity .28s,transform .28s,filter .28s}
 
-.settings-menu-group{margin:8px 0 18px;overflow:hidden;border-radius:20px;background:linear-gradient(145deg,rgba(255,255,255,.065),rgba(255,255,255,.035));border:1px solid rgba(255,255,255,.075)}.settings-menu-row{width:100%;min-height:66px;display:flex;align-items:center;gap:12px;padding:10px 14px;text-align:left;border-bottom:1px solid rgba(255,255,255,.065);color:#eee}.settings-menu-row:last-child{border-bottom:0}.settings-menu-icon{width:34px;height:34px;display:grid;place-items:center;flex:none;border-radius:11px;background:rgba(255,255,255,.075);font-size:19px;color:#d7d8df}.settings-menu-row>span:nth-child(2),.settings-pref-row>span,.settings-select-row>span{display:flex;flex:1;min-width:0;flex-direction:column;gap:4px}.settings-menu-row b,.settings-pref-row b,.settings-select-row b{font-size:13px;font-weight:600}.settings-menu-row small,.settings-pref-row small,.settings-select-row small{font-size:11px;line-height:1.35;color:#888b94}.settings-menu-row svg{width:16px;height:16px;flex:none;color:#777982}.settings-detail[hidden]{display:none}.settings-detail .settings-group{margin-top:8px}.settings-pref-row,.settings-select-row{display:flex;align-items:center;gap:12px;min-height:58px;padding:10px 2px;border-top:1px solid rgba(255,255,255,.07)}.settings-pref-row input{width:42px;height:24px;flex:none;accent-color:#d9d9df}.settings-select-row select{max-width:48%;padding:8px 10px;border:1px solid rgba(255,255,255,.12);border-radius:10px;background:#29292f;color:#eee;font-size:12px}.settings-note{margin:10px 0 2px!important;color:#777b84!important}
-/* Keep both settings views in the same viewport layer during transitions. */
-.settings-content.settings-view-active,.settings-content.settings-view-enter-left,.settings-content.settings-view-enter-right,.settings-content.settings-view-exit-left,.settings-content.settings-view-exit-right{position:absolute;left:0;right:0;top:72px;bottom:14px;flex:none;min-height:0;width:auto;will-change:transform,opacity;backface-visibility:hidden}
-.settings-content[hidden]{display:none!important;visibility:hidden!important;pointer-events:none!important}
-.settings-content{transition:transform .24s cubic-bezier(.22,.75,.25,1),opacity .2s ease}
-.settings-content.settings-view-active{opacity:1;transform:translate3d(0,0,0);pointer-events:auto}
-.settings-content.settings-view-enter-right{opacity:0;transform:translate3d(28px,0,0);pointer-events:none}
-.settings-content.settings-view-enter-left{opacity:0;transform:translate3d(-28px,0,0);pointer-events:none}
-.settings-content.settings-view-exit-left{opacity:0;transform:translate3d(-20px,0,0);pointer-events:none}
-.settings-content.settings-view-exit-right{opacity:0;transform:translate3d(20px,0,0);pointer-events:none}
-.settings-menu-row{transition:background .18s ease,transform .18s cubic-bezier(.2,.8,.2,1)}
-.settings-menu-row:active{background:rgba(255,255,255,.09);transform:scale(.985)}
-.settings-menu-icon{transition:background .25s ease,transform .3s cubic-bezier(.2,1.3,.4,1),color .2s}
-.settings-menu-row:active .settings-menu-icon{transform:scale(1.08) rotate(-5deg);background:rgba(255,255,255,.14)}
-.settings-menu-icon svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
-.settings-menu-row .settings-chevron{width:16px;height:16px;transition:transform .22s ease,color .22s}
-.settings-menu-row:active .settings-chevron{transform:translateX(3px);color:#c7c9d1}
-@media(prefers-reduced-motion:reduce){.settings-content,.settings-menu-row,.settings-menu-icon,.settings-menu-row .settings-chevron{transition:none!important;filter:none!important;animation:none!important}}html.settings-reduced-motion *,html.settings-reduced-motion *::before,html.settings-reduced-motion *::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}html.settings-large-text #msgs .a,html.settings-large-text #msgs .u{font-size:1.08em!important}
 
-</style>
-<script>
-(() => {
-  const tgApp = window.Telegram?.WebApp;
-  const isIOS = tgApp?.platform === 'ios' || /iPhone|iPad|iPod/.test(navigator.userAgent);
-  const vv = window.visualViewport;
-  if (!isIOS || !vv) return;
 
-  document.documentElement.classList.add('ios-kb');
-  try { tgApp.disableVerticalSwipes(); } catch (_) {}
-
-  const $ = id => document.getElementById(id);
-  const app = $('app'), box = $('box'), msgs = $('msgs'), home = $('home'), inp = $('inp');
-  let kb = 0, full = 0, raf = 0, settle = 0, check = 0, closing = 0, relock = 0;
-
-  const focused = () => document.activeElement === inp;
-  const safe = () => parseFloat(getComputedStyle(app).paddingBottom) || 0;
-
-  // Высота экрана фиксируется только при закрытой клавиатуре
-  function lock() {
-    if (focused() || kb) return;
-    const h = Math.round(Math.max(innerHeight, vv.height));
-    if (h === full) return;
-    full = h;
-    app.style.setProperty('height', h + 'px', 'important');
-  }
-  const lockLater = () => { clearTimeout(relock); relock = setTimeout(lock, 450); };
-  lock();
-  addEventListener('resize', lockLater);
-  try { tgApp.onEvent('viewportChanged', lockLater); } catch (_) {}
-
-  const maxKb = () => Math.round(full * .48);
-  const saved = () => {
-    try {
-      const v = +localStorage.getItem('buben_kb3');
-      return v > 150 && v <= maxKb() ? v : 0;
-    } catch (_) { return 0; }
-  };
-  const maxScroll = () => msgs.scrollHeight - msgs.clientHeight;
-
-  function tween(to, done) {
-    cancelAnimationFrame(raf);
-    const from = msgs.scrollTop, t0 = performance.now();
-    const step = t => {
-      const p = Math.max(0, Math.min((t - t0) / 320, 1));
-      msgs.scrollTop = from + (to - from) * (1 - Math.pow(1 - p, 3));
-      if (p < 1) raf = requestAnimationFrame(step);
-      else if (done) done();
-    };
-    raf = requestAnimationFrame(step);
-  }
-
-  function go(v) {
-    if (v === kb) return;
-    const old = kb, atBottom = maxScroll() - msgs.scrollTop < 40;
-    kb = v;
-    box.style.setProperty('--kb', v + 'px');
-    home.style.setProperty('--kb', v + 'px');
-    const pad = () => msgs.style.setProperty('--kb', kb + 'px');
-    if (v > old) { pad(); if (atBottom) tween(maxScroll()); }
-    else if (atBottom) tween(Math.max(0, maxScroll() - (old - v)), pad);
-    else pad();
-  }
-
-  // Замер только после того, как iOS закончила анимацию
-  function measure() {
-    if (!focused()) return;
-    const gap = full - vv.height - vv.offsetTop;
-    const h = Math.round(gap - safe());
-    if (gap < 100 || h > maxKb()) return;
-    if (Math.abs(h - kb) > 8) go(h);
-    try { localStorage.setItem('buben_kb3', h); } catch (_) {}
-  }
-
-  inp.addEventListener('focus', () => {
-    clearTimeout(closing); clearTimeout(relock);
-    go(saved() || Math.round(full * .42));
-    clearTimeout(check);
-    check = setTimeout(() => {
-      // клавиатура не появилась (например, внешняя)
-      if (focused() && full - vv.height < 100) go(0); else measure();
-    }, 800);
-  });
-  inp.addEventListener('blur', () => {
-    clearTimeout(check); clearTimeout(settle);
-    closing = setTimeout(() => { if (!focused()) { go(0); lockLater(); } }, 30);
-  });
-  vv.addEventListener('resize', () => {
-    clearTimeout(settle);
-    settle = setTimeout(measure, 280);
-    if (!focused()) lockLater();
-  });
-  const pin = () => { if (scrollY || vv.offsetTop) scrollTo(0, 0); };
-  vv.addEventListener('scroll', pin, { passive: true });
-  addEventListener('scroll', pin, { passive: true });
-
-  // Невидимое на миг поле: iOS не сдвигает страницу и курсор не прыгает
-  let y0 = 0;
-  inp.addEventListener('touchstart', e => { y0 = e.touches[0].clientY; }, { passive: true });
-  inp.addEventListener('touchend', e => {
-    if (focused() || Math.abs(e.changedTouches[0].clientY - y0) > 10) return;
-    e.preventDefault();
-    inp.style.opacity = '0';
-    inp.focus({ preventScroll: true });
-    inp.setSelectionRange(inp.value.length, inp.value.length);
-    setTimeout(() => { inp.style.opacity = ''; }, 60);
-  });
-
-  ['send', 'plus', 'mic', 'model'].forEach(id =>
-    $(id)?.addEventListener('mousedown', e => { if (focused()) e.preventDefault(); }));
-  [msgs, home].forEach(el => el.addEventListener('click', e => {
-    if (!e.target.closest('button,a,.cb')) inp.blur();
-  }));
-  let by = 0;
-  box.addEventListener('touchstart', e => { by = e.touches[0].clientY; }, { passive: true });
-  box.addEventListener('touchmove', e => {
-    if (focused() && inp.scrollTop <= 0 && e.touches[0].clientY - by > 40) inp.blur();
-  }, { passive: true });
-  ['menu', 'menu2'].forEach(id => $(id)?.addEventListener('click', () => inp.blur()));
-  document.addEventListener('visibilitychange', () => { if (document.hidden) inp.blur(); });
-})();
-</script>
 <!-- АНИМАЦИЯ ЛОГОТИПА «БУБЕН»
 Задача: вставь весь этот блок в app.html прямо перед </body>. Остальной код не меняй.
 Если такая анимация там уже есть, замени её, а не добавляй вторую.
@@ -1427,12 +1275,12 @@ function play(){
  const mid=(b.width-i.width)/2;               // бегемот в центре
  const far=document.querySelector('#app').getBoundingClientRect().right-b.left+10; // за правым краем
  const base=getComputedStyle(img).filter;
- const T=2600;
+ const T=2600,glow=' drop-shadow(0 0 14px #5b85ff)';
  img.animate([
-  {transform:`translateX(${far}px) rotate(200deg) scale(.6)`,filter:base,offset:0,easing:'cubic-bezier(.2,.8,.2,1)'},
-  {transform:`translateX(${mid}px) rotate(0) scale(1.1)`,filter:base,offset:.45},
-  {transform:`translateX(${mid}px) scale(1.2,.95)`,filter:base,offset:.53},
-  {transform:`translateX(${mid}px) scale(1.03,1.13)`,filter:base,offset:.61,easing:'cubic-bezier(.6,0,.2,1)'},
+  {transform:`translateX(${far}px) rotate(360deg) scale(.6)`,filter:base+glow,offset:0,easing:'cubic-bezier(.2,.8,.2,1)'},
+  {transform:`translateX(${mid}px) rotate(0) scale(1.1)`,filter:base+glow,offset:.45},
+  {transform:`translateX(${mid}px) scale(1.2,.95)`,filter:base+glow,offset:.53},
+  {transform:`translateX(${mid}px) scale(1.03,1.13)`,filter:base+glow,offset:.61,easing:'cubic-bezier(.6,0,.2,1)'},
   {transform:'translateX(0) scale(1)',filter:base,offset:1}
  ],{duration:T,fill:'backwards'});
  // название выезжает из бегемота
@@ -1446,5 +1294,6 @@ function play(){
 (function wait(){root.classList.contains('lang-pending')||document.querySelector('#consent-gate.show')?setTimeout(wait,50):requestAnimationFrame(play)})();
 })();
 </script>
+
 </body>
 </html>
