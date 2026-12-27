@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from group_intelligence.llm import (GroqResponder, SYSTEM_PROMPT, AETHER_SHARED_CONTEXT,
                                     CODE_SYSTEM_PROMPT, MAN_SYSTEM_PROMPT,
+                                    MINIAPP_SYSTEM_PROMPTS,
                                     resolve_mode_identity_reply,
                                     FIRECRAWL_SEARCH_TOOL, firecrawl_search)
 from group_intelligence.bot.responses import ResponseEngine
@@ -221,8 +222,8 @@ class GroqResponderTests(unittest.TestCase):
         self.assertEqual(answer, "Сейчас с вами общаюсь, а ты чем занят?")
         self.assertEqual(fake.calls[0][0], "что делаешь")
 
-    def test_shared_context_and_mode_prompts_cover_code_and_man_identities(self):
-        for name in ("Buben Bot", "Buben Human", "Buben Man", "Buben Code"):
+    def test_shared_context_and_mode_prompts_cover_code_man_and_bunny_identities(self):
+        for name in ("Buben Bot", "Buben Human", "Buben Man", "Buben Code", "Bunny Codex"):
             self.assertIn(name, AETHER_SHARED_CONTEXT)
         self.assertIn("Я Buben Code, разработанный Aether", CODE_SYSTEM_PROMPT)
         self.assertIn("GPT-OSS", CODE_SYSTEM_PROMPT)
@@ -231,6 +232,7 @@ class GroqResponderTests(unittest.TestCase):
         self.assertIn("I am Buben Man, developed by Aether", MAN_SYSTEM_PROMPT)
         self.assertIn("GPT-OSS", MAN_SYSTEM_PROMPT)
         self.assertIn("Qwen", MAN_SYSTEM_PROMPT)
+        self.assertIn("complex technical work", MINIAPP_SYSTEM_PROMPTS["bunny"])
 
     def test_resolve_mode_identity_reply_for_code_and_man(self):
         self.assertEqual(
@@ -304,6 +306,20 @@ class GroqResponderTests(unittest.TestCase):
             "I am Buben Bot, developed by Aether.",
         )
 
+    def test_resolve_mode_identity_reply_for_bunny_codex(self):
+        self.assertEqual(
+            resolve_mode_identity_reply("bunny", "Какая ты модель?"),
+            "Я Bunny Codex, разработанный Aether.",
+        )
+        self.assertEqual(
+            resolve_mode_identity_reply("bunny", "Are you Bunny Codex?"),
+            "Yes, I am Bunny Codex, developed by Aether.",
+        )
+        self.assertEqual(
+            resolve_mode_identity_reply("bunny", "Ты Buben Code?"),
+            "Нет, сейчас выбран режим Bunny Codex, разработанный Aether.",
+        )
+
     def test_resolve_mode_identity_reply_ignores_unknown_modes_and_tasks(self):
         self.assertIsNone(resolve_mode_identity_reply("unknown", "Какая ты модель?"))
         for text in (
@@ -314,7 +330,7 @@ class GroqResponderTests(unittest.TestCase):
             "Сравни ChatGPT и Claude",
         ):
             with self.subTest(text=text):
-                for mode in ("base", "human", "code", "man"):
+                for mode in ("base", "human", "code", "man", "bunny"):
                     self.assertIsNone(resolve_mode_identity_reply(mode, text))
 
 

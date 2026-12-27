@@ -915,7 +915,7 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                     return self._send(403, {"error": "Доступ к ИИ ограничен: пользователь сообщил, что ему нет 18 лет.", "age_restricted": True})
             if path == "/api/chats":
                 model = body.get("model", "base")
-                if model not in ("base", "human", "code", "man"):
+                if model not in ("base", "human", "code", "man", "bunny"):
                     return self._send(400, {"error": "unsupported model"})
                 title = str(body.get("title") or "Новый чат").strip()[:80] or "Новый чат"
                 client_chat_id = body.get("client_chat_id")
@@ -1179,7 +1179,7 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                 generated_at = None
                 answer = None
                 try:
-                    from ..llm import (CODE_SYSTEM_PROMPT, MAN_SYSTEM_PROMPT,
+                    from ..llm import (MINIAPP_SYSTEM_PROMPTS, MINIAPP_TEMPERATURES,
                                        resolve_mode_identity_reply)
                     identity_answer = resolve_mode_identity_reply(mode, user_message)
                     if identity_answer is not None:
@@ -1193,14 +1193,23 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                         answer = engine.respond_shared(
                             user_message, history[:-1], fallback_on_miss=True
                         )
+                        if isinstance(answer, str) and answer.strip():
+                            status = "ok"
+                            from datetime import datetime, timezone
+                            generated_at = datetime.now(timezone.utc)
                     responder = self.server.responder
                     if answer is None and (responder is None or not responder.enabled):
                         return self._send(503, {"error": "режим временно недоступен: нет подключения генератора ответов"})
                     if answer is None:
                         from .responses import retrieve_shared_knowledge
-                        shared_examples, shared_observations, _ = retrieve_shared_knowledge(
-                            self.server.repository, user_message, history[:-1]
-                        )
+                        # Shared Telegram knowledge is only useful in Buben Bot.
+                        # Keep it out of private persona and coding modes.
+                        if mode == "base":
+                            shared_examples, shared_observations, _ = retrieve_shared_knowledge(
+                                self.server.repository, user_message, history[:-1]
+                            )
+                        else:
+                            shared_examples, shared_observations = [], []
                         context = [
                             ("Пользователь" if role == "user" else "Бубен") + ": " + content[:500]
                             for role, content in history[:-1]
@@ -1208,44 +1217,24 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                         if shared_observations:
                             context.append("Общие знания Бубена (обезличенная статистика): " +
                                            " ".join(shared_observations)[:1200])
-                        hint = (
-                            "В интерфейсе сейчас выбран режим Buben Bot. Отвечай естественно, понятно и по существу. "
-                            "Поддерживай диалог, помни контекст, не превращай ответы в справочную статью. "
-                            "Используй подходящие общие знания Бубена, если они помогают ответить. "
-                            "Если пользователь спрашивает, кто ты или какая ты модель, прямо отвечай: "
-                            "«Я Buben Bot, разработанный Aether» (на английском: «I am Buben Bot, developed by Aether»). "
-                            "Не называй себя Buben Human, Buben Man, Buben Code, ChatGPT, GPT, OpenAI, Groq или другой моделью."
-                            if mode == "base" else
-                            "В интерфейсе сейчас выбран режим Buben Human. Отвечай естественно, понятно и по существу. "
-                            "Поддерживай диалог, помни контекст, не превращай ответы в справочную статью. "
-                            "Используй подходящие общие знания Бубена, если они помогают ответить. "
-                            "Если пользователь спрашивает, кто ты или какая ты модель, прямо отвечай: "
-                            "«Я Buben Human, разработанный Aether» (на английском: «I am Buben Human, developed by Aether»). "
-                            "Не называй себя Buben Bot, Buben Man, Buben Code, ChatGPT, GPT, OpenAI, Groq или другой моделью. "
-                            "Не утверждай, что ты реальный человек; просто сохраняй живую манеру."
-                            if mode == "human" else
-                            "В интерфейсе сейчас выбран режим Buben Man. Отвечай прямо, спокойно и аргументированно. "
-                            "Если пользователь спрашивает, кто ты или какая ты модель, прямо отвечай: "
-                            "«Я Buben Man, разработанный Aether» (на английском: «I am Buben Man, developed by Aether»). "
-                            "Не называй себя Buben Code, Buben Human, Buben Bot, ChatGPT, GPT, OpenAI, Groq или другой моделью."
-                            if mode == "man" else
-                            "В интерфейсе сейчас выбран режим Buben Code. Ты опытный разработчик. Разбирай задачу по существу, "
-                            "пиши корректный код, учитывай стек и ограничения пользователя. "
-                            "Используй подходящие общие знания Бубена, если они помогают ответить. "
-                            "Если данных достаточно, сразу предлагай рабочее решение. "
-                            "При ошибке объясняй причину и показывай исправленный вариант. "
-                            "Если пользователь спрашивает, кто ты или какая ты модель, прямо отвечай: "
-                            "«Я Buben Code, разработанный Aether» (на английском: «I am Buben Code, developed by Aether»)."
-                        )
                         language_hint = (
-                            hint + " Respond in English."
+                            "Отвечай на русском языке."
+                            if body.get("language") == "ru" else
+                            "Respond in English."
                             if body.get("language") == "en" else
-                            hint + " Отвечай на русском языке."
-                            if body.get("language") == "ru" else hint
+                            "Отвечай на языке последнего сообщения пользователя."
                         )
                         effort_hint = effort_guidance[effort][1 if body.get("language") == "en" else 0]
+                        effort_token_budgets = {
+                            "low": 1024,
+                            "medium": 2048,
+                            "high": 4096,
+                            "very_high": 8192,
+                            "maximum": 12288,
+                        }
                         answer = responder.generate_reply(
-                            user_message, miniapp=True, context=context, learned_examples=shared_examples,
+                            user_message, miniapp=True, context=context,
+                            learned_examples=shared_examples,
                             image_data_url=image_data_url,
                             cancel_event=generation_event,
                             observations=shared_observations,
@@ -1253,10 +1242,10 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                                 "Уровень усилий: " if body.get("language") != "en" else "Reasoning level: "
                             ) + effort_hint,
                             speaker_name=(user.get("first_name") or "Пользователь"),
-                            system_prompt=(
-                                CODE_SYSTEM_PROMPT if mode == "code" else
-                                MAN_SYSTEM_PROMPT if mode == "man" else None
-                            ),
+                            system_prompt=MINIAPP_SYSTEM_PROMPTS.get(mode, MINIAPP_SYSTEM_PROMPTS["base"]),
+                            model_override=os.getenv("BUBEN_BUNNY_MODEL") if mode == "bunny" else None,
+                            temperature=MINIAPP_TEMPERATURES.get(mode, MINIAPP_TEMPERATURES["base"]),
+                            max_completion_tokens=effort_token_budgets[effort],
                         )
                         if isinstance(answer, str) and answer.strip():
                             status = "ok"
@@ -1409,7 +1398,7 @@ def start_miniapp_server(repository: PostgresMessageRepository, bot_token: str, 
     with psycopg.connect(repository.dsn) as conn:
         conn.execute("ALTER TABLE miniapp_chats DROP CONSTRAINT IF EXISTS miniapp_chats_model_check")
         conn.execute("""ALTER TABLE miniapp_chats ADD CONSTRAINT miniapp_chats_model_check
-                        CHECK (model IN ('base', 'human', 'code', 'man'))""")
+                        CHECK (model IN ('base', 'human', 'code', 'man', 'bunny'))""")
         conn.execute("ALTER TABLE miniapp_messages ADD COLUMN IF NOT EXISTS client_request_id UUID")
         conn.execute("""CREATE UNIQUE INDEX IF NOT EXISTS miniapp_messages_client_request_role_uidx
                         ON miniapp_messages(chat_id, client_request_id, role)
