@@ -1427,12 +1427,12 @@ function play(){
  const mid=(b.width-i.width)/2;               // бегемот в центре
  const far=document.querySelector('#app').getBoundingClientRect().right-b.left+10; // за правым краем
  const base=getComputedStyle(img).filter;
- const T=2600,glow=' drop-shadow(0 0 14px #5b85ff)';
+ const T=2600;
  img.animate([
-  {transform:`translateX(${far}px) rotate(200deg) scale(.6)`,filter:base+' drop-shadow(26px 0 10px #4a7dffcc)',offset:0,easing:'cubic-bezier(.2,.8,.2,1)'},
-  {transform:`translateX(${mid}px) rotate(0) scale(1.1)`,filter:base+glow,offset:.45},
-  {transform:`translateX(${mid}px) scale(1.2,.95)`,filter:base+glow,offset:.53},
-  {transform:`translateX(${mid}px) scale(1.03,1.13)`,filter:base+glow,offset:.61,easing:'cubic-bezier(.6,0,.2,1)'},
+  {transform:`translateX(${far}px) rotate(200deg) scale(.6)`,filter:base,offset:0,easing:'cubic-bezier(.2,.8,.2,1)'},
+  {transform:`translateX(${mid}px) rotate(0) scale(1.1)`,filter:base,offset:.45},
+  {transform:`translateX(${mid}px) scale(1.2,.95)`,filter:base,offset:.53},
+  {transform:`translateX(${mid}px) scale(1.03,1.13)`,filter:base,offset:.61,easing:'cubic-bezier(.6,0,.2,1)'},
   {transform:'translateX(0) scale(1)',filter:base,offset:1}
  ],{duration:T,fill:'backwards'});
  // название выезжает из бегемота
