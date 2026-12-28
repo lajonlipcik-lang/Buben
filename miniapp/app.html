@@ -492,6 +492,10 @@ html.buben-background *,html.buben-background *::before,html.buben-background *:
 #mpk .mp2-tx b{display:block;font-size:16px;font-weight:700;line-height:1.25}
 #mpk .mp2-pick svg.ok{width:20px;height:20px;margin-left:10px;color:var(--text)!important;opacity:0;transform:scale(.5);transition:opacity .22s ease,transform .28s cubic-bezier(.34,1.56,.64,1)}
 #mpk .mp2-pick[aria-pressed="true"] svg.ok{opacity:1;transform:none}
+ #mpk .mp2-tx b{display:flex;align-items:center;gap:7px}
+ #mpk .mp2-lock{width:13px;height:13px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;opacity:.68}
+ #mpk .mp2-pick.locked{cursor:not-allowed;opacity:.82}
+ #mpk .mp2-pick.locked:active{transform:none!important;background:transparent!important}
 #mpk .mp2-info{flex:none;width:40px;height:44px;display:grid;place-items:center;color:var(--mut);border-radius:12px}
 #mpk .mp2-info svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #mpk .mp2-pick:active,#mpk .mp2-info:active{transform:none!important;background:transparent!important}
@@ -1014,7 +1018,8 @@ const picker=(()=>{
  app.appendChild(root);
  const q=s=>root.querySelector(s),[main,sub]=root.querySelectorAll('.mpk-page'),x=q('.mpk-x'),title=q('.mpk-head b'),more=q('.mp2-more'),toast=q('.mp2-toast');
  let page='',toastTimer,pickTimer,openTimer;
- const row=k=>'<div class="mp2-item"><button type="button" class="mpk-row mp2-pick" data-m="'+k+'" aria-pressed="'+(k===model)+'"><i class="mp2-ico">'+ICO[k]+'</i><span class="mp2-tx"><b>'+MODELS[k].n+'</b><small>'+MODELS[k].d+'</small></span>'+CK+'</button><button type="button" class="mp2-info" data-i="'+k+'" aria-label="'+t('О модели','About model')+'">'+INFO+'</button></div>';
+  const LOCK='<svg class="mp2-lock" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>';
+  const row=k=>'<div class="mp2-item"><button type="button" class="mpk-row mp2-pick'+(k==='bunny'?' locked':'')+'" data-m="'+k+'" aria-pressed="'+(k===model)+'"'+(k==='bunny'?' disabled aria-disabled="true"':'')+'><i class="mp2-ico">'+ICO[k]+'</i><span class="mp2-tx"><b>'+MODELS[k].n+(k==='bunny'?LOCK:'')+'</b><small>'+MODELS[k].d+'</small></span>'+CK+'</button><button type="button" class="mp2-info" data-i="'+k+'" aria-label="'+t('О модели','About model')+'">'+INFO+'</button></div>';
  const group=(name,keys)=>'<section class="mp2-group"><h4>'+name+'</h4><div class="mpk-card">'+keys.map(row).join('')+'</div></section>';
  const hideToast=()=>{clearTimeout(toastTimer);toast.classList.remove('on')};
  more.onclick=()=>{hideToast();page='effort';sub.scrollTop=0;render()};
@@ -1038,7 +1043,7 @@ const picker=(()=>{
   const b=e.target.closest('.mpk-row');if(!b)return;
   const {m,e:level}=b.dataset;
   if(level){effort=level;try{localStorage.setItem('buben_effort',level)}catch(_){}page='';render()}
-  else if(m){clearTimeout(pickTimer);pickModel(m);pickTimer=setTimeout(close,320)}
+  else if(m){if(m==='bunny')return;clearTimeout(pickTimer);pickModel(m);pickTimer=setTimeout(close,320)}
  });
  /* Drag the sheet down to dismiss; allow vertical scrolling inside the list. */
  const sheet=q('.mpk-sheet');
