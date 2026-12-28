@@ -43,7 +43,7 @@ main{flex:1;display:flex;flex-direction:column;min-height:0}
 .u{white-space:pre-wrap;align-self:flex-end;background:var(--card);padding:14px 20px;border-radius:22px 22px 6px 22px;max-width:80%;font-size:16px}
 .a{font-size:16px;line-height:1.4}
 .act{display:flex;gap:18px;color:#9a9a9a;margin-top:10px;opacity:0;transition:opacity .4s}.act .on{color:#fff}.act svg{width:20px;height:20px}
-.think{color:var(--mut);display:flex;align-items:center;gap:8px;font-size:15px}
+.think{color:var(--mut);display:flex;align-items:center;gap:8px;font-size:15px}.think span{transition:opacity .13s ease}
 .limit-note{align-self:flex-start;display:flex;align-items:center;gap:9px;margin:0 0 4px 2px;padding:4px 0;color:#85888d;font-size:14px;font-weight:500;line-height:1.4;letter-spacing:0;animation:fi .3s both}.limit-note-mark{width:18px;height:18px;flex:none;display:block;object-fit:contain;filter:grayscale(1) brightness(1.65);opacity:.62}.limit-note-text{display:block}
 .think i{width:6px;height:6px;border-radius:50%;background:var(--mut);animation:p 1s infinite}
 @keyframes p{50%{opacity:.2}}
@@ -516,7 +516,7 @@ html.buben-background *,html.buben-background *::before,html.buben-background *:
   <div id="hist"></div>
   <div class="dlegal"><button id="lt" type="button">Условия использования</button><i>·</i><button id="lp" type="button">Политика конфиденциальности</button></div>
   <div class="dby"><b>Aether</b> × Telegram</div>
-  <div class="dversion">1.1.9</div>
+  <div class="dversion">1.1.10</div>
  </aside>
 
  <header id="homeTop">
@@ -753,7 +753,27 @@ async function answer(q,regenerate=false,previous=null,imageDataUrl=null,attachm
   const generation=activeGeneration||{id:newGenerationId(),controller:new AbortController()};
   activeGeneration=generation;generation.started=true;
   const generationId=generation.id,controller=generation.controller;
-  const th=document.createElement('div');th.className='think';th.innerHTML='<i></i>Думаю над ответом';msgs.appendChild(th);msgs.scrollTop=1e5;busy(true);
+  const th=document.createElement('div');th.className='think';th.setAttribute('role','status');th.setAttribute('aria-live','polite');th.innerHTML='<i></i><span></span>';
+  const statusNode=th.querySelector('span');
+  const statusSets=(()=>{
+   const en=uiLanguage==='en';
+   const sets=[
+    {test:()=>!!imageDataUrl,ru:['Изучаю изображение','Рассматриваю детали на фото','Сопоставляю визуальные элементы','Проверяю, что важно на изображении','Готовлю описание изображения'],en:['Inspecting the image','Looking at visual details','Comparing visible elements','Checking what matters in the image','Preparing an image description']},
+    {test:()=>/\bфайл\b|\bдокумент\b|\bpdf\b|\bтаблиц\w*|\bфото\b/i.test(q),ru:['Изучаю вложение','Извлекаю важные сведения','Разбираю содержимое файла','Сверяю детали документа','Готовлю ответ по материалу'],en:['Reviewing the attachment','Extracting key details','Reading the file contents','Checking document details','Preparing an answer from the material']},
+    {test:()=>/(?:помн\w*|вспомн\w*|о\s+ч[её]м\s+(?:мы\s+)?говорил\w*|что\s+(?:мы\s+)?обсуждал\w*|прошл\w*\s+чат|вчера|раньше|до\s+этого|в\s+прошл\w*\s+раз|remember|previous chat)/i.test(q),ru:['Просматриваю прошлые переписки','Ищу нужный разговор в истории','Сопоставляю сообщения из разных чатов','Проверяю, к какой теме относится вопрос','Восстанавливаю контекст разговора','Отбираю подходящие фрагменты истории'],en:['Reviewing previous conversations','Finding the relevant chat in history','Comparing messages across chats','Matching the question to a topic','Reconstructing the conversation context','Selecting relevant history excerpts']},
+    {test:()=>/(?:интернет|веб[- ]?поиск|найди\s+в\s+сети|проверь\s+в\s+интернете|актуальн\w*|последн\w*\s+новост|сегодня|сейчас|свеж\w*\s+(?:данн|новост)|курс\s+валют|погод|цена|стоимост|релиз|вышла\s+модель)/i.test(q),ru:['Формирую поисковый запрос','Проверяю актуальные источники','Ищу свежие сведения по теме','Сопоставляю найденные данные','Проверяю даты и детали публикаций','Отделяю подтверждённые факты от предположений'],en:['Preparing a search query','Checking current sources','Looking for recent information','Comparing the information found','Checking publication dates and details','Separating confirmed facts from assumptions']},
+    {test:()=>/(?:код|программ|python|javascript|html|css|sql|ошибк\w*|функци\w*|скрипт|api|баг|репозитор|github)/i.test(q),ru:['Разбираю структуру задачи','Проверяю логику решения','Анализирую код и зависимости','Ищу возможную причину ошибки','Сверяю крайние случаи','Готовлю исправление'],en:['Breaking down the task','Checking the solution logic','Analyzing code and dependencies','Looking for the cause of the issue','Checking edge cases','Preparing a fix']},
+    {test:()=>/(?:посчитай|вычисли|сколько\s+будет|процент|формул\w*|уравнен|математ|рассчитай)/i.test(q),ru:['Определяю способ расчёта','Проверяю исходные значения','Выполняю вычисления','Сверяю результат','Проверяю единицы измерения'],en:['Choosing a calculation method','Checking the input values','Running the calculation','Verifying the result','Checking the units']},
+    {test:()=>/(?:напиши|составь|перепиши|отредактируй|пост|объявлен|письмо|описан|текст|переведи)/i.test(q),ru:['Определяю задачу и тон текста','Подбираю подходящую структуру','Формулирую основной вариант','Проверяю точность формулировок','Убираю лишние повторы'],en:['Identifying the purpose and tone','Choosing a suitable structure','Drafting the main version','Checking the wording','Removing unnecessary repetition']},
+    {test:()=>/(?:сравни|проанализируй|разберись|объясни|почему|как\s+работает|в\s+чём\s+разниц)/i.test(q),ru:['Разбираю вопрос по частям','Проверяю ключевые детали','Сопоставляю возможные объяснения','Учитываю важные ограничения','Формирую обоснованный вывод'],en:['Breaking the question into parts','Checking the key details','Comparing possible explanations','Considering important constraints','Forming a reasoned conclusion']},
+   ];
+   const match=sets.find(set=>set.test())||{ru:['Разбираюсь в запросе','Выделяю главное','Подбираю подходящий способ ответа','Проверяю важные детали','Собираю ответ','Уточняю формулировки'],en:['Understanding the request','Identifying the key point','Choosing an approach','Checking important details','Putting the answer together','Refining the wording']};
+   return en?match.en:match.ru;
+  })();
+  let statusIndex=0;statusNode.textContent=statusSets[0];
+  const rotateStatus=()=>{if(!statusSets.length)return;let next=statusIndex;while(next===statusIndex&&statusSets.length>1)next=Math.floor(Math.random()*statusSets.length);statusIndex=next;statusNode.style.opacity='0';setTimeout(()=>{if(th.isConnected){statusNode.textContent=statusSets[statusIndex];statusNode.style.opacity='1'}},130)};
+  generation.statusTimer=setInterval(rotateStatus,1900);
+  msgs.appendChild(th);msgs.scrollTop=1e5;busy(true);
   try{
    await api('/api/chat/prepare',{method:'POST',signal:controller.signal,body:{generation_id:generationId}});
    if(activeGeneration?.id!==generationId||cur!==chat)return false;
@@ -762,11 +782,11 @@ async function answer(q,regenerate=false,previous=null,imageDataUrl=null,attachm
    if(data.user_message_id&&chat.m.length){const user=clientRequestId?[...chat.m].reverse().find(m=>m.r==='u'&&m.requestId===clientRequestId):[...chat.m].reverse().find(m=>m.r==='u'&&!m.id);if(user&&!user.id){user.id=data.user_message_id;save()}}
    th.remove();busy(false);const txt=data.answer,d=mkAns(txt,false,data.message_id);if(regenerate&&previous){chat.m.pop();previous.remove()}hAdd('a',txt,{messageId:data.message_id,requestId:clientRequestId||undefined});msgs.appendChild(d);stream(d.querySelector('.a'),txt,d.querySelector('.act'));msgs.scrollTop=1e5;return true;
   }catch(error){if(error.name==='AbortError'||activeGeneration?.id!==generationId||cur!==chat)return false;th.remove();busy(false);if(error.age_restricted){applyAgeRestriction()}else if(error.limit_reached){const note=document.createElement('div');note.className='limit-note';note.innerHTML='<img class="limit-note-mark" src="/apple-touch-icon.png" alt="" aria-hidden="true"><span class="limit-note-text">Вы превысили лимит</span>';msgs.appendChild(note)}else{const d=mkAns('Не удалось получить ответ: '+error.message,true);msgs.appendChild(d)}msgs.scrollTop=1e5;return false}
-  finally{if(activeGeneration?.id===generationId)activeGeneration=null}
+  finally{clearInterval(generation.statusTimer);if(activeGeneration?.id===generationId)activeGeneration=null}
  }
 function cancelGeneration(){
  const generation=activeGeneration;if(!generation)return;
- activeGeneration=null;generation.controller.abort();stopStream();
+ activeGeneration=null;clearInterval(generation.statusTimer);generation.controller.abort();stopStream();
  document.querySelector('.think')?.remove();busy(false);
  if(generation.started)api('/api/chat/cancel',{method:'POST',body:{generation_id:generation.id}}).catch(()=>{});
 }
