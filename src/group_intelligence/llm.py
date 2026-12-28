@@ -424,7 +424,7 @@ class GroqResponder:
             if image_data_url else configured_model or self.model
         )
         effective_system_prompt = (AETHER_SHARED_CONTEXT + "\n" + (system_prompt or SYSTEM_PROMPT)).strip()
-        if personal_memory:
+        if personal_memory is not None:
             effective_system_prompt += (
                 "\n\nЛИЧНАЯ ПАМЯТЬ ПОЛЬЗОВАТЕЛЯ\n"
                 "- Используй personal_conversation_memory, чтобы отвечать на вопросы о прошлых разговорах.\n"
