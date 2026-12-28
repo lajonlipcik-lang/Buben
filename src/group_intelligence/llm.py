@@ -7,6 +7,7 @@ import os
 import re
 import socket
 import threading
+import time
 import urllib.error
 import urllib.request
 
@@ -471,6 +472,32 @@ class GroqResponder:
             },
             method="POST",
         )
+        def open_with_rate_limit_retry(req):
+            try:
+                return urllib.request.urlopen(req, timeout=self.timeout)
+            except urllib.error.HTTPError as rate_error:
+                if rate_error.code != 429:
+                    raise
+                try:
+                    detail = rate_error.read().decode("utf-8", errors="replace")[:500]
+                except Exception:
+                    detail = ""
+                match = re.search(r"try again in ([0-9]+(?:\\.[0-9]+)?)s", detail, re.I)
+                if not match:
+                    raise
+                delay = min(float(match.group(1)) + 0.35, max(0.0, self.timeout - 1.0))
+                if delay <= 0:
+                    raise
+                log.warning("Groq rate limit reached; retrying once after %.2fs", delay)
+                deadline = time.monotonic() + delay
+                while time.monotonic() < deadline:
+                    if cancel_event is not None and cancel_event.is_set():
+                        return None
+                    time.sleep(min(0.2, max(0.0, deadline - time.monotonic())))
+                if cancel_event is not None and cancel_event.is_set():
+                    return None
+                return urllib.request.urlopen(req, timeout=self.timeout)
+
         try:
             # A reasoning model may consume the completion budget before finishing
             # its visible answer. Retry once with a larger budget, never save a
@@ -478,7 +505,10 @@ class GroqResponder:
             for attempt in range(2 if miniapp else 1):
                 if cancel_event is not None and cancel_event.is_set():
                     return None
-                with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                opened_response = open_with_rate_limit_retry(request)
+                if opened_response is None:
+                    return None
+                with opened_response as response:
                     if cancel_event is None:
                         body = json.loads(response.read().decode("utf-8"))
                     else:
@@ -577,7 +607,10 @@ class GroqResponder:
                         },
                         method="POST",
                     )
-                    with urllib.request.urlopen(follow_request, timeout=self.timeout) as follow_response:
+                    opened_follow_response = open_with_rate_limit_retry(follow_request)
+                    if opened_follow_response is None:
+                        return None
+                    with opened_follow_response as follow_response:
                         body = json.loads(follow_response.read().decode("utf-8"))
                     choice = body["choices"][0]
                     finish = choice.get("finish_reason")
@@ -589,7 +622,9 @@ class GroqResponder:
                     log.warning("Incomplete Mini App completion: finish_reason=%s", finish)
                     return None
                 retry_payload = json.loads(payload.decode("utf-8"))
-                retry_payload["max_completion_tokens"] = 16384
+                retry_payload["max_completion_tokens"] = min(
+                    max(int(request_payload["max_completion_tokens"]), 3072), 4096
+                )
                 payload = json.dumps(retry_payload, ensure_ascii=False).encode("utf-8")
                 request = urllib.request.Request(
                     request.full_url, data=payload, headers=dict(request.header_items()),
