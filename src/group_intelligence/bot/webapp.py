@@ -487,7 +487,7 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                 SET enabled = EXCLUDED.enabled, updated_at = now()
             """, (enabled,))
 
-    def _reserve_groq_quota(self, telegram_user_id: int) -> bool:
+    def _reserve_groq_quota(self, telegram_user_id: int) -> int | None:
         """Atomically reserve one Groq generation from the Mini App user quota."""
         with self._db() as conn:
             conn.execute(
@@ -511,14 +511,22 @@ class MiniAppHandler(BaseHTTPRequestHandler):
             ).fetchone()
             if counts and (counts[0] >= 1 or counts[1] >= 5 or counts[2] >= 20):
                 return False
-            conn.execute(
-                "INSERT INTO buben_miniapp_groq_usage (telegram_user_id) VALUES (%s)",
+            reservation = conn.execute(
+                "INSERT INTO buben_miniapp_groq_usage (telegram_user_id) VALUES (%s) RETURNING id",
                 (telegram_user_id,),
-            )
+            ).fetchone()
             conn.execute(
                 "DELETE FROM buben_miniapp_groq_usage WHERE requested_at < now() - interval '25 hours'"
             )
-        return True
+        return int(reservation[0]) if reservation else None
+
+    def _release_groq_quota(self, telegram_user_id: int, reservation_id: int) -> None:
+        """Refund a reservation when Groq did not produce a usable answer."""
+        with self._db() as conn:
+            conn.execute(
+                "DELETE FROM buben_miniapp_groq_usage WHERE id = %s AND telegram_user_id = %s",
+                (reservation_id, telegram_user_id),
+            )
 
     def _request_log(self, mode, status, duration_ms, prompt="", answer=None,
                      generated_at=None, replied_at=None, user_id=None):
@@ -1272,6 +1280,7 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                 status = "error"
                 generated_at = None
                 answer = None
+                quota_reservation_id = None
                 try:
                     from ..llm import (MINIAPP_SYSTEM_PROMPTS, MINIAPP_TEMPERATURES,
                                        resolve_mode_identity_reply)
@@ -1328,7 +1337,8 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                             "very_high": 2048,
                             "maximum": 3072,
                         }
-                        if not self._reserve_groq_quota(user["id"]):
+                        quota_reservation_id = self._reserve_groq_quota(user["id"])
+                        if quota_reservation_id is None:
                             return self._send(429, {
                                 "error": "Вы исчерпали лимит",
                                 "limit_reached": True,
@@ -1356,6 +1366,8 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                 finally:
                     duration_ms = int((time.monotonic() - started) * 1000)
                     if status != "ok":
+                        if quota_reservation_id is not None:
+                            self._release_groq_quota(user["id"], quota_reservation_id)
                         self._request_log(mode, status, duration_ms, user_message, user_id=user["id"])
                 if generation_id and generation_event is not None and generation_event.is_set():
                     return self._send(409, {"error": "generation cancelled", "cancelled": True})
