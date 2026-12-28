@@ -487,12 +487,20 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                 SET enabled = EXCLUDED.enabled, updated_at = now()
             """, (enabled,))
 
-    def _reserve_groq_quota(self, telegram_user_id: int, estimated_tokens: int = 0,
-                            mode: str = "base") -> int | None:
-        """Reserve from the shared Mini App request/token pool across all models."""
-        estimated_tokens = max(0, int(estimated_tokens))
+    def _reserve_groq_quota(self, telegram_user_id: int, estimated_prompt_tokens: int = 0,
+                            requested_completion_tokens: int = 1024,
+                            mode: str = "base") -> tuple[int, int] | None:
+        """Reserve per-user quotas and a conservative shared Mini App TPM budget."""
+        estimated_prompt_tokens = max(0, int(estimated_prompt_tokens))
+        requested_completion_tokens = max(256, int(requested_completion_tokens))
         mode = str(mode or "base").strip().lower()[:24]
         with self._db() as conn:
+            # Serialize reservations across Mini App users so concurrent requests
+            # cannot all spend the same provider-side token headroom.
+            conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                ("buben-miniapp-groq-global-tpm",),
+            )
             conn.execute(
                 "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
                 (f"buben-miniapp-groq-quota:{int(telegram_user_id)}",),
@@ -518,6 +526,20 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                 """,
                 (telegram_user_id,),
             ).fetchone()
+            global_tokens = conn.execute(
+                """
+                SELECT COALESCE(SUM(total_tokens), 0)
+                FROM buben_miniapp_groq_usage
+                WHERE requested_at > now() - interval '1 minute'
+                """
+            ).fetchone()[0]
+            # Keep 2,000 TPM in reserve for other traffic sharing the Groq key
+            # (including Telegram bot requests and provider-side estimation drift).
+            global_headroom = max(0, 6000 - int(global_tokens or 0) - estimated_prompt_tokens)
+            completion_tokens = min(requested_completion_tokens, global_headroom)
+            if completion_tokens < 384:
+                return None
+            estimated_tokens = estimated_prompt_tokens + completion_tokens
             if counts and (
                 counts[0] >= 30 or counts[1] >= 1000
                 or counts[2] + estimated_tokens > 8000
@@ -532,7 +554,7 @@ class MiniAppHandler(BaseHTTPRequestHandler):
             conn.execute(
                 "DELETE FROM buben_miniapp_groq_usage WHERE requested_at < now() - interval '25 hours'"
             )
-        return int(reservation[0]) if reservation else None
+        return (int(reservation[0]), completion_tokens) if reservation else None
 
     def _record_groq_usage(self, telegram_user_id: int, reservation_id: int, total_tokens: int) -> None:
         """Replace the estimate with actual token usage returned by Groq."""
@@ -1354,11 +1376,11 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                         )
                         effort_hint = effort_guidance[effort][1 if body.get("language") == "en" else 0]
                         effort_token_budgets = {
-                            "low": 768,
-                            "medium": 1024,
-                            "high": 1536,
-                            "very_high": 2048,
-                            "maximum": 3072,
+                            "low": 1024,
+                            "medium": 1536,
+                            "high": 2048,
+                            "very_high": 3072,
+                            "maximum": 4096,
                         }
                         selected_system_prompt = MINIAPP_SYSTEM_PROMPTS.get(
                             mode, MINIAPP_SYSTEM_PROMPTS["base"]
@@ -1366,11 +1388,7 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                         # Code and Man may send substantially larger system prompts and
                         # produce longer completions. Reserve their real prompt footprint
                         # plus a larger completion allowance; final billing uses API usage.
-                        completion_budget = (
-                            effort_token_budgets[effort]
-                            if mode in {"code", "man"}
-                            else min(effort_token_budgets[effort], 512)
-                        )
+                        completion_budget = effort_token_budgets[effort]
                         estimated_input_chars = (
                             len(selected_system_prompt)
                             + len(user_message)
@@ -1380,17 +1398,20 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                             + len(json.dumps(shared_observations, ensure_ascii=False))
                             + len(language_hint) + len(effort_hint) + 1200
                         )
-                        estimated_tokens = (estimated_input_chars + 2) // 3 + completion_budget
+                        # Add a safety margin for shared context and tokenizer differences.
+                        estimated_prompt_tokens = ((estimated_input_chars + 2) // 3) * 6 // 5
                         if image_data_url:
-                            estimated_tokens += 2048
-                        quota_reservation_id = self._reserve_groq_quota(
-                            user["id"], estimated_tokens, mode
+                            estimated_prompt_tokens += 2048
+                        quota_reservation = self._reserve_groq_quota(
+                            user["id"], estimated_prompt_tokens, completion_budget, mode
                         )
-                        if quota_reservation_id is None:
+                        if quota_reservation is None:
                             return self._send(429, {
-                                "error": "Вы исчерпали лимит",
-                                "limit_reached": True,
+                                "error": "Сейчас высокая нагрузка на модель. Подождите немного и отправьте запрос ещё раз.",
+                                "temporary_unavailable": True,
+                                "retry_after_seconds": 20,
                             })
+                        quota_reservation_id, completion_budget = quota_reservation
                         groq_usage = {"total_tokens": 0}
                         def collect_groq_usage(usage):
                             if isinstance(usage, dict):
