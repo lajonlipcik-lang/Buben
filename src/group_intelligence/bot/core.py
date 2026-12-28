@@ -30,7 +30,7 @@ COMMANDS = [
     ("model", "доступные режимы Бубена"),
 ]
 # Telegram command names must be lowercase ASCII.
-PRIVATE_COMMANDS = [("models", "доступные режимы Бубена")]
+PRIVATE_COMMANDS = [("models", "актуальные режимы и модели Бубена"), ("accountlimits", "внутренние лимиты аккаунта")]
 ADMIN_COMMANDS = set()
 
 # Команды, которые бот обслуживает как команды. Неизвестные строки
@@ -150,9 +150,10 @@ class Bot:
                 return
             # Игнорируем команды, адресованные другому боту (name == "").
             if command:
-                # В личке оставлена только команда /models. Остальные slash-команды игнорируются.
-                if command[0] == "models" and not edited:
+                if not edited and command[0] == "models":
                     self._send_command_info(message, "model")
+                elif not edited and command[0] == "accountlimits":
+                    self._send_account_limits_placeholder(message)
                 return
             if message.get("document") and not edited:
                 self._receive_private_upload(message, int(owner_id))
@@ -298,11 +299,18 @@ class Bot:
         elif name == "model":
             self._send(message,
                 "Режимы Бубена\n\n"
-                "Buben Bot - отвечает на основе локальной базы знаний и собственного алгоритма.\n"
-                "Buben Human - режим для естественного общения и ролевых диалогов.\n"
-                "Buben Code - режим для написания, объяснения и разбора кода.\n\n"
-                "Переключение режимов доступно в Mini App.")
-    
+                "Buben Bot — базовый режим для ответов по базе знаний и работы с сервисом.\n"
+                "Buben Human — естественное общение и ролевые диалоги.\n"
+                "Buben Man — общение, анализ, подготовка текстов и программирование.\n"
+                "Buben Code — написание, исправление и разбор кода.\n"
+                "Bunny Codex — режим для сложных технических задач. Сейчас выбор закрыт.\n\n"
+                "Доступность режимов и переключение зависят от текущих настроек аккаунта.")
+
+    def _send_account_limits_placeholder(self, message) -> None:
+        self._send(message,
+            "Внутренние лимиты аккаунта\n\n"
+            "Раздел подготовлен. Данные о лимитах и расходе пока не подключены.")
+
     def _run_private(self, message, name: str, argument: str = "") -> None:
         if name in KNOWN_COMMANDS:
             self._send_command_info(message, name)
