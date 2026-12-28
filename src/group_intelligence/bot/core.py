@@ -307,9 +307,48 @@ class Bot:
                 "Доступность режимов и переключение зависят от текущих настроек аккаунта.")
 
     def _send_account_limits_placeholder(self, message) -> None:
-        self._send(message,
-            "Внутренние лимиты аккаунта\n\n"
-            "Раздел подготовлен. Данные о лимитах и расходе пока не подключены.")
+        user = message.get("from") or {}
+        user_id = user.get("id")
+        if not user_id or not getattr(self.repository, "dsn", None):
+            self._send(message, "Не удалось получить данные о лимитах аккаунта.")
+            return
+        try:
+            import psycopg
+            with psycopg.connect(self.repository.dsn) as conn:
+                counts = conn.execute(
+                    """
+                    SELECT
+                        COUNT(*) FILTER (WHERE requested_at > now() - interval '1 minute'),
+                        COUNT(*) FILTER (WHERE requested_at > now() - interval '1 hour'),
+                        COUNT(*) FILTER (
+                            WHERE requested_at >= date_trunc('day', now() AT TIME ZONE 'UTC')
+                                                      AT TIME ZONE 'UTC'
+                        )
+                    FROM buben_miniapp_groq_usage
+                    WHERE telegram_user_id = %s
+                      AND requested_at > now() - interval '25 hours'
+                    """,
+                    (int(user_id),),
+                ).fetchone()
+        except Exception:
+            log.exception("Не удалось получить лимиты Mini App для пользователя %s", user_id)
+            self._send(message, "Сейчас не удалось загрузить лимиты. Попробуйте позже.")
+            return
+
+        limits = (
+            ("За минуту", int(counts[0] or 0), 1),
+            ("За час", int(counts[1] or 0), 5),
+            ("За сутки", int(counts[2] or 0), 20),
+        )
+        lines = ["Лимиты Mini App", ""]
+        for label, used, maximum in limits:
+            remaining = max(0, maximum - used)
+            percent = round(remaining / maximum * 100)
+            lines.append(f"{label}: осталось {percent}%")
+            lines.append(f"Доступно запросов: {remaining} из {maximum}")
+            lines.append("")
+        lines.append("Суточный лимит обновляется в 00:00 UTC. Минутный и часовой лимиты восстанавливаются постепенно.")
+        self._send(message, "\\n".join(lines).strip())
 
     def _run_private(self, message, name: str, argument: str = "") -> None:
         if name in KNOWN_COMMANDS:
