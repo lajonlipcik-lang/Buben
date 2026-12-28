@@ -482,7 +482,7 @@ class GroqResponder:
                     detail = rate_error.read().decode("utf-8", errors="replace")[:500]
                 except Exception:
                     detail = ""
-                match = re.search(r"try again in ([0-9]+(?:\\.[0-9]+)?)s", detail, re.I)
+                match = re.search(r"try again in ([0-9]+(?:\.[0-9]+)?)s", detail, re.I)
                 if not match:
                     raise
                 delay = min(float(match.group(1)) + 0.35, max(0.0, self.timeout - 1.0))
