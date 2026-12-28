@@ -1003,6 +1003,8 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                 model = body.get("model", "base")
                 if model not in ("base", "human", "code", "man", "bunny"):
                     return self._send(400, {"error": "unsupported model"})
+                if model == "man":
+                    return self._send(403, {"error": "Buben Man временно недоступен."})
                 title = str(body.get("title") or "Новый чат").strip()[:80] or "Новый чат"
                 client_chat_id = body.get("client_chat_id")
                 if client_chat_id is not None:
@@ -1068,6 +1070,8 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                     ).fetchone()
                     if not chat:
                         return self._send(404, {"error": "chat not found"})
+                    if chat[0] == "man":
+                        return self._send(403, {"error": "Buben Man временно недоступен."})
                     if body.get("mode") is not None and body["mode"] != chat[0]:
                         return self._send(409, {"error": "selected mode does not match this chat"})
                     if image_data_url is not None:
