@@ -487,9 +487,11 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                 SET enabled = EXCLUDED.enabled, updated_at = now()
             """, (enabled,))
 
-    def _reserve_groq_quota(self, telegram_user_id: int, estimated_tokens: int = 0) -> int | None:
-        """Reserve a Mini App request and its estimated token budget using Groq-style limits."""
+    def _reserve_groq_quota(self, telegram_user_id: int, estimated_tokens: int = 0,
+                            mode: str = "base") -> int | None:
+        """Reserve from the shared Mini App request/token pool across all models."""
         estimated_tokens = max(0, int(estimated_tokens))
+        mode = str(mode or "base").strip().lower()[:24]
         with self._db() as conn:
             conn.execute(
                 "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
@@ -522,8 +524,8 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                 return None
             reservation = conn.execute(
                 """INSERT INTO buben_miniapp_groq_usage
-                   (telegram_user_id, total_tokens) VALUES (%s, %s) RETURNING id""",
-                (telegram_user_id, estimated_tokens),
+                   (telegram_user_id, total_tokens, mode) VALUES (%s, %s, %s) RETURNING id""",
+                (telegram_user_id, estimated_tokens, mode),
             ).fetchone()
             conn.execute(
                 "DELETE FROM buben_miniapp_groq_usage WHERE requested_at < now() - interval '25 hours'"
@@ -1356,17 +1358,31 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                             "very_high": 2048,
                             "maximum": 3072,
                         }
+                        selected_system_prompt = MINIAPP_SYSTEM_PROMPTS.get(
+                            mode, MINIAPP_SYSTEM_PROMPTS["base"]
+                        )
+                        # Code and Man may send substantially larger system prompts and
+                        # produce longer completions. Reserve their real prompt footprint
+                        # plus a larger completion allowance; final billing uses API usage.
+                        completion_budget = (
+                            effort_token_budgets[effort]
+                            if mode in {"code", "man"}
+                            else min(effort_token_budgets[effort], 512)
+                        )
                         estimated_input_chars = (
-                            len(user_message)
+                            len(selected_system_prompt)
+                            + len(user_message)
                             + sum(len(item) for item in context)
                             + sum(len(item) for item in (personal_memory or []))
-                            + 4000
+                            + len(json.dumps(shared_examples, ensure_ascii=False))
+                            + len(json.dumps(shared_observations, ensure_ascii=False))
+                            + len(language_hint) + len(effort_hint) + 1200
                         )
-                        estimated_tokens = (estimated_input_chars + 2) // 3 + 3072
+                        estimated_tokens = (estimated_input_chars + 2) // 3 + completion_budget
                         if image_data_url:
                             estimated_tokens += 2048
                         quota_reservation_id = self._reserve_groq_quota(
-                            user["id"], estimated_tokens
+                            user["id"], estimated_tokens, mode
                         )
                         if quota_reservation_id is None:
                             return self._send(429, {
@@ -1392,10 +1408,10 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                                 "Уровень усилий: " if body.get("language") != "en" else "Reasoning level: "
                             ) + effort_hint,
                             speaker_name=(user.get("first_name") or "Пользователь"),
-                            system_prompt=MINIAPP_SYSTEM_PROMPTS.get(mode, MINIAPP_SYSTEM_PROMPTS["base"]),
+                            system_prompt=selected_system_prompt,
                             model_override=os.getenv("BUBEN_BUNNY_MODEL") if mode == "bunny" else None,
                             temperature=MINIAPP_TEMPERATURES.get(mode, MINIAPP_TEMPERATURES["base"]),
-                            max_completion_tokens=min(effort_token_budgets[effort], 512),
+                            max_completion_tokens=completion_budget,
                             usage_callback=collect_groq_usage,
                         )
                         if isinstance(answer, str) and answer.strip():
