@@ -1450,7 +1450,7 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                             try:
                                 self._record_groq_usage(
                                     user["id"], quota_reservation_id,
-                                    groq_usage["total_tokens"] or estimated_tokens,
+                                    groq_usage["total_tokens"] or (estimated_prompt_tokens + completion_budget),
                                 )
                             except Exception:
                                 log.exception("Could not record Mini App Groq token usage")
