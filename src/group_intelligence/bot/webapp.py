@@ -487,8 +487,9 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                 SET enabled = EXCLUDED.enabled, updated_at = now()
             """, (enabled,))
 
-    def _reserve_groq_quota(self, telegram_user_id: int) -> int | None:
-        """Atomically reserve one Groq generation from the Mini App user quota."""
+    def _reserve_groq_quota(self, telegram_user_id: int, estimated_tokens: int = 0) -> int | None:
+        """Reserve a Mini App request and its estimated token budget using Groq-style limits."""
+        estimated_tokens = max(0, int(estimated_tokens))
         with self._db() as conn:
             conn.execute(
                 "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
@@ -498,27 +499,47 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                 """
                 SELECT
                     COUNT(*) FILTER (WHERE requested_at > now() - interval '1 minute'),
-                    COUNT(*) FILTER (WHERE requested_at > now() - interval '1 hour'),
                     COUNT(*) FILTER (
                         WHERE requested_at >= date_trunc('day', now() AT TIME ZONE 'UTC')
                                                   AT TIME ZONE 'UTC'
-                    )
+                    ),
+                    COALESCE(SUM(total_tokens) FILTER (
+                        WHERE requested_at > now() - interval '1 minute'
+                    ), 0),
+                    COALESCE(SUM(total_tokens) FILTER (
+                        WHERE requested_at >= date_trunc('day', now() AT TIME ZONE 'UTC')
+                                                  AT TIME ZONE 'UTC'
+                    ), 0)
                 FROM buben_miniapp_groq_usage
                 WHERE telegram_user_id = %s
                   AND requested_at > now() - interval '25 hours'
                 """,
                 (telegram_user_id,),
             ).fetchone()
-            if counts and (counts[0] >= 1 or counts[1] >= 5 or counts[2] >= 20):
+            if counts and (
+                counts[0] >= 30 or counts[1] >= 1000
+                or counts[2] + estimated_tokens > 8000
+                or counts[3] + estimated_tokens > 200000
+            ):
                 return None
             reservation = conn.execute(
-                "INSERT INTO buben_miniapp_groq_usage (telegram_user_id) VALUES (%s) RETURNING id",
-                (telegram_user_id,),
+                """INSERT INTO buben_miniapp_groq_usage
+                   (telegram_user_id, total_tokens) VALUES (%s, %s) RETURNING id""",
+                (telegram_user_id, estimated_tokens),
             ).fetchone()
             conn.execute(
                 "DELETE FROM buben_miniapp_groq_usage WHERE requested_at < now() - interval '25 hours'"
             )
         return int(reservation[0]) if reservation else None
+
+    def _record_groq_usage(self, telegram_user_id: int, reservation_id: int, total_tokens: int) -> None:
+        """Replace the estimate with actual token usage returned by Groq."""
+        with self._db() as conn:
+            conn.execute(
+                """UPDATE buben_miniapp_groq_usage SET total_tokens = %s
+                   WHERE id = %s AND telegram_user_id = %s""",
+                (max(0, int(total_tokens)), reservation_id, telegram_user_id),
+            )
 
     def _release_groq_quota(self, telegram_user_id: int, reservation_id: int) -> None:
         """Refund a reservation when Groq did not produce a usable answer."""
@@ -1337,12 +1358,31 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                             "very_high": 2048,
                             "maximum": 3072,
                         }
-                        quota_reservation_id = self._reserve_groq_quota(user["id"])
+                        estimated_input_chars = (
+                            len(user_message)
+                            + sum(len(item) for item in context)
+                            + sum(len(item) for item in (personal_memory or []))
+                            + 4000
+                        )
+                        estimated_tokens = (estimated_input_chars + 2) // 3 + 512
+                        if image_data_url:
+                            estimated_tokens += 2048
+                        quota_reservation_id = self._reserve_groq_quota(
+                            user["id"], estimated_tokens
+                        )
                         if quota_reservation_id is None:
                             return self._send(429, {
                                 "error": "Вы исчерпали лимит",
                                 "limit_reached": True,
                             })
+                        groq_usage = {"total_tokens": 0}
+                        def collect_groq_usage(usage):
+                            if isinstance(usage, dict):
+                                groq_usage["total_tokens"] += int(
+                                    usage.get("total_tokens")
+                                    or (int(usage.get("prompt_tokens") or 0)
+                                        + int(usage.get("completion_tokens") or 0))
+                                )
                         answer = responder.generate_reply(
                             user_message, miniapp=True, context=context,
                             learned_examples=shared_examples,
@@ -1358,6 +1398,7 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                             model_override=os.getenv("BUBEN_BUNNY_MODEL") if mode == "bunny" else None,
                             temperature=MINIAPP_TEMPERATURES.get(mode, MINIAPP_TEMPERATURES["base"]),
                             max_completion_tokens=min(effort_token_budgets[effort], 512),
+                            usage_callback=collect_groq_usage,
                         )
                         if isinstance(answer, str) and answer.strip():
                             status = "ok"
@@ -1365,9 +1406,17 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                         generated_at = datetime.now(timezone.utc)
                 finally:
                     duration_ms = int((time.monotonic() - started) * 1000)
-                    if status != "ok":
-                        if quota_reservation_id is not None:
+                    if quota_reservation_id is not None:
+                        if status != "ok":
                             self._release_groq_quota(user["id"], quota_reservation_id)
+                        else:
+                            try:
+                                self._record_groq_usage(
+                                    user["id"], quota_reservation_id,
+                                    groq_usage["total_tokens"] or estimated_tokens,
+                                )
+                            except Exception:
+                                log.exception("Could not record Mini App Groq token usage")
                         self._request_log(mode, status, duration_ms, user_message, user_id=user["id"])
                 if generation_id and generation_event is not None and generation_event.is_set():
                     return self._send(409, {"error": "generation cancelled", "cancelled": True})
