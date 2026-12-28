@@ -990,7 +990,7 @@ const modelDescriptionsRU=Object.fromEntries(Object.entries(MODELS).map(([k,v])=
 function updateModelDescriptions(){Object.keys(MODELS).forEach(k=>{MODELS[k].d=(uiLanguage==='en'?modelDescriptionsEN:modelDescriptionsRU)[k]});if(document.getElementById('models'))document.getElementById('models').querySelectorAll('button[data-k]').forEach(b=>{b.querySelector('.tx small').textContent=MODELS[b.dataset.k].d})}
 updateModelDescriptions();
 let model='base';try{model=localStorage.getItem('buben_model')||'base'}catch(_){}
-if(!MODELS[model])model='base';
+if(!MODELS[model]||model==='man')model='base';
 const tools=document.createElement('div');tools.className='tools';
 const LOGO=document.querySelector('#homeTop .brand img').src;
 const ICO={
@@ -1022,7 +1022,7 @@ const picker=(()=>{
  const q=s=>root.querySelector(s),[main,sub]=root.querySelectorAll('.mpk-page'),x=q('.mpk-x'),title=q('.mpk-head b'),more=q('.mp2-more'),toast=q('.mp2-toast');
  let page='',toastTimer,pickTimer,openTimer;
   const LOCK='<svg class="mp2-lock" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>';
-  const row=k=>'<div class="mp2-item"><button type="button" class="mpk-row mp2-pick'+(['bunny','base'].includes(k)?' locked':'')+'" data-m="'+k+'" aria-pressed="'+(k===model)+'"'+(['bunny','base'].includes(k)?' disabled aria-disabled="true"':'')+'><i class="mp2-ico">'+ICO[k]+'</i><span class="mp2-tx"><b>'+MODELS[k].n+(['bunny','base'].includes(k)?LOCK:'')+'</b><small>'+MODELS[k].d+'</small></span>'+CK+'</button><button type="button" class="mp2-info" data-i="'+k+'" aria-label="'+t('О модели','About model')+'">'+INFO+'</button></div>';
+  const row=k=>'<div class="mp2-item"><button type="button" class="mpk-row mp2-pick'+(['bunny','base','man'].includes(k)?' locked':'')+'" data-m="'+k+'" aria-pressed="'+(k===model)+'"'+(['bunny','base','man'].includes(k)?' disabled aria-disabled="true"':'')+'><i class="mp2-ico">'+ICO[k]+'</i><span class="mp2-tx"><b>'+MODELS[k].n+(['bunny','base','man'].includes(k)?LOCK:'')+'</b><small>'+MODELS[k].d+'</small></span>'+CK+'</button><button type="button" class="mp2-info" data-i="'+k+'" aria-label="'+t('О модели','About model')+'">'+INFO+'</button></div>';
  const group=(name,keys)=>'<section class="mp2-group"><h4>'+name+'</h4><div class="mpk-card">'+keys.map(row).join('')+'</div></section>';
  const hideToast=()=>{clearTimeout(toastTimer);toast.classList.remove('on')};
  more.onclick=()=>{hideToast();page='effort';sub.scrollTop=0;render()};
@@ -1046,7 +1046,7 @@ const picker=(()=>{
   const b=e.target.closest('.mpk-row');if(!b)return;
   const {m,e:level}=b.dataset;
   if(level){effort=level;try{localStorage.setItem('buben_effort',level)}catch(_){}page='';render()}
-  else if(m){if(m==='bunny'||m==='base')return;clearTimeout(pickTimer);pickModel(m);pickTimer=setTimeout(close,320)}
+  else if(m){if(m==='bunny'||m==='base'||m==='man')return;clearTimeout(pickTimer);pickModel(m);pickTimer=setTimeout(close,320)}
  });
  /* Drag the sheet down to dismiss; allow vertical scrolling inside the list. */
  const sheet=q('.mpk-sheet');
