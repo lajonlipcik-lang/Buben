@@ -319,11 +319,17 @@ class Bot:
                     """
                     SELECT
                         COUNT(*) FILTER (WHERE requested_at > now() - interval '1 minute'),
-                        COUNT(*) FILTER (WHERE requested_at > now() - interval '1 hour'),
                         COUNT(*) FILTER (
                             WHERE requested_at >= date_trunc('day', now() AT TIME ZONE 'UTC')
                                                       AT TIME ZONE 'UTC'
-                        )
+                        ),
+                        COALESCE(SUM(total_tokens) FILTER (
+                            WHERE requested_at > now() - interval '1 minute'
+                        ), 0),
+                        COALESCE(SUM(total_tokens) FILTER (
+                            WHERE requested_at >= date_trunc('day', now() AT TIME ZONE 'UTC')
+                                                      AT TIME ZONE 'UTC'
+                        ), 0)
                     FROM buben_miniapp_groq_usage
                     WHERE telegram_user_id = %s
                       AND requested_at > now() - interval '25 hours'
@@ -336,18 +342,19 @@ class Bot:
             return
 
         limits = (
-            ("За минуту", int(counts[0] or 0), 1),
-            ("За час", int(counts[1] or 0), 5),
-            ("За сутки", int(counts[2] or 0), 20),
+            ("Запросы за минуту", int(counts[0] or 0), 30, "запросов"),
+            ("Запросы за сутки", int(counts[1] or 0), 1000, "запросов"),
+            ("Токены за минуту", int(counts[2] or 0), 8000, "токенов"),
+            ("Токены за сутки", int(counts[3] or 0), 200000, "токенов"),
         )
         lines = ["Лимиты Mini App", ""]
-        for label, used, maximum in limits:
+        for label, used, maximum, unit in limits:
             remaining = max(0, maximum - used)
             percent = round(remaining / maximum * 100)
             lines.append(f"{label}: осталось {percent}%")
-            lines.append(f"Доступно запросов: {remaining} из {maximum}")
+            lines.append(f"Доступно {unit}: {remaining:,} из {maximum:,}".replace(",", " "))
             lines.append("")
-        lines.append("Суточный лимит обновляется в 00:00 UTC. Минутный и часовой лимиты восстанавливаются постепенно.")
+        lines.append("Суточные лимиты обновляются в 00:00 UTC. Минутные квоты восстанавливаются постепенно.")
         self._send(message, "\n".join(lines).strip())
 
     def _run_private(self, message, name: str, argument: str = "") -> None:
