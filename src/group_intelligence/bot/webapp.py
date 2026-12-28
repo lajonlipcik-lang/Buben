@@ -1364,7 +1364,7 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                             + sum(len(item) for item in (personal_memory or []))
                             + 4000
                         )
-                        estimated_tokens = (estimated_input_chars + 2) // 3 + 512
+                        estimated_tokens = (estimated_input_chars + 2) // 3 + 3072
                         if image_data_url:
                             estimated_tokens += 2048
                         quota_reservation_id = self._reserve_groq_quota(
