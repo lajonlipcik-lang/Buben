@@ -788,7 +788,7 @@ async function answer(q,regenerate=false,previous=null,imageDataUrl=null,attachm
    if(activeGeneration?.id!==generationId||cur!==chat)return false;
    if(data.user_message_id&&chat.m.length){const user=clientRequestId?[...chat.m].reverse().find(m=>m.r==='u'&&m.requestId===clientRequestId):[...chat.m].reverse().find(m=>m.r==='u'&&!m.id);if(user&&!user.id){user.id=data.user_message_id;save()}}
    th.remove();busy(false);const txt=data.answer,d=mkAns(txt,false,data.message_id);if(regenerate&&previous){chat.m.pop();previous.remove()}hAdd('a',txt,{messageId:data.message_id,requestId:clientRequestId||undefined});msgs.appendChild(d);stream(d.querySelector('.a'),txt,d.querySelector('.act'));msgs.scrollTop=1e5;return true;
-  }catch(error){if(error.name==='AbortError'||activeGeneration?.id!==generationId||cur!==chat)return false;th.remove();busy(false);if(error.age_restricted){applyAgeRestriction()}else if(error.limit_reached){const note=document.createElement('div');note.className='limit-note';note.innerHTML='<img class="limit-note-mark" src="/apple-touch-icon.png" alt="" aria-hidden="true"><span class="limit-note-text">Вы исчерпали лимит</span>';msgs.appendChild(note)}else{const d=mkAns('Не удалось получить ответ: '+error.message,true);msgs.appendChild(d)}msgs.scrollTop=1e5;return false}
+  }catch(error){if(error.name==='AbortError'||activeGeneration?.id!==generationId||cur!==chat)return false;th.remove();busy(false);if(error.age_restricted){applyAgeRestriction()}else if(error.limit_reached){const note=document.createElement('div');note.className='limit-note';note.innerHTML='<img class="limit-note-mark" src="/apple-touch-icon.png" alt="" aria-hidden="true"><span class="limit-note-text">Вы исчерпали лимит</span>';msgs.appendChild(note)}else if(error.temporary_unavailable){const d=mkAns(uiLanguage==='en'?'The model is temporarily busy. Please wait a moment and try again.':'Модель временно перегружена. Подождите немного и отправьте запрос ещё раз.',true);msgs.appendChild(d)}else{const d=mkAns('Не удалось получить ответ: '+error.message,true);msgs.appendChild(d)}msgs.scrollTop=1e5;return false}
   finally{clearInterval(generation.statusTimer);if(activeGeneration?.id===generationId)activeGeneration=null}
  }
 function cancelGeneration(){
@@ -921,7 +921,7 @@ async function api(path,options={}){
  const headers={'Content-Type':'application/json','X-Telegram-Init-Data':tg?.initData||''};
  const response=await fetch(path,{method:options.method||'GET',headers,body:options.body?JSON.stringify(options.body):undefined,signal:options.signal});
  const data=await response.json().catch(()=>({error:'Некорректный ответ сервера'}));
- if(!response.ok){const error=new Error(data.error||('HTTP '+response.status));error.limit_reached=!!data.limit_reached;error.age_restricted=!!data.age_restricted;if(error.age_restricted)applyAgeRestriction();throw error;}
+ if(!response.ok){const error=new Error(data.error||('HTTP '+response.status));error.limit_reached=!!data.limit_reached;error.age_restricted=!!data.age_restricted;error.temporary_unavailable=!!data.temporary_unavailable;error.retry_after_seconds=Number(data.retry_after_seconds)||20;if(error.age_restricted)applyAgeRestriction();throw error;}
  return data;
 }
 const save=()=>{};
