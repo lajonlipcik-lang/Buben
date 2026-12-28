@@ -1146,7 +1146,7 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                     r"в\s+прошл\w*\s+раз|what\s+did\s+we\s+talk|remember\s+when|previous\s+chat)",
                     user_message, re.I,
                 ))
-                personal_memory = []
+                personal_memory = None
                 if memory_intent:
                     try:
                         terms = [
@@ -1289,11 +1289,11 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                         )
                         effort_hint = effort_guidance[effort][1 if body.get("language") == "en" else 0]
                         effort_token_budgets = {
-                            "low": 1024,
-                            "medium": 2048,
-                            "high": 4096,
-                            "very_high": 8192,
-                            "maximum": 12288,
+                            "low": 768,
+                            "medium": 1024,
+                            "high": 1536,
+                            "very_high": 2048,
+                            "maximum": 3072,
                         }
                         answer = responder.generate_reply(
                             user_message, miniapp=True, context=context,
