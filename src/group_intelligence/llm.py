@@ -384,7 +384,8 @@ class GroqResponder:
                        temperature: float | None = None,
                        max_completion_tokens: int | None = None,
                        image_data_url: str | None = None,
-                       cancel_event: threading.Event | None = None) -> str | None:
+                       cancel_event: threading.Event | None = None,
+                       usage_callback=None) -> str | None:
         if not self.enabled or not query.strip():
             return None
         context_lines = [str(item).strip()[:500] for item in (context or []) if str(item).strip()][-12:]
@@ -455,6 +456,8 @@ class GroqResponder:
                 {"role": "user", "content": user_content},
             ],
         }
+        if cancel_event is not None:
+            request_payload["stream_options"] = {"include_usage": True}
         firecrawl_enabled = bool(os.getenv("FIRECRAWL_API_KEY", "").strip())
         if firecrawl_enabled and not image_data_url:
             request_payload["tools"] = [FIRECRAWL_SEARCH_TOOL]
@@ -518,6 +521,7 @@ class GroqResponder:
                         chunks: list[str] = []
                         streamed_tool_calls: dict[int, dict] = {}
                         finish = None
+                        stream_usage = None
                         while not cancel_event.is_set():
                             try:
                                 line = response.readline()
@@ -532,9 +536,14 @@ class GroqResponder:
                                 break
                             try:
                                 event = json.loads(data.decode("utf-8"))
-                                choice_delta = event["choices"][0]
-                            except (UnicodeDecodeError, json.JSONDecodeError, KeyError, IndexError, TypeError):
+                            except (UnicodeDecodeError, json.JSONDecodeError):
                                 continue
+                            if isinstance(event.get("usage"), dict):
+                                stream_usage = event["usage"]
+                            choices = event.get("choices") or []
+                            if not choices:
+                                continue
+                            choice_delta = choices[0]
                             delta = choice_delta.get("delta") or {}
                             if isinstance(delta.get("content"), str):
                                 chunks.append(delta["content"])
@@ -558,10 +567,12 @@ class GroqResponder:
                         message = {"content": "".join(chunks)}
                         if streamed_tool_calls:
                             message["tool_calls"] = [streamed_tool_calls[i] for i in sorted(streamed_tool_calls)]
-                        body = {"choices": [{"message": message, "finish_reason": finish}]}
+                        body = {"choices": [{"message": message, "finish_reason": finish}], "usage": stream_usage}
                 choice = body["choices"][0]
                 finish = choice.get("finish_reason")
                 usage = body.get("usage") or {}
+                if usage_callback is not None and usage:
+                    usage_callback(usage)
                 log.info("Groq completion model=%s finish_reason=%s completion_tokens=%s miniapp=%s attempt=%s",
                          body.get("model", self.model), finish, usage.get("completion_tokens"),
                          miniapp, attempt + 1)
@@ -612,6 +623,9 @@ class GroqResponder:
                         return None
                     with opened_follow_response as follow_response:
                         body = json.loads(follow_response.read().decode("utf-8"))
+                    follow_usage = body.get("usage") or {}
+                    if usage_callback is not None and follow_usage:
+                        usage_callback(follow_usage)
                     choice = body["choices"][0]
                     finish = choice.get("finish_reason")
                     log.info("Buben web-assisted completion finished (finish_reason=%s)", finish)
