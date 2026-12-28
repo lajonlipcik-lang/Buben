@@ -1139,39 +1139,56 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                                             "user_message_id": user_message_row[0] if user_message_row else None})
                 mode = chat[0]
                 memory_intent = bool(re.search(
-                    r"(?:помн\w*|вспомн\w*|о\s+ч[её]м\s+(?:мы\s+)?говорил\w*|"
-                    r"что\s+(?:мы\s+)?обсуждал\w*|что\s+я\s+говорил\w*|"
-                    r"прошл\w*\s+чат|вчера|раньше|до\s+этого|в\s+прошл\w*\s+раз|"
-                    r"what\s+did\s+we\s+talk|remember\s+when|previous\s+chat)",
+                    r"(?:помн\w*|вспомн\w*|напомн\w*|о\s+ч[её]м\s+(?:мы\s+)?говорил\w*|"
+                    r"что\s+(?:мы\s+)?обсуждал\w*|что\s+я\s+(?:говорил|просил|хотел)\w*|"
+                    r"когда\s+я\s+(?:просил|говорил|хотел)|мы\s+решил\w*|к\s+чему\s+пришли|"
+                    r"прошл\w*\s+чат|предыдущ\w*\s+(?:разговор|бесед)|вчера|раньше|до\s+этого|"
+                    r"в\s+прошл\w*\s+раз|what\s+did\s+we\s+talk|remember\s+when|previous\s+chat)",
                     user_message, re.I,
                 ))
                 personal_memory = []
                 if memory_intent:
                     try:
-                        with self._db() as conn:
-                            past_rows = conn.execute(
-                                """SELECT c.title, c.updated_at, m.role, m.content
-                                   FROM miniapp_chats c
-                                   JOIN miniapp_messages m ON m.chat_id = c.id
-                                   WHERE c.telegram_user_id = %s AND c.id <> %s
-                                   ORDER BY m.id DESC LIMIT 80""",
-                                (user["id"], chat_id),
-                            ).fetchall()
-                        terms = {
+                        terms = [
                             word.casefold() for word in re.findall(r"[a-zа-яё0-9]{4,}", user_message, re.I)
                             if word.casefold() not in {
-                                "помнишь", "вспомни", "говорили", "обсуждали", "вчера",
-                                "раньше", "прошлый", "прошлом", "чате", "чатах", "what",
-                                "talk", "about", "remember", "previous",
+                                "помнишь", "вспомни", "напомни", "говорили", "обсуждали",
+                                "вчера", "раньше", "прошлый", "прошлом", "чате", "чатах",
+                                "разговор", "разговоре", "предыдущий", "беседе", "просил",
+                                "хотел", "решили", "когда", "what", "talk", "about",
+                                "remember", "previous",
                             }
-                        }
+                        ][:8]
+                        base_query = """SELECT c.title, c.updated_at, m.role, m.content
+                                        FROM miniapp_chats c
+                                        JOIN miniapp_messages m ON m.chat_id = c.id
+                                        WHERE c.telegram_user_id = %s AND c.id <> %s"""
+                        with self._db() as conn:
+                            matched_rows = []
+                            if terms:
+                                match_clause = " OR ".join(["m.content ILIKE %s"] * len(terms))
+                                matched_rows = conn.execute(
+                                    base_query + " AND (" + match_clause + ") ORDER BY m.id DESC LIMIT 100",
+                                    (user["id"], chat_id, *[f"%{term}%" for term in terms]),
+                                ).fetchall()
+                            recent_rows = conn.execute(
+                                base_query + " ORDER BY m.id DESC LIMIT 80",
+                                (user["id"], chat_id),
+                            ).fetchall()
+                        past_rows = []
+                        seen_memory_rows = set()
+                        for row in matched_rows + recent_rows:
+                            row_key = (str(row[0] or ""), str(row[1] or ""), row[2], str(row[3] or ""))
+                            if row_key not in seen_memory_rows:
+                                seen_memory_rows.add(row_key)
+                                past_rows.append(row)
                         ranked_memory = []
                         for title, updated_at, role, content in past_rows:
                             clean_content = str(content or "").strip()
                             if not clean_content:
                                 continue
                             words = set(re.findall(r"[a-zа-яё0-9]{4,}", clean_content.casefold()))
-                            score = len(terms & words)
+                            score = sum(1 for term in terms if term in words)
                             stamp = updated_at.strftime("%Y-%m-%d %H:%M") if hasattr(updated_at, "strftime") else str(updated_at or "")[:16]
                             label = str(title or "Без названия")[:80]
                             role_label = "Пользователь" if role == "user" else "Бубен"
