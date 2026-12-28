@@ -510,7 +510,7 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                 (telegram_user_id,),
             ).fetchone()
             if counts and (counts[0] >= 1 or counts[1] >= 5 or counts[2] >= 20):
-                return False
+                return None
             reservation = conn.execute(
                 "INSERT INTO buben_miniapp_groq_usage (telegram_user_id) VALUES (%s) RETURNING id",
                 (telegram_user_id,),
