@@ -487,6 +487,39 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                 SET enabled = EXCLUDED.enabled, updated_at = now()
             """, (enabled,))
 
+    def _reserve_groq_quota(self, telegram_user_id: int) -> bool:
+        """Atomically reserve one Groq generation from the Mini App user quota."""
+        with self._db() as conn:
+            conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                (f"buben-miniapp-groq-quota:{int(telegram_user_id)}",),
+            )
+            counts = conn.execute(
+                """
+                SELECT
+                    COUNT(*) FILTER (WHERE requested_at > now() - interval '1 minute'),
+                    COUNT(*) FILTER (WHERE requested_at > now() - interval '1 hour'),
+                    COUNT(*) FILTER (
+                        WHERE requested_at >= date_trunc('day', now() AT TIME ZONE 'UTC')
+                                                  AT TIME ZONE 'UTC'
+                    )
+                FROM buben_miniapp_groq_usage
+                WHERE telegram_user_id = %s
+                  AND requested_at > now() - interval '25 hours'
+                """,
+                (telegram_user_id,),
+            ).fetchone()
+            if counts and (counts[0] >= 1 or counts[1] >= 5 or counts[2] >= 20):
+                return False
+            conn.execute(
+                "INSERT INTO buben_miniapp_groq_usage (telegram_user_id) VALUES (%s)",
+                (telegram_user_id,),
+            )
+            conn.execute(
+                "DELETE FROM buben_miniapp_groq_usage WHERE requested_at < now() - interval '25 hours'"
+            )
+        return True
+
     def _request_log(self, mode, status, duration_ms, prompt="", answer=None,
                      generated_at=None, replied_at=None, user_id=None):
         try:
@@ -1295,6 +1328,11 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                             "very_high": 2048,
                             "maximum": 3072,
                         }
+                        if not self._reserve_groq_quota(user["id"]):
+                            return self._send(429, {
+                                "error": "Вы исчерпали лимит",
+                                "limit_reached": True,
+                            })
                         answer = responder.generate_reply(
                             user_message, miniapp=True, context=context,
                             learned_examples=shared_examples,
@@ -1309,7 +1347,7 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                             system_prompt=MINIAPP_SYSTEM_PROMPTS.get(mode, MINIAPP_SYSTEM_PROMPTS["base"]),
                             model_override=os.getenv("BUBEN_BUNNY_MODEL") if mode == "bunny" else None,
                             temperature=MINIAPP_TEMPERATURES.get(mode, MINIAPP_TEMPERATURES["base"]),
-                            max_completion_tokens=effort_token_budgets[effort],
+                            max_completion_tokens=min(effort_token_budgets[effort], 512),
                         )
                         if isinstance(answer, str) and answer.strip():
                             status = "ok"
