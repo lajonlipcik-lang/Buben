@@ -348,7 +348,7 @@ class Bot:
             lines.append(f"Доступно запросов: {remaining} из {maximum}")
             lines.append("")
         lines.append("Суточный лимит обновляется в 00:00 UTC. Минутный и часовой лимиты восстанавливаются постепенно.")
-        self._send(message, "\\n".join(lines).strip())
+        self._send(message, "\n".join(lines).strip())
 
     def _run_private(self, message, name: str, argument: str = "") -> None:
         if name in KNOWN_COMMANDS:
