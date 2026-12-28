@@ -1028,7 +1028,7 @@ const picker=(()=>{
  more.onclick=()=>{hideToast();page='effort';sub.scrollTop=0;render()};
  function render(){
   updateModelDescriptions();
-   main.innerHTML='<div class="mp2-notice"><h3>'+t('Скоро лимиты','Limits are coming soon')+'</h3><p>'+t('Для моделей будут введены лимиты и ограничения. Следите за официальными новостями.','Usage limits and restrictions will be introduced for the models. Follow the official updates.')+'</p></div>'+group(t('Бубен','Buben'),MAIN)+group(t('Другие модели','Other models'),OTHER);
+   main.innerHTML=group(t('Бубен','Buben'),MAIN)+group(t('Другие модели','Other models'),OTHER);
   more.setAttribute('aria-label',t('Усилия','Effort')+': '+lv(effort));
   if(page)sub.innerHTML='<div class="mpk-card">'+Object.keys(LV).map(k=>'<button type="button" class="mpk-row'+(k===effort?' selected':'')+'" data-e="'+k+'"><span>'+lv(k)+(k==='medium'?'<em class="effort-recommended">'+t('Рекомендуется','Recommended')+'</em>':'')+(k==='maximum'?'<small><em class="effort-max">'+t('Для сложных задач','For complex tasks')+'</em></small>':'')+'</span>'+(k===effort?CK:'')+'</button>').join('')+'</div><p class="mpk-effort-note">'+t('Средний уровень подходит для большинства задач. Выбирайте более высокий уровень для сложных запросов.','Medium is suitable for most tasks. Choose a higher level for more complex requests.')+'</p>';
   else sub.innerHTML='';
