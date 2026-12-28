@@ -335,7 +335,7 @@ class Bot:
                       AND requested_at > now() - interval '25 hours'
                     """,
                     (int(user_id),),
-                ).fetchone()               ).fetchone()
+                ).fetchone()
         except Exception:
             log.exception("Не удалось получить общие лимиты Mini App")
             self._send(message, "Сейчас не удалось загрузить лимиты. Попробуйте позже.")
