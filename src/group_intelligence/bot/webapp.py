@@ -495,7 +495,7 @@ class MiniAppHandler(BaseHTTPRequestHandler):
         with self._db() as conn:
             conn.execute(
                 "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
-                ("buben-miniapp-groq-quota:global",),
+                (f"buben-miniapp-groq-quota:{int(telegram_user_id)}",),
             )
             counts = conn.execute(
                 """
@@ -513,8 +513,10 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                                                   AT TIME ZONE 'UTC'
                     ), 0)
                 FROM buben_miniapp_groq_usage
-                WHERE requested_at > now() - interval '25 hours'
-                """
+                WHERE telegram_user_id = %s
+                  AND requested_at > now() - interval '25 hours'
+                """,
+                (telegram_user_id,),
             ).fetchone()
             if counts and (
                 counts[0] >= 30 or counts[1] >= 1000
