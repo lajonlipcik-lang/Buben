@@ -632,18 +632,14 @@ class GroqResponder:
                     break
                 if not miniapp or finish == "stop":
                     break
-                if finish != "length" or attempt == 1:
-                    log.warning("Incomplete Mini App completion: finish_reason=%s", finish)
-                    return None
-                retry_payload = json.loads(payload.decode("utf-8"))
-                retry_payload["max_completion_tokens"] = min(
-                    max(int(request_payload["max_completion_tokens"]), 3072), 4096
-                )
-                payload = json.dumps(retry_payload, ensure_ascii=False).encode("utf-8")
-                request = urllib.request.Request(
-                    request.full_url, data=payload, headers=dict(request.header_items()),
-                    method="POST",
-                )
+                if finish == "length":
+                    # The initial request already received the largest completion
+                    # budget allowed by the shared TPM reservation. Do not repeat
+                    # the full prompt: that doubles token pressure and can trigger 429.
+                    log.warning("Mini App completion reached its reserved token budget; keeping partial answer")
+                    break
+                log.warning("Incomplete Mini App completion: finish_reason=%s", finish)
+                return None
             content = choice["message"].get("content")
             if not isinstance(content, str):
                 return None
