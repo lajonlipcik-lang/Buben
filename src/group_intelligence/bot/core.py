@@ -331,13 +331,11 @@ class Bot:
                                                       AT TIME ZONE 'UTC'
                         ), 0)
                     FROM buben_miniapp_groq_usage
-                    WHERE telegram_user_id = %s
-                      AND requested_at > now() - interval '25 hours'
-                    """,
-                    (int(user_id),),
-                ).fetchone()
+                    WHERE requested_at > now() - interval '25 hours'
+                    """
+                ).fetchone()               ).fetchone()
         except Exception:
-            log.exception("Не удалось получить лимиты Mini App для пользователя %s", user_id)
+            log.exception("Не удалось получить общие лимиты Mini App")
             self._send(message, "Сейчас не удалось загрузить лимиты. Попробуйте позже.")
             return
 
