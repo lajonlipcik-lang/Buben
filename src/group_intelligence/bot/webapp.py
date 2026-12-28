@@ -1138,6 +1138,50 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                                             "age_check_required": True, "message_id": age_reply[0],
                                             "user_message_id": user_message_row[0] if user_message_row else None})
                 mode = chat[0]
+                memory_intent = bool(re.search(
+                    r"(?:помн\w*|вспомн\w*|о\s+ч[её]м\s+(?:мы\s+)?говорил\w*|"
+                    r"что\s+(?:мы\s+)?обсуждал\w*|что\s+я\s+говорил\w*|"
+                    r"прошл\w*\s+чат|вчера|раньше|до\s+этого|в\s+прошл\w*\s+раз|"
+                    r"what\s+did\s+we\s+talk|remember\s+when|previous\s+chat)",
+                    user_message, re.I,
+                ))
+                personal_memory = []
+                if memory_intent:
+                    try:
+                        with self._db() as conn:
+                            past_rows = conn.execute(
+                                """SELECT c.title, c.updated_at, m.role, m.content
+                                   FROM miniapp_chats c
+                                   JOIN miniapp_messages m ON m.chat_id = c.id
+                                   WHERE c.telegram_user_id = %s AND c.id <> %s
+                                   ORDER BY m.id DESC LIMIT 80""",
+                                (user["id"], chat_id),
+                            ).fetchall()
+                        terms = {
+                            word.casefold() for word in re.findall(r"[a-zа-яё0-9]{4,}", user_message, re.I)
+                            if word.casefold() not in {
+                                "помнишь", "вспомни", "говорили", "обсуждали", "вчера",
+                                "раньше", "прошлый", "прошлом", "чате", "чатах", "what",
+                                "talk", "about", "remember", "previous",
+                            }
+                        }
+                        ranked_memory = []
+                        for title, updated_at, role, content in past_rows:
+                            clean_content = str(content or "").strip()
+                            if not clean_content:
+                                continue
+                            words = set(re.findall(r"[a-zа-яё0-9]{4,}", clean_content.casefold()))
+                            score = len(terms & words)
+                            stamp = updated_at.strftime("%Y-%m-%d %H:%M") if hasattr(updated_at, "strftime") else str(updated_at or "")[:16]
+                            label = str(title or "Без названия")[:80]
+                            role_label = "Пользователь" if role == "user" else "Бубен"
+                            line = f"Чат «{label}» (обновлён {stamp}): {role_label}: {clean_content[:420]}"
+                            ranked_memory.append((score, len(ranked_memory), line))
+                        if terms and any(item[0] for item in ranked_memory):
+                            ranked_memory.sort(key=lambda item: (item[0], -item[1]), reverse=True)
+                        personal_memory = [item[2] for item in ranked_memory[:16]]
+                    except Exception as memory_error:
+                        log.warning("Personal conversation memory retrieval failed: %s", type(memory_error).__name__)
                 generation_event = None
                 if generation_id:
                     with self.server.generation_lock:
@@ -1187,7 +1231,7 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                         status = "ok"
                         from datetime import datetime, timezone
                         generated_at = datetime.now(timezone.utc)
-                    elif mode == "base":
+                    elif mode == "base" and not memory_intent:
                         from .responses import ResponseEngine
                         engine = ResponseEngine(self.server.repository)
                         answer = engine.respond_shared(
@@ -1214,6 +1258,8 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                             ("Пользователь" if role == "user" else "Бубен") + ": " + content[:500]
                             for role, content in history[:-1]
                         ]
+                        if personal_memory:
+                            context.append("Пользователь просит вспомнить прошлые переписки. Используй отдельный блок личной памяти.")
                         if shared_observations:
                             context.append("Общие знания Бубена (обезличенная статистика): " +
                                            " ".join(shared_observations)[:1200])
@@ -1235,6 +1281,7 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                         answer = responder.generate_reply(
                             user_message, miniapp=True, context=context,
                             learned_examples=shared_examples,
+                            personal_memory=personal_memory,
                             image_data_url=image_data_url,
                             cancel_event=generation_event,
                             observations=shared_observations,
