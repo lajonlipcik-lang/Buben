@@ -15,7 +15,7 @@
 :root{--bg:#161616;--card:#232323;--card2:#2c2c2c;--text:#f2f2f2;--mut:#8a8d91;--blue:#4a7dff;
 font-family:'Golos Text',-apple-system,'SF Pro Text',Arial,sans-serif;color-scheme:dark;box-sizing:border-box}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--text);overflow:hidden}
+html,body{margin:0;height:100%;background:#121214;color:var(--text);overflow:hidden}
 html.lang-pending #app{visibility:hidden}
 #app{position:relative;height:100%;max-width:520px;margin:0 auto;display:flex;flex-direction:column;overflow:hidden;
 padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
@@ -342,8 +342,30 @@ html,body{height:100%;min-height:0}
 .box{animation:none!important}
 .chip{animation:none!important}
 .legal,header,#home,#msgs,.hello b,.hello span{animation:none!important}
-.box::before{-webkit-backdrop-filter:none;backdrop-filter:none;background:rgba(34,34,40,.96)}
-#attach{-webkit-backdrop-filter:none;backdrop-filter:none;background:rgba(38,38,44,.97)}
+/* Stable Liquid Glass for bottom panel: avoid z-index:-1 + backdrop-filter flicker in WebKit. */
+main{position:relative;z-index:1;isolation:isolate}
+#homeTop{isolation:isolate}
+.box,.chat .box{position:relative;z-index:2;isolation:auto;background:transparent;border-radius:32px;transition:none;box-shadow:0 10px 30px rgba(0,0,0,.55);transform:translate3d(0,0,0);-webkit-backface-visibility:hidden;backface-visibility:hidden}
+.box:focus-within{box-shadow:0 10px 30px rgba(0,0,0,.55)}
+.box::before{content:"";position:absolute;inset:0;z-index:0;border-radius:inherit;pointer-events:none;
+ background:linear-gradient(145deg,rgba(66,66,76,.48),rgba(24,24,30,.58) 55%,rgba(42,42,50,.5));
+ -webkit-backdrop-filter:blur(20px) saturate(150%);backdrop-filter:blur(20px) saturate(150%);
+ border:1px solid rgba(255,255,255,.14);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -1px 0 rgba(255,255,255,.06);
+ transform:translate3d(0,0,0);-webkit-backface-visibility:hidden;backface-visibility:hidden;
+ transition:border-color .18s ease}
+.box:focus-within::before{border-color:rgba(255,255,255,.28)}
+.box>.row,.box>.bar,.box>#chip{position:relative;z-index:1}
+#attach{z-index:3;background:linear-gradient(145deg,rgba(66,66,76,.56),rgba(26,26,32,.66) 55%,rgba(44,44,52,.58));
+ -webkit-backdrop-filter:blur(20px) saturate(150%);backdrop-filter:blur(20px) saturate(150%);
+ border:1px solid rgba(255,255,255,.14);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.26),inset 0 -1px 0 rgba(255,255,255,.06),0 14px 36px rgba(0,0,0,.48);
+ transform:translate3d(0,10px,0) scale(.96);-webkit-backface-visibility:hidden;backface-visibility:hidden}
+#attach.open{transform:translate3d(0,0,0) scale(1)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+ .box::before{background:linear-gradient(145deg,rgba(54,54,62,.94),rgba(28,28,34,.96) 55%,rgba(38,38,44,.95))}
+ #attach{background:linear-gradient(145deg,rgba(54,54,62,.96),rgba(30,30,36,.97))}
+}
 #models{-webkit-backdrop-filter:none;backdrop-filter:none}
 
 /* Markdown rendering in assistant messages */
@@ -1191,8 +1213,9 @@ renderHist();setModel(model,true);refreshChats().catch(error=>{console.error(err
 .settings-link-row svg{width:16px;height:16px;color:#777982;flex:none}
 .settings-about{display:flex;align-items:center;gap:10px;padding:8px 6px;color:#777981}.settings-logo{width:30px;height:30px;object-fit:contain;filter:grayscale(1) brightness(1.35)}.settings-about div{display:flex;flex-direction:column;gap:2px}.settings-about b{font-size:12px;color:#bfc1c7}.settings-about span{font-size:10px}
 /* Stable selector geometry and a darker menu surface with clear interaction states. */
-#model{transition:background-color .18s ease,box-shadow .18s ease,transform .18s ease!important}
-#model:hover,#model:focus-visible{background:rgba(255,255,255,.12)!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18),0 3px 12px #0005!important;outline:none}
+#model{transition:background-color .16s ease,transform .16s ease!important}
+#model:focus-visible{background:rgba(255,255,255,.12)!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)!important;outline:none}
+@media(hover:hover) and (pointer:fine){#model:hover{background:rgba(255,255,255,.12)!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)!important}}
 #models{background:linear-gradient(145deg,rgba(43,43,48,.98),rgba(27,27,31,.98))!important;border:1px solid rgba(255,255,255,.13)!important;border-radius:24px!important;padding:8px!important;box-shadow:0 18px 48px rgba(0,0,0,.62),inset 0 1px rgba(255,255,255,.1)!important;overflow-x:hidden}
 #models button{min-height:54px;border-radius:16px!important;padding:10px 12px!important;transition:background-color .18s ease,transform .16s ease!important}
 #models button{-webkit-tap-highlight-color:transparent}
