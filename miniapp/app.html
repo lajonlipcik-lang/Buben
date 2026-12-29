@@ -129,7 +129,7 @@ html.page-hidden *,html.page-hidden *::before,html.page-hidden *::after{animatio
 .box{transition:box-shadow .3s}.box:focus-within{box-shadow:0 0 0 1.5px #4a7dff,0 0 26px #4a7dff55}
 .typing #send{animation:pop .3s cubic-bezier(.2,1.4,.4,1)}
 #plus svg{transition:transform .3s}#plus.open svg{transform:rotate(45deg)}
-#attach{position:absolute;left:10px;bottom:calc(100% + 8px);background:#2a2a2a;border-radius:18px;padding:6px;display:flex;flex-direction:column;opacity:0;transform:translateY(10px) scale(.96);transform-origin:left bottom;pointer-events:none;transition:.25s;z-index:3}
+#attach{position:absolute;left:10px;bottom:calc(100% + 8px);background:#2a2a2a;border-radius:18px;padding:6px;display:flex;flex-direction:column;opacity:0;transform:translateY(10px) scale(.96);transform-origin:left bottom;pointer-events:none;transition:opacity .22s ease,transform .24s cubic-bezier(.22,1,.36,1);z-index:3}
 #attach.open{opacity:1;transform:none;pointer-events:auto}
 #attach button{display:flex;gap:10px;align-items:center;padding:10px 16px;border-radius:12px;font-size:15px}#attach button:active{background:#ffffff18}#attach svg{width:20px;height:20px}
 #chip{display:none;align-self:flex-start;background:#333;border-radius:14px;padding:6px 12px;margin-bottom:8px;font-size:13px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#chip::after{content:" \00d7";opacity:.7}#chip.on{display:block;animation:pop .3s}
@@ -353,7 +353,7 @@ main{position:relative;z-index:1;isolation:isolate}
  border:1px solid rgba(255,255,255,.14);
  box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -1px 0 rgba(255,255,255,.06);
  transform:translate3d(0,0,0);-webkit-backface-visibility:hidden;backface-visibility:hidden;
- transition:border-color .18s ease}
+ contain:layout style paint;transition:border-color .18s ease}
 .box:focus-within::before{border-color:rgba(255,255,255,.28)}
 .box>.row,.box>.bar,.box>#chip{position:relative;z-index:1}
 #attach{z-index:3;background:linear-gradient(145deg,rgba(66,66,76,.56),rgba(26,26,32,.66) 55%,rgba(44,44,52,.58));
@@ -831,7 +831,7 @@ function drawer(o){dr.classList.toggle('open',o);sh.classList.toggle('open',o)}
 $('#menu').onclick=$('#menu2').onclick=()=>drawer(true);sh.onclick=()=>drawer(false);
 function reset(){if(activeGeneration)cancelGeneration();clearTimeout(T);stopStream();busy(false);cur=null;renderHist();app.classList.remove('chat');msgs.innerHTML='';drawer(false);inp.value='';inp.style.height='';box.classList.remove('typing')}
 $('#newChat').onclick=$('#newTop').onclick=reset;
-inp.oninput=()=>{box.classList.toggle('typing',inp.value.trim().length>0);inp.style.height='auto';inp.style.height=Math.min(inp.scrollHeight,120)+'px'};
+let _inpLen=0;inp.oninput=()=>{const v=inp.value,has=v.trim().length>0;box.classList.toggle('typing',has);if(!has){if(inp.style.height)inp.style.height='';_inpLen=0;return}const len=v.length;if(len<_inpLen||v.indexOf('\n')>=0||inp.scrollHeight>inp.clientHeight+2){inp.style.height='auto';inp.style.height=Math.min(inp.scrollHeight,120)+'px'}_inpLen=len};
 async function send(q){
   if($('#app').classList.contains('age-restricted')||$('#send').dataset.busy)return;
   q=(q||inp.value).trim();if(!q&&!file)return;
@@ -1072,7 +1072,8 @@ const picker=(()=>{
  });
  /* Drag the sheet down to dismiss; allow vertical scrolling inside the list. */
  const sheet=q('.mpk-sheet');
- let dragX=0,dragY=0,dragging=false,dragAllowed=false,dragStarted=false;
+ let dragX=0,dragY=0,dragging=false,dragAllowed=false,dragStarted=false,dragRaf=0,dragNextY=0;
+ const cancelDragRaf=()=>{if(dragRaf){cancelAnimationFrame(dragRaf);dragRaf=0}};
  sheet.addEventListener('touchstart',e=>{
   if(!root.classList.contains('open')||e.touches.length!==1)return;
   dragX=e.touches[0].clientX;dragY=e.touches[0].clientY;dragging=true;dragStarted=false;
@@ -1082,14 +1083,15 @@ const picker=(()=>{
  sheet.addEventListener('touchmove',e=>{
   if(!dragging||!dragAllowed||e.touches.length!==1)return;
   const dy=e.touches[0].clientY-dragY,dx=e.touches[0].clientX-dragX;
-  if(dy>8&&dy>Math.abs(dx)){dragStarted=true;if(e.cancelable)e.preventDefault();sheet.style.transition='none';sheet.style.transform='translate3d(0,'+dy+'px,0)'}
+  if(dy>8&&dy>Math.abs(dx)){dragStarted=true;dragNextY=dy;if(e.cancelable)e.preventDefault();sheet.style.transition='none';if(!dragRaf)dragRaf=requestAnimationFrame(()=>{dragRaf=0;sheet.style.transform='translate3d(0,'+dragNextY+'px,0)'})}
  },{passive:false});
  sheet.addEventListener('touchend',e=>{
   if(!dragging)return;
+  cancelDragRaf();
   const dy=e.changedTouches[0].clientY-dragY;dragging=false;sheet.style.transition='';
   if(dragAllowed&&dragStarted&&dy>90){sheet.style.transform='';close()}else sheet.style.transform='';
  },{passive:true});
- sheet.addEventListener('touchcancel',()=>{dragging=false;dragStarted=false;sheet.style.transition='';sheet.style.transform='';},{passive:true});
+ sheet.addEventListener('touchcancel',()=>{cancelDragRaf();dragging=false;dragStarted=false;sheet.style.transition='';sheet.style.transform='';},{passive:true});
  document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
  render();
  return {close,render,effort:()=>effort};
@@ -1298,6 +1300,151 @@ renderHist();setModel(model,true);refreshChats().catch(error=>{console.error(err
 
 
 
+<!-- Бубен: плавная клавиатура на iPhone (Liquid Glass safe) -->
+<style>
+html.ios-kb #app{padding-bottom:env(safe-area-inset-bottom,0px)!important}
+html.ios-kb #app .box{
+  transform:translate3d(0,calc(-1 * var(--kb,0px)),0)!important;
+  transition:transform .28s cubic-bezier(.22,1,.36,1)!important}
+html.ios-kb #app .box.kb-moving{will-change:transform}
+html.ios-kb #app.chat #msgs{clip-path:none!important;overflow-anchor:none;padding-bottom:calc(16px + var(--kb,0px))}
+html.ios-kb #home{
+  transform:translate3d(0,calc(var(--kb,0px) * -.5),0);
+  transition:transform .28s cubic-bezier(.22,1,.36,1),opacity .28s}
+</style>
+<script>
+(() => {
+  const tgApp = window.Telegram?.WebApp;
+  const isIOS = tgApp?.platform === 'ios' || /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const vv = window.visualViewport;
+  if (!isIOS || !vv) return;
+
+  document.documentElement.classList.add('ios-kb');
+  try { tgApp.disableVerticalSwipes(); } catch (_) {}
+
+  const $ = id => document.getElementById(id);
+  const app = $('app'), box = $('box'), msgs = $('msgs'), home = $('home'), inp = $('inp');
+  if (!app || !box || !msgs || !home || !inp) return;
+  let kb = 0, full = 0, raf = 0, padRaf = 0, settle = 0, check = 0, closing = 0, relock = 0, moveTimer = 0;
+
+  const focused = () => document.activeElement === inp;
+  const safe = () => parseFloat(getComputedStyle(app).paddingBottom) || 0;
+
+  function markMoving() {
+    box.classList.add('kb-moving');
+    clearTimeout(moveTimer);
+    moveTimer = setTimeout(() => box.classList.remove('kb-moving'), 340);
+  }
+
+  function lock() {
+    if (focused() || kb) return;
+    const h = Math.round(Math.max(innerHeight, vv.height));
+    if (h === full) return;
+    full = h;
+    app.style.setProperty('height', h + 'px', 'important');
+  }
+  const lockLater = () => { clearTimeout(relock); relock = setTimeout(lock, 450); };
+  lock();
+  addEventListener('resize', lockLater, { passive: true });
+  try { tgApp.onEvent('viewportChanged', lockLater); } catch (_) {}
+
+  const maxKb = () => Math.round(full * .48);
+  const saved = () => {
+    try {
+      const v = +localStorage.getItem('buben_kb3');
+      return v > 150 && v <= maxKb() ? v : 0;
+    } catch (_) { return 0; }
+  };
+  const maxScroll = () => Math.max(0, msgs.scrollHeight - msgs.clientHeight);
+
+  function tween(to, done) {
+    cancelAnimationFrame(raf);
+    const from = msgs.scrollTop, t0 = performance.now();
+    const step = t => {
+      const p = Math.max(0, Math.min((t - t0) / 280, 1));
+      msgs.scrollTop = from + (to - from) * (1 - Math.pow(1 - p, 3));
+      if (p < 1) raf = requestAnimationFrame(step);
+      else if (done) done();
+    };
+    raf = requestAnimationFrame(step);
+  }
+
+  function go(v) {
+    if (v === kb) return;
+    const old = kb, atBottom = maxScroll() - msgs.scrollTop < 40;
+    kb = v;
+    markMoving();
+    box.style.setProperty('--kb', v + 'px');
+    home.style.setProperty('--kb', v + 'px');
+    cancelAnimationFrame(padRaf);
+    const applyPad = () => msgs.style.setProperty('--kb', kb + 'px');
+    if (v > old) {
+      padRaf = requestAnimationFrame(() => {
+        applyPad();
+        if (atBottom) tween(maxScroll());
+      });
+    } else if (atBottom) {
+      tween(Math.max(0, maxScroll() - (old - v)), applyPad);
+    } else {
+      padRaf = requestAnimationFrame(applyPad);
+    }
+  }
+
+  function measure() {
+    if (!focused()) return;
+    const gap = full - vv.height - vv.offsetTop;
+    const h = Math.round(gap - safe());
+    if (gap < 100 || h > maxKb()) return;
+    if (Math.abs(h - kb) > 8) go(h);
+    try { localStorage.setItem('buben_kb3', h); } catch (_) {}
+  }
+
+  inp.addEventListener('focus', () => {
+    clearTimeout(closing); clearTimeout(relock);
+    go(saved() || Math.round(full * .42));
+    clearTimeout(check);
+    check = setTimeout(() => {
+      if (focused() && full - vv.height < 100) go(0); else measure();
+    }, 800);
+  });
+  inp.addEventListener('blur', () => {
+    clearTimeout(check); clearTimeout(settle);
+    closing = setTimeout(() => { if (!focused()) { go(0); lockLater(); } }, 30);
+  });
+  vv.addEventListener('resize', () => {
+    clearTimeout(settle);
+    settle = setTimeout(measure, 280);
+    if (!focused()) lockLater();
+  });
+  const pin = () => { if (scrollY || vv.offsetTop) scrollTo(0, 0); };
+  vv.addEventListener('scroll', pin, { passive: true });
+  addEventListener('scroll', pin, { passive: true });
+
+  let y0 = 0;
+  inp.addEventListener('touchstart', e => { y0 = e.touches[0].clientY; }, { passive: true });
+  inp.addEventListener('touchend', e => {
+    if (focused() || Math.abs(e.changedTouches[0].clientY - y0) > 10) return;
+    e.preventDefault();
+    inp.style.opacity = '0';
+    inp.focus({ preventScroll: true });
+    inp.setSelectionRange(inp.value.length, inp.value.length);
+    setTimeout(() => { inp.style.opacity = ''; }, 60);
+  });
+
+  ['send', 'plus', 'mic', 'model'].forEach(id =>
+    $(id)?.addEventListener('mousedown', e => { if (focused()) e.preventDefault(); }));
+  [msgs, home].forEach(el => el.addEventListener('click', e => {
+    if (!e.target.closest('button,a,.cb')) inp.blur();
+  }));
+  let by = 0;
+  box.addEventListener('touchstart', e => { by = e.touches[0].clientY; }, { passive: true });
+  box.addEventListener('touchmove', e => {
+    if (focused() && inp.scrollTop <= 0 && e.touches[0].clientY - by > 40) inp.blur();
+  }, { passive: true });
+  ['menu', 'menu2'].forEach(id => $(id)?.addEventListener('click', () => inp.blur()));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) inp.blur(); });
+})();
+</script>
 <!-- АНИМАЦИЯ ЛОГОТИПА «БУБЕН»
 Задача: вставь весь этот блок в app.html прямо перед </body>. Остальной код не меняй.
 Если такая анимация там уже есть, замени её, а не добавляй вторую.
