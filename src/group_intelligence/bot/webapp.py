@@ -8,12 +8,14 @@ import json
 import logging
 import os
 import re
+import secrets
 import time
 import threading
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
+from http.cookies import SimpleCookie
 from uuid import UUID, uuid4
 
 from ..postgres import PostgresMessageRepository
@@ -186,11 +188,54 @@ class MiniAppHandler(BaseHTTPRequestHandler):
         """Block requests whose public client IP geolocates to a restricted country."""
         return self._client_country() in {"RU", "US", "GB"}
 
+    def _guest_cookie_user(self):
+        raw_cookie = self.headers.get("Cookie", "")
+        if not raw_cookie:
+            return None
+        cookies = SimpleCookie()
+        try:
+            cookies.load(raw_cookie)
+            token = cookies.get("buben_guest")
+            if token is None:
+                return None
+            value = token.value
+            guest_id, expires, signature = value.split(".", 2)
+            payload = f"{guest_id}.{expires}"
+            expected = hmac.new(
+                self.server.bot_token.encode("utf-8"),
+                ("buben-guest:" + payload).encode("ascii"),
+                hashlib.sha256,
+            ).hexdigest()
+            if not hmac.compare_digest(signature, expected):
+                return None
+            user_id = int(guest_id)
+            if user_id >= 0 or int(expires) < int(time.time()):
+                return None
+            return {"id": user_id, "username": None, "first_name": "Гость",
+                    "last_name": "", "is_guest": True}
+        except (ValueError, TypeError):
+            return None
+
+    def _create_guest_session(self):
+        user_id = -(secrets.randbelow((1 << 62) - 1) + 1)
+        expires = int(time.time()) + 30 * 24 * 60 * 60
+        payload = f"{user_id}.{expires}"
+        signature = hmac.new(
+            self.server.bot_token.encode("utf-8"),
+            ("buben-guest:" + payload).encode("ascii"),
+            hashlib.sha256,
+        ).hexdigest()
+        return {"id": user_id, "username": None, "first_name": "Гость",
+                "last_name": "", "is_guest": True}, f"{payload}.{signature}"
+
     def _user(self):
         header = self.headers.get("X-Telegram-Init-Data", "")
-        if not header:
-            raise ValueError("Telegram authorization required")
-        return validate_init_data(header, self.server.bot_token)
+        if header:
+            return validate_init_data(header, self.server.bot_token)
+        user = self._guest_cookie_user()
+        if user is None:
+            raise ValueError("Guest session required")
+        return user
 
     def _db(self):
         import psycopg
@@ -791,6 +836,7 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                     "id": user["id"], "username": user.get("username"),
                     "first_name": user.get("first_name", ""),
                     "last_name": user.get("last_name", ""),
+                    "is_guest": bool(user.get("is_guest", False)),
                     "country": profile[0] if profile else None,
                     "country_source": profile[1] if profile else None,
                 }, "restriction": self._age_restriction(user["id"]),
@@ -928,13 +974,37 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
                 return self._send(503, {"error": "Технические работы", "maintenance": True})
             body = self._body()
             if path == "/api/auth":
-                user = validate_init_data(body.get("initData", ""), self.server.bot_token)
+                init_data = body.get("initData", "")
+                if isinstance(init_data, str) and init_data:
+                    user = validate_init_data(init_data, self.server.bot_token)
+                    self._save_user(user)
+                    return self._send(200, {"ok": True, "user": {
+                        "id": user["id"], "username": user.get("username"),
+                        "first_name": user.get("first_name", ""),
+                        "last_name": user.get("last_name", ""), "is_guest": False,
+                    }})
+                user = self._guest_cookie_user()
+                cookie_token = None
+                if user is None:
+                    user, cookie_token = self._create_guest_session()
                 self._save_user(user)
-                return self._send(200, {"ok": True, "user": {
-                    "id": user["id"], "username": user.get("username"),
-                    "first_name": user.get("first_name", ""),
-                    "last_name": user.get("last_name", ""),
-                }})
+                response = json.dumps({"ok": True, "user": {
+                    "id": user["id"], "username": None,
+                    "first_name": "Гость", "last_name": "", "is_guest": True,
+                }}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                if cookie_token:
+                    self.send_header(
+                        "Set-Cookie",
+                        f"buben_guest={cookie_token}; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax",
+                    )
+                self.send_header("Content-Length", str(len(response)))
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.end_headers()
+                self.wfile.write(response)
+                return
             user = self._require_user()
             if path == "/api/chat/prepare":
                 generation_id = body.get("generation_id")
