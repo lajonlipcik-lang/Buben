@@ -20,6 +20,65 @@
 
 ## Авторизация и профиль
 
+### Нативный вход через Telegram (iOS)
+
+Для этого сценария Swift-клиент использует Telegram Login SDK / OIDC и получает подписанный `id_token`. Клиент никогда не отправляет Telegram ID как доказательство входа.
+
+Серверная переменная Railway:
+- `BUBEN_TELEGRAM_CLIENT_ID` — Client ID из BotFather → нужный бот → Login Widget. Это публичный идентификатор приложения, но его всё равно задаёт владелец проекта. Не путать с BOT_TOKEN.
+
+Перед началом входа запросить одноразовый nonce:
+
+`POST /api/auth/telegram/nonce`
+
+Тело: `{}`
+
+Ответ:
+```json
+{"nonce":"<random-value>","expires_in":600}
+```
+
+Передать этот nonce в Telegram Login SDK при получении ID token. После успешной авторизации отправить:
+
+`POST /api/auth/telegram`
+
+```json
+{"id_token":"<signed-telegram-id-token>","nonce":"<nonce-from-server>"}
+```
+
+Сервер проверяет подпись по Telegram JWKS, алгоритм RS256, issuer, audience, срок действия и одноразовый nonce. Затем создаёт собственную Buben-сессию и возвращает:
+
+```json
+{
+  "ok": true,
+  "token_type": "Bearer",
+  "access_token": "<opaque-buben-session>",
+  "expires_in": 2592000,
+  "user": {
+    "id": 123456789,
+    "username": "username",
+    "first_name": "Name",
+    "last_name": "",
+    "is_guest": false
+  }
+}
+```
+
+Для всех следующих запросов передавать заголовок:
+
+`Authorization: Bearer <access_token>`
+
+Buben хранит только SHA-256-хеш сессии; сам токен хранится в iOS Keychain. Срок сессии — 30 дней. Сырой Telegram ID token не сохранять.
+
+Выход:
+`POST /api/auth/logout`
+
+Передать тот же Bearer-заголовок. Ответ: `{"ok":true}`. Сессия отзывается на сервере.
+
+Если `BUBEN_TELEGRAM_CLIENT_ID` не задан, нативная авторизация не активируется и сервер вернёт ошибку конфигурации. Не заменять его BOT_TOKEN и не добавлять Client Secret в IPA.
+
+### Гостевой и Mini App вход
+
 ### POST /api/auth
 Гостевая сессия:
 ```json
