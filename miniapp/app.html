@@ -486,8 +486,8 @@ html.buben-background *,html.buben-background *::before,html.buben-background *:
 
 <style id="model-picker-source-119">
 /* Compact model list and sheet motion based on the supplied picker. */
-#mpk{transition:visibility 0s linear .46s}
-#mpk.open{transition-delay:0s}
+#mpk{visibility:hidden;pointer-events:none;transition:none!important}
+#mpk.open{visibility:visible;pointer-events:auto}
 #mpk .mpk-sheet{height:calc(100% - env(safe-area-inset-top,0px) - 12px);max-height:calc(100% - env(safe-area-inset-top,0px) - 12px);background:#101012!important;backface-visibility:hidden;transform:translate3d(0,100%,0);transition:transform .46s cubic-bezier(.4,0,.2,1)}
 #mpk.open .mpk-sheet{will-change:transform;transform:translate3d(0,0,0);transition-duration:.56s;transition-timing-function:cubic-bezier(.22,1,.36,1)}
 #mpk .mpk-dim{backdrop-filter:none;-webkit-backdrop-filter:none;transition:opacity .46s ease}
