@@ -1167,7 +1167,7 @@ const CONSENT_KEY='buben_consent_notice_v1';
 let consentAccepted=false;try{consentAccepted=localStorage.getItem(CONSENT_KEY)==='accepted'}catch(_){}
 if(!consentAccepted){$('#consent-gate').classList.add('show');document.body.style.overflow='hidden'}
 $('#consent-ok').addEventListener('click',()=>{try{localStorage.setItem(CONSENT_KEY,'accepted')}catch(_){}$('#consent-gate').classList.remove('show');document.body.style.overflow=''});
-renderHist();setModel(model,true);refreshChats().catch(error=>{console.error(error);const h=$('#hist');h.textContent='Откройте Mini App через Telegram, чтобы войти в аккаунт.'});
+renderHist();setModel(model,true);api('/api/auth',{method:'POST',body:{initData:tg?.initData||''}}).then(()=>refreshChats()).catch(error=>{console.error(error);const h=$('#hist');h.textContent='Не удалось начать работу. Обновите страницу и попробуйте ещё раз.'});
 </script>
 <style>
 /* Full settings screen opened from the bottom of the navigation drawer. */
