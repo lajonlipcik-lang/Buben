@@ -229,6 +229,29 @@ class MiniAppHandler(BaseHTTPRequestHandler):
                 "last_name": "", "is_guest": True}, f"{payload}.{signature}"
 
     def _user(self):
+        authorization = self.headers.get("Authorization", "")
+        if authorization.startswith("Bearer "):
+            raw_token = authorization[7:].strip()
+            if not raw_token or len(raw_token) > 256:
+                raise ValueError("Invalid Buben session")
+            token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+            with self._db() as conn:
+                conn.execute("""CREATE TABLE IF NOT EXISTS buben_api_sessions (
+                    token_hash TEXT PRIMARY KEY, telegram_user_id BIGINT NOT NULL,
+                    expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                    last_used_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
+                row = conn.execute("""UPDATE buben_api_sessions SET last_used_at = now()
+                    WHERE token_hash = %s AND expires_at > now()
+                    RETURNING telegram_user_id""", (token_hash,)).fetchone()
+            if not row:
+                raise ValueError("Buben session expired or invalid")
+            user_id = int(row[0])
+            with self._db() as conn:
+                profile = conn.execute("""SELECT username, first_name, last_name
+                    FROM miniapp_users WHERE telegram_user_id = %s""", (user_id,)).fetchone()
+            return {"id": user_id, "username": profile[0] if profile else None,
+                    "first_name": profile[1] if profile else "",
+                    "last_name": profile[2] if profile else "", "is_guest": False}
         header = self.headers.get("X-Telegram-Init-Data", "")
         if header:
             return validate_init_data(header, self.server.bot_token)
@@ -236,6 +259,46 @@ class MiniAppHandler(BaseHTTPRequestHandler):
         if user is None:
             raise ValueError("Guest session required")
         return user
+
+    def _verify_telegram_id_token(self, id_token, expected_nonce):
+        client_id = os.environ.get("BUBEN_TELEGRAM_CLIENT_ID", "").strip()
+        if not client_id:
+            raise RuntimeError("BUBEN_TELEGRAM_CLIENT_ID is not configured")
+        if not isinstance(id_token, str) or not id_token or len(id_token) > 16_384:
+            raise ValueError("invalid Telegram ID token")
+        try:
+            import jwt
+            from jwt import PyJWKClient
+            jwks = PyJWKClient(
+                "https://oauth.telegram.org/.well-known/jwks.json",
+                cache_jwk_set=True, lifespan=3600, timeout=5,
+            )
+            signing_key = jwks.get_signing_key_from_jwt(id_token)
+            claims = jwt.decode(
+                id_token, signing_key.key, algorithms=["RS256"],
+                audience=client_id, issuer="https://oauth.telegram.org",
+                leeway=30, options={"require": ["exp", "iat", "iss", "aud", "sub"]},
+            )
+        except RuntimeError:
+            raise
+        except Exception as error:
+            log.warning("Telegram OIDC token validation failed: %s", error)
+            raise ValueError("Telegram ID token verification failed") from None
+        if not hmac.compare_digest(str(claims.get("nonce", "")), expected_nonce):
+            raise ValueError("Telegram nonce mismatch")
+        raw_id = claims.get("id", claims.get("sub"))
+        try:
+            telegram_id = int(raw_id)
+        except (TypeError, ValueError):
+            raise ValueError("Telegram token has no numeric user ID") from None
+        if telegram_id <= 0:
+            raise ValueError("invalid Telegram user ID")
+        name = str(claims.get("name") or "").strip()
+        first_name = str(claims.get("given_name") or name or "Telegram user")[:128]
+        last_name = str(claims.get("family_name") or "")[:128]
+        username = str(claims.get("preferred_username") or "")[:64] or None
+        return {"id": telegram_id, "username": username,
+                "first_name": first_name, "last_name": last_name}
 
     def _db(self):
         import psycopg
@@ -973,6 +1036,61 @@ const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Ошибка вхо
             if self._maintenance_enabled():
                 return self._send(503, {"error": "Технические работы", "maintenance": True})
             body = self._body()
+            if path == "/api/auth/telegram/nonce":
+                nonce = secrets.token_urlsafe(32)
+                with self._db() as conn:
+                    conn.execute("""CREATE TABLE IF NOT EXISTS buben_auth_nonces (
+                        nonce_hash TEXT PRIMARY KEY, expires_at TIMESTAMPTZ NOT NULL,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
+                    conn.execute("DELETE FROM buben_auth_nonces WHERE expires_at < now()")
+                    conn.execute("""INSERT INTO buben_auth_nonces (nonce_hash, expires_at)
+                        VALUES (%s, now() + interval '10 minutes')""",
+                        (hashlib.sha256(nonce.encode("utf-8")).hexdigest(),))
+                return self._send(200, {"nonce": nonce, "expires_in": 600})
+            if path == "/api/auth/telegram":
+                id_token = body.get("id_token")
+                nonce = body.get("nonce")
+                if not isinstance(nonce, str) or not nonce or len(nonce) > 256:
+                    return self._send(400, {"error": "nonce is required"})
+                nonce_hash = hashlib.sha256(nonce.encode("utf-8")).hexdigest()
+                with self._db() as conn:
+                    nonce_row = conn.execute("""DELETE FROM buben_auth_nonces
+                        WHERE nonce_hash = %s AND expires_at > now()
+                        RETURNING nonce_hash""", (nonce_hash,)).fetchone()
+                if not nonce_row:
+                    return self._send(401, {"error": "nonce expired or already used"})
+                user = self._verify_telegram_id_token(id_token, nonce)
+                self._save_user(user)
+                session_token = secrets.token_urlsafe(48)
+                session_hash = hashlib.sha256(session_token.encode("utf-8")).hexdigest()
+                with self._db() as conn:
+                    conn.execute("""CREATE TABLE IF NOT EXISTS buben_api_sessions (
+                        token_hash TEXT PRIMARY KEY, telegram_user_id BIGINT NOT NULL,
+                        expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                        last_used_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
+                    conn.execute("DELETE FROM buben_api_sessions WHERE expires_at < now()")
+                    conn.execute("""INSERT INTO buben_api_sessions
+                        (token_hash, telegram_user_id, expires_at)
+                        VALUES (%s, %s, now() + interval '30 days')""",
+                        (session_hash, user["id"]))
+                return self._send(200, {"ok": True, "token_type": "Bearer",
+                    "access_token": session_token, "expires_in": 2592000,
+                    "user": {"id": user["id"], "username": user["username"],
+                    "first_name": user["first_name"], "last_name": user["last_name"],
+                    "is_guest": False}})
+            if path == "/api/auth/logout":
+                authorization = self.headers.get("Authorization", "")
+                if not authorization.startswith("Bearer "):
+                    return self._send(401, {"error": "Buben session required"})
+                token_hash = hashlib.sha256(authorization[7:].strip().encode("utf-8")).hexdigest()
+                with self._db() as conn:
+                    conn.execute("""CREATE TABLE IF NOT EXISTS buben_api_sessions (
+                        token_hash TEXT PRIMARY KEY, telegram_user_id BIGINT NOT NULL,
+                        expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                        last_used_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
+                    deleted = conn.execute("DELETE FROM buben_api_sessions WHERE token_hash = %s RETURNING token_hash",
+                        (token_hash,)).fetchone()
+                return self._send(200 if deleted else 401, {"ok": bool(deleted)})
             if path == "/api/auth":
                 init_data = body.get("initData", "")
                 if isinstance(init_data, str) and init_data:
