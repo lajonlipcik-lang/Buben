@@ -4,7 +4,7 @@
 
 ## Базовый адрес
 
-`https://<текущий-домен-backend-buben>`
+`https://buben-production.up.railway.app`
 
 Префикс API: `/api`. Проверка доступности: `GET /health`.
 
